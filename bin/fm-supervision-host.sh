@@ -255,6 +255,8 @@ HANDLE_RC=0
 ENGINE_SUBSHELL=
 SUCCESSOR_PID=
 SUCCESSOR_OUT=
+SUCCESSOR_WATCHER=
+SUCCESSOR_GENERATION=
 ENGINE_RUNNING=0
 # The successor arm a predecessor's pass-through left for main, which the
 # first cycle takes over.
@@ -588,14 +590,16 @@ restore_own_downtime() {
 # Hand the close to main: stop the successor cycle, restore its downtime,
 # print the close, why, and any further "supervision-host:" lines, and exit.
 exit_to_main() {  # <why> [further lines]
+  local lines=${2:-} rc=0
   retire_successor
   if ! restore_own_downtime; then
-    log_line "pass-through	downtime-unrestored	$1"
-    exit 1
+    log_line "to-main	downtime-unrestored	$1"
+    lines=${lines:+$lines$'\n'}"supervision-host: watcher downtime could not be restored for the main hand-back"
+    rc=1
   fi
   log_line "to-main	$1"
-  emit "supervision-host: $1" "${2:-}"
-  exit 0
+  emit "supervision-host: $1" "$lines"
+  exit "$rc"
 }
 
 # The outcome store (bin/fm-branch-outcome.sh) owns and validates these rows.
