@@ -227,7 +227,7 @@ TAKEOVER=0
 if [ "${1:-}" = "takeover" ]; then
   TAKEOVER=1
   holder=$(cat "$LOCK" 2>/dev/null || true)
-  if fm_harness_pid_alive "$holder" && [ "$holder" != "$me" ] && ! fm_session_lock_owned_by_self "$STATE"; then
+  if fm_session_lock_pid_blocks_reclaim "$holder" && [ "$holder" != "$me" ] && ! fm_session_lock_owned_by_self "$STATE"; then
     echo "lock holder: pid $holder, tty $(ps -o tty= -p "$holder" 2>/dev/null | tr -d ' '), started $(ps -o lstart= -p "$holder" 2>/dev/null | sed 's/^ *//')," \
       "lock session $(fm_session_lock_recorded_session_id "$STATE" || echo unknown)," \
       "holder's live session $(fm_session_lock_holder_record_id "$holder" || echo unknown)"
@@ -252,7 +252,7 @@ if [ -f "$LOCK" ] && [ ! -L "$LOCK" ]; then
     confirm_own_lock "$old"
     old=$(cat "$LOCK" 2>/dev/null || true)
   fi
-  if fm_harness_pid_alive "$old" && ! holder_reclaimable "$old"; then
+  if fm_session_lock_pid_blocks_reclaim "$old" && ! holder_reclaimable "$old"; then
     refuse_live_owner "$old"
   fi
 fi
@@ -276,10 +276,10 @@ if [ -e "$LOCK" ] || [ -L "$LOCK" ]; then
     echo "error: session lock is unreadable; operate read-only until resolved" >&2
     exit 1
   }
-  if [ "$old" != "$me" ] && fm_harness_pid_alive "$old"; then
+  if [ "$old" != "$me" ] && fm_session_lock_pid_blocks_reclaim "$old"; then
     fm_session_lock_owned_by_self "$STATE" && confirm_own_lock "$old"
     old=$(cat "$LOCK" 2>/dev/null || true)
-    if [ "$old" != "$me" ] && fm_harness_pid_alive "$old"; then
+    if [ "$old" != "$me" ] && fm_session_lock_pid_blocks_reclaim "$old"; then
       holder_reclaimable "$old" || refuse_live_owner "$old"
       echo "lock: reclaiming from pid $old, which is no longer in the session that took the lock (for example after /clear)"
     fi
