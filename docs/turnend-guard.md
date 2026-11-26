@@ -405,7 +405,7 @@ A Claude failure notice describes the automatic mechanism as broken and does not
 `tests/fm-turnend-foreign-owner-arm-fix.test.sh` runs the extracted isolated executable reproduction against real auto-arm and turn-end guard scripts.
 It proves that a live foreign owner still prevents arming while repeated non-owner Stops receive a diagnostic and exit safely.
 
-`tests/fm-guard-stale-banner.test.sh` covers the pull-guard predicate for the Claude auto-arm supervision model: the healthy fresh-beacon-without-a-watcher case, session-and-recovery-bound long-turn rewake tolerance, independently broken tolerance signals, open-claim negative control, stale-beacon alarm, and isolation from other models.
+`tests/fm-guard-stale-banner.test.sh` covers the pull-guard predicate for the Claude auto-arm supervision model: the healthy fresh-beacon-without-a-watcher case, a beacon stamped slightly ahead of the guard's clock read staying fresh, session-and-recovery-bound long-turn rewake tolerance, independently broken tolerance signals, open-claim negative control, stale-beacon alarm, and isolation from other models.
 
 It also covers true-reason banner wording and reason-keyed episode dedup surviving a beacon mtime change.
 
