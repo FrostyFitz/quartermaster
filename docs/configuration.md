@@ -830,6 +830,13 @@ See [`docs/examples/crew-dispatch.json`](examples/crew-dispatch.json) for a star
 - Missing `jq` is reported through the normal `MISSING: jq` install-consent flow.
 - While the file remains present, no crewmate or scout spawn may proceed without an explicit resolved harness; malformed configuration must be reported and corrected rather than selected around.
 
+**No-mistakes pipeline agents**
+
+In `no-mistakes` mode the review, test, fix, document, and CI agents are started by no-mistakes, not by `fm-spawn.sh`, so a profile's `--model` and `--effort` never reach them.
+They take their model and effort from the `agent_config` key of no-mistakes' global `~/.no-mistakes/config.yaml` (or `$NM_HOME/config.yaml`), for example `agent_config: {claude: {model: sonnet, effort: high}}`.
+That file is global: the setting applies to every repo no-mistakes serves on the machine, and while it is unset every pipeline agent runs on the account default.
+Bootstrap reports `NM_AGENT_CONFIG` when no-mistakes is installed and a dispatch profile names a model for a harness with no `agent_config.<harness>` entry; set that entry explicitly (even to the account default model) to silence it. Onboarding offers to set it; neither writes the file without the captain's answer.
+
 **Inheritance**
 
 Secondmate homes inherit this file from the primary, so a secondmate's own crewmates apply the same dispatch profile behavior.

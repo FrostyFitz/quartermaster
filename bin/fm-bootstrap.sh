@@ -11,6 +11,7 @@
 #                 "BACKEND_INVALID: <name> (known: <names>)",
 #                 "STARTUP_MEMORY_BUDGET: invalid config/startup-memory-budget - <reason>",
 #                 "CREW_DISPATCH: invalid config/crew-dispatch.json - <reason>",
+#                 "NM_AGENT_CONFIG: config/crew-dispatch.json names a model but <file> has no agent_config - ...",
 #                 "FLEET_SYNC: <repo>: skipped|recovered|STUCK: <detail>",
 #                 "HOME_SUMMARY: <ledger never published|not republished since
 #                 <stamp>>; <n> failed attempt(s) ... last: <recorded failure>",
@@ -1181,6 +1182,23 @@ crew_dispatch_validate() {
   fi
 }
 
+# Report-only: crew dispatch pins a worker model, but no-mistakes' own global
+# agent_config (which sets the pipeline agents' model and effort) is unset, so
+# every pipeline agent runs on the account default. Never writes the file.
+nm_agent_config_check() {
+  local file cfg h missing=""
+  file="$CONFIG/crew-dispatch.json"
+  cfg="${NM_HOME:-$HOME/.no-mistakes}/config.yaml"
+  [ -f "$file" ] && [ -f "$cfg" ] || return 0
+  command -v jq >/dev/null 2>&1 && command -v no-mistakes >/dev/null 2>&1 || return 0
+  for h in $(jq -r '[.rules[]?.use, .default | select(. != null) | if type == "array" then .[] else . end | select(.model? != null) | .harness // "claude"] | unique | .[]' "$file" 2>/dev/null); do
+    case "$h" in claude|codex|grok|pi) ;; *) continue ;; esac
+    awk -v h="$h" '/^agent_config:/ {in_ac=1; next} /^[^ #\t]/ {in_ac=0} in_ac && $0 ~ "^[ \t]+" h ":" {found=1} END {exit !found}' "$cfg" || missing="$missing $h"
+  done
+  [ -n "$missing" ] || return 0
+  echo "NM_AGENT_CONFIG: config/crew-dispatch.json names a model for${missing} but $cfg has no agent_config entry for it - no-mistakes pipeline agents run on the account default model; set agent_config.<harness> explicitly (even to the account default model) to silence this; see docs/configuration.md"
+}
+
 # Same-home record reconciliation. Every ordinary dispatch and completion now
 # moves the backlog row inside the script that moves the task's record
 # (bin/fm-backlog-transition-lib.sh), so remaining recovery cases include a
@@ -1467,6 +1485,7 @@ detect_local_config() {
     echo "MISSING_MANUAL: cursor-agent (instructions: $(manual_install_url cursor-agent))"
   fi
   crew_dispatch_validate
+  nm_agent_config_check
   if [ "${FM_BOOTSTRAP_VERBOSE_FACTS:-0}" = 1 ] \
     && ! fm_backlog_backend_manual "$CONFIG" && fm_tasks_axi_compatible; then
     echo "BOOTSTRAP_INFO: tasks-axi available"
