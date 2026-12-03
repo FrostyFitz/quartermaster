@@ -29,6 +29,10 @@ set -u
 BASE_PATH=${FM_TEST_BASE_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}
 TMP_ROOT=$(fm_test_tmproot fm-bootstrap-tests)
 export FM_BACKEND_CMUX_BUNDLE_BIN="$TMP_ROOT/no-bundled-cmux"
+# Hermetic no-mistakes home with agent_config set, so dispatch cases never read the real one.
+export NM_HOME="$TMP_ROOT/nm-home"
+mkdir -p "$NM_HOME"
+printf 'agent_config:\n  claude:\n    model: sonnet\n' > "$NM_HOME/config.yaml"
 
 # Hermetic runtime-backend detection. These cases pin the backend per-home via
 # config/backend; the dev shell's ambient runtime markers ($TMUX inside tmux,
@@ -1272,3 +1276,30 @@ test_network_phases_record_per_step_elapsed_times
 test_tasks_axi_verdict_handoff_is_consumed_once
 test_crew_dispatch_active_rules_are_verbose_bootstrap_info
 test_crew_dispatch_validation
+
+test_nm_agent_config_diagnostic() {
+  local case_dir fakebin out nm
+  case_dir="$TMP_ROOT/nm-agent-config"
+  mkdir -p "$case_dir/home/config" "$case_dir/nm"
+  printf '%s\n' manual > "$case_dir/home/config/backlog-backend"
+  fakebin=$(make_fake_toolchain "$case_dir")
+  add_real_jq "$fakebin"
+  nm="$case_dir/nm"
+  run() {
+    PATH="$fakebin:$BASE_PATH" FM_HOME="$case_dir/home" FM_ROOT_OVERRIDE="$case_dir/home" NM_HOME="$nm" \
+      FM_FAKE_TREEHOUSE_LEASE_HELP=1 "$ROOT/bin/fm-bootstrap.sh"
+  }
+  printf '%s\n' '{"default":{"harness":"claude","model":"sonnet"}}' > "$case_dir/home/config/crew-dispatch.json"
+  printf '# agent_config:\n#   claude:\n' > "$nm/config.yaml"
+  out=$(run)
+  case "$out" in "NM_AGENT_CONFIG: "*) ;; *) fail "commented agent_config with a pinned model must be flagged, got: $out" ;; esac
+  printf 'agent_config:\n  claude:\n    model: sonnet\n' > "$nm/config.yaml"
+  out=$(run)
+  [ -z "$out" ] || fail "set agent_config must be silent, got: $out"
+  printf '# x\n' > "$nm/config.yaml"
+  printf '%s\n' '{"default":{"harness":"claude"}}' > "$case_dir/home/config/crew-dispatch.json"
+  out=$(run)
+  [ -z "$out" ] || fail "no pinned model must be silent, got: $out"
+  pass "bootstrap reports NM_AGENT_CONFIG only when a model is pinned and agent_config is unset"
+}
+test_nm_agent_config_diagnostic

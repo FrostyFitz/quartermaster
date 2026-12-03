@@ -87,6 +87,15 @@ Start from [`templates/agent.md`](../../../templates/agent.md) (or the existing 
 
 Write the result to `config/agent.md` (create the `config/` directory if needed; it is already gitignored).
 
+## 5a. Pipeline agents' model and effort
+
+Skip when `config/crew-dispatch.json` names no model and the user has no worker model preference.
+Otherwise read `~/.no-mistakes/config.yaml` (or `$NM_HOME/config.yaml`) first; its comments document the exact `agent_config` key shape.
+Tell the user this setting is global: it applies to every repo no-mistakes serves on this machine, and it is what the review, test, fix, document, and CI agents of a `no-mistakes` ship run on, separate from the worker's own `--model` and `--effort`.
+Ask for the model and effort, defaulting to the worker choice.
+If an `agent_config` already exists, show it and ask before changing it.
+Edit only that key under `agent_config.<harness>`, preserving everything else in the file, and read it back.
+
 ## 6. Grant vault access
 
 Add the vault root to `.claude/settings.local.json`: `permissions.additionalDirectories` gets the vault root path as a normal absolute path, and `permissions.allow` gets a `Read` and an `Edit` rule scoped to that path. Permission rules need an extra leading slash for an absolute path - a single leading slash resolves relative to the settings file - so the rule is the vault root with `//` in front (e.g. a vault root of `/home/alex/Nova Vault` becomes `Read(//home/alex/Nova Vault/**)`, `Edit(//home/alex/Nova Vault/**)`); only the permission rule gets the extra slash, not `additionalDirectories` or `vault.root` in `config/agent.md`.

@@ -11,6 +11,7 @@
 #                 "BACKEND_INVALID: <name> (known: <names>)",
 #                 "STARTUP_MEMORY_BUDGET: invalid config/startup-memory-budget - <reason>",
 #                 "CREW_DISPATCH: invalid config/crew-dispatch.json - <reason>",
+#                 "NM_AGENT_CONFIG: config/crew-dispatch.json names a model but <file> has no agent_config - ...",
 #                 "FLEET_SYNC: <repo>: skipped|recovered|STUCK: <detail>",
 #                 "HOME_SUMMARY: <ledger never published|not republished since
 #                 <stamp>>; <n> failed attempt(s) ... last: <recorded failure>",
@@ -1181,6 +1182,19 @@ crew_dispatch_validate() {
   fi
 }
 
+# Report-only: crew dispatch pins a worker model, but no-mistakes' own global
+# agent_config (which sets the pipeline agents' model and effort) is unset, so
+# every pipeline agent runs on the account default. Never writes the file.
+nm_agent_config_check() {
+  local file cfg
+  file="$CONFIG/crew-dispatch.json"
+  [ -f "$file" ] && command -v jq >/dev/null 2>&1 || return 0
+  jq -e '[.rules[]?.use, .default | select(. != null) | if type == "array" then .[] else . end | .model? | select(. != null)] | length > 0' "$file" >/dev/null 2>&1 || return 0
+  cfg="${NM_HOME:-$HOME/.no-mistakes}/config.yaml"
+  grep -q '^agent_config:' "$cfg" 2>/dev/null && return 0
+  echo "NM_AGENT_CONFIG: config/crew-dispatch.json names a model but $cfg has no agent_config - no-mistakes pipeline agents run on the account default model; see docs/configuration.md"
+}
+
 # Same-home record reconciliation. Every ordinary dispatch and completion now
 # moves the backlog row inside the script that moves the task's record
 # (bin/fm-backlog-transition-lib.sh), so remaining recovery cases include a
@@ -1467,6 +1481,7 @@ detect_local_config() {
     echo "MISSING_MANUAL: cursor-agent (instructions: $(manual_install_url cursor-agent))"
   fi
   crew_dispatch_validate
+  nm_agent_config_check
   if [ "${FM_BOOTSTRAP_VERBOSE_FACTS:-0}" = 1 ] \
     && ! fm_backlog_backend_manual "$CONFIG" && fm_tasks_axi_compatible; then
     echo "BOOTSTRAP_INFO: tasks-axi available"
