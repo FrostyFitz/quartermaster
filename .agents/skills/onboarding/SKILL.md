@@ -95,6 +95,7 @@ Tell the user this setting is global: it applies to every repo no-mistakes serve
 Ask for the model and effort, defaulting to the worker choice.
 If an `agent_config` already exists, show it and ask before changing it.
 Edit only that key under `agent_config.<harness>`, preserving everything else in the file, and read it back.
+If the user declines, tell them bootstrap keeps reporting `NM_AGENT_CONFIG` until `agent_config.<harness>` is set explicitly (even to the account default model).
 
 ## 6. Grant vault access
 

@@ -1186,13 +1186,17 @@ crew_dispatch_validate() {
 # agent_config (which sets the pipeline agents' model and effort) is unset, so
 # every pipeline agent runs on the account default. Never writes the file.
 nm_agent_config_check() {
-  local file cfg
+  local file cfg h missing=""
   file="$CONFIG/crew-dispatch.json"
-  [ -f "$file" ] && command -v jq >/dev/null 2>&1 || return 0
-  jq -e '[.rules[]?.use, .default | select(. != null) | if type == "array" then .[] else . end | .model? | select(. != null)] | length > 0' "$file" >/dev/null 2>&1 || return 0
   cfg="${NM_HOME:-$HOME/.no-mistakes}/config.yaml"
-  grep -q '^agent_config:' "$cfg" 2>/dev/null && return 0
-  echo "NM_AGENT_CONFIG: config/crew-dispatch.json names a model but $cfg has no agent_config - no-mistakes pipeline agents run on the account default model; see docs/configuration.md"
+  [ -f "$file" ] && [ -f "$cfg" ] || return 0
+  command -v jq >/dev/null 2>&1 && command -v no-mistakes >/dev/null 2>&1 || return 0
+  for h in $(jq -r '[.rules[]?.use, .default | select(. != null) | if type == "array" then .[] else . end | select(.model? != null) | .harness // "claude"] | unique | .[]' "$file" 2>/dev/null); do
+    case "$h" in claude|codex|grok|pi) ;; *) continue ;; esac
+    awk -v h="$h" '/^agent_config:/ {in_ac=1; next} /^[^ #\t]/ {in_ac=0} in_ac && $0 ~ "^[ \t]+" h ":" {found=1} END {exit !found}' "$cfg" || missing="$missing $h"
+  done
+  [ -n "$missing" ] || return 0
+  echo "NM_AGENT_CONFIG: config/crew-dispatch.json names a model for${missing} but $cfg has no agent_config entry for it - no-mistakes pipeline agents run on the account default model; set agent_config.<harness> explicitly (even to the account default model) to silence this; see docs/configuration.md"
 }
 
 # Same-home record reconciliation. Every ordinary dispatch and completion now

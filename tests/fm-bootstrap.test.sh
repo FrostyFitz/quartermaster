@@ -1291,15 +1291,26 @@ test_nm_agent_config_diagnostic() {
   }
   printf '%s\n' '{"default":{"harness":"claude","model":"sonnet"}}' > "$case_dir/home/config/crew-dispatch.json"
   printf '# agent_config:\n#   claude:\n' > "$nm/config.yaml"
+  mv "$fakebin/no-mistakes" "$fakebin/no-mistakes.off"
   out=$(run)
-  case "$out" in "NM_AGENT_CONFIG: "*) ;; *) fail "commented agent_config with a pinned model must be flagged, got: $out" ;; esac
+  case "$out" in *NM_AGENT_CONFIG*) fail "no-mistakes absent must not report NM_AGENT_CONFIG, got: $out" ;; esac
+  mv "$fakebin/no-mistakes.off" "$fakebin/no-mistakes"
+  out=$(run)
+  case "$out" in "NM_AGENT_CONFIG: "*"claude"*) ;; *) fail "matching harness unset must be flagged, got: $out" ;; esac
+  printf 'agent_config:\n  codex:\n    model: gpt\n' > "$nm/config.yaml"
+  out=$(run)
+  case "$out" in "NM_AGENT_CONFIG: "*) ;; *) fail "a codex agent_config must not satisfy a claude profile, got: $out" ;; esac
+  printf '%s\n' '{"default":{"harness":"claude","model":"sonnet"}}' > "$case_dir/home/config/crew-dispatch.json"
   printf 'agent_config:\n  claude:\n    model: sonnet\n' > "$nm/config.yaml"
   out=$(run)
   [ -z "$out" ] || fail "set agent_config must be silent, got: $out"
+  rm "$nm/config.yaml"
+  out=$(run)
+  [ -z "$out" ] || fail "absent no-mistakes config must be silent, got: $out"
   printf '# x\n' > "$nm/config.yaml"
   printf '%s\n' '{"default":{"harness":"claude"}}' > "$case_dir/home/config/crew-dispatch.json"
   out=$(run)
   [ -z "$out" ] || fail "no pinned model must be silent, got: $out"
-  pass "bootstrap reports NM_AGENT_CONFIG only when a model is pinned and agent_config is unset"
+  pass "bootstrap reports NM_AGENT_CONFIG only for a pinned harness lacking its agent_config entry"
 }
 test_nm_agent_config_diagnostic
