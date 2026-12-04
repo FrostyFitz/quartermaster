@@ -3410,6 +3410,50 @@ working: still parked at that gate'
   grep -F 'never rechecked while the away-posture record exists' "$state/.watch-triage.log" >/dev/null \
     && fail "a parked gate owed firstmate took the captain-away silence: $(cat "$state/.watch-triage.log")"
   ack_stopped_cycle "$state" || fail "could not acknowledge the away-posture parked-gate recheck"
+  queued=$(wedge_stale_wakes "$state" "$window")
+  n=1
+  while [ "$n" -le 3 ]; do
+    wedge_threshold_round "$state" "$fakebin" "$out" "$capture" "$window" "$human" absorb \
+      || fail "an away-posture parked gate wedge-escalated at threshold $n: $(cat "$out")"
+    n=$((n + 1))
+  done
+  [ "$(wedge_stale_wakes "$state" "$window")" -eq "$queued" ] \
+    || fail "an away-posture parked gate queued a further wake inside its recheck cadence: $(cat "$state/.wake-queue")"
+  [ ! -e "$state/.wedge-escalations-$key" ] \
+    || fail "an away-posture parked gate counted $(cat "$state/.wedge-escalations-$key") wedge escalation(s)"
+
+  # An open decision under an unrelated key does not bind to this gate, so the
+  # lane keeps the unchanged ladder: nothing says anyone was told about it.
+  dir=$(wedge_threshold_fixture parked-gate-unrelated-key "$unrelated" 2000)
+  arm_parked_gate "$dir"
+  state="$dir/state"; fakebin="$dir/fakebin"; out="$dir/watch.out"; capture="$dir/pane.txt"
+  n=1
+  while [ "$n" -le 3 ]; do
+    wedge_threshold_round "$state" "$fakebin" "$out" "$capture" "$window" "$human" exit \
+      || fail "a gate with only an unrelated open decision stopped escalating at threshold $n: $(cat "$out")"
+    ack_stopped_cycle "$state" || fail "could not acknowledge unrelated-key escalation $n"
+    grep -F "possible wedge, escalation $n" "$out" >/dev/null \
+      || fail "a gate with only an unrelated open decision did not reach escalation $n: $(cat "$out")"
+    n=$((n + 1))
+  done
+  grep -F 'demand-deep-inspection: same pane has wedge-escalated 3 times in a row' "$out" >/dev/null \
+    || fail "a gate with only an unrelated open decision lost the demand-deep-inspection wording: $(cat "$out")"
+  grep -F 'verified wait at a parked gate' "$out" >/dev/null \
+    && fail "an unrelated open decision was read as this gate's wait: $(cat "$out")"
+
+  # A verdict naming no run cannot be bound to any decision, so it keeps the
+  # ladder even with the run-shaped key open.
+  dir=$(wedge_threshold_fixture parked-gate-runless "$escalated" 2000)
+  arm_parked_gate "$dir"
+  state="$dir/state"; fakebin="$dir/fakebin"; out="$dir/watch.out"; capture="$dir/pane.txt"
+  wedge_threshold_round "$state" "$fakebin" "$out" "$capture" "$window" "$runless" exit \
+    || fail "a runless human-owed gate never escalated: $(cat "$out")"
+  ack_stopped_cycle "$state" || fail "could not acknowledge the runless-gate escalation"
+  grep -F 'possible wedge, escalation 1' "$out" >/dev/null \
+    || fail "a runless human-owed gate did not take the unchanged ladder: $(cat "$out")"
+  pass "a gate awaiting firstmate's decision for its own run is rechecked on the long cadence in either posture, while a crewmate-owed gate, an unrelated open decision and a runless verdict keep the unchanged ladder"
+}
+
 # --- opt-in parked-gate notice (config/parked-gate-wake) ---------------------
 # A ship whose run parks at a gate owed a human can end its turn without
 # escalating it, behind an older `paused:` line. Where the home arms the flag the
@@ -3667,51 +3711,6 @@ test_parked_gate_wake_skips_running_crewmate_owed_and_scout() {
   r=$(gate_wake_round "$dir" "$(gate_verdict 01RUNA ci aaa111)")
   [ "$r" = quiet ] || fail "a scout woke as a parked ship gate: $(cat "$dir/watch.out")"
   pass "a running step, a crewmate-owed gate, an unkeyable verdict and a scout do not wake"
-}
-
-
-  queued=$(wedge_stale_wakes "$state" "$window")
-  n=1
-  while [ "$n" -le 3 ]; do
-    wedge_threshold_round "$state" "$fakebin" "$out" "$capture" "$window" "$human" absorb \
-      || fail "an away-posture parked gate wedge-escalated at threshold $n: $(cat "$out")"
-    n=$((n + 1))
-  done
-  [ "$(wedge_stale_wakes "$state" "$window")" -eq "$queued" ] \
-    || fail "an away-posture parked gate queued a further wake inside its recheck cadence: $(cat "$state/.wake-queue")"
-  [ ! -e "$state/.wedge-escalations-$key" ] \
-    || fail "an away-posture parked gate counted $(cat "$state/.wedge-escalations-$key") wedge escalation(s)"
-
-  # An open decision under an unrelated key does not bind to this gate, so the
-  # lane keeps the unchanged ladder: nothing says anyone was told about it.
-  dir=$(wedge_threshold_fixture parked-gate-unrelated-key "$unrelated" 2000)
-  arm_parked_gate "$dir"
-  state="$dir/state"; fakebin="$dir/fakebin"; out="$dir/watch.out"; capture="$dir/pane.txt"
-  n=1
-  while [ "$n" -le 3 ]; do
-    wedge_threshold_round "$state" "$fakebin" "$out" "$capture" "$window" "$human" exit \
-      || fail "a gate with only an unrelated open decision stopped escalating at threshold $n: $(cat "$out")"
-    ack_stopped_cycle "$state" || fail "could not acknowledge unrelated-key escalation $n"
-    grep -F "possible wedge, escalation $n" "$out" >/dev/null \
-      || fail "a gate with only an unrelated open decision did not reach escalation $n: $(cat "$out")"
-    n=$((n + 1))
-  done
-  grep -F 'demand-deep-inspection: same pane has wedge-escalated 3 times in a row' "$out" >/dev/null \
-    || fail "a gate with only an unrelated open decision lost the demand-deep-inspection wording: $(cat "$out")"
-  grep -F 'verified wait at a parked gate' "$out" >/dev/null \
-    && fail "an unrelated open decision was read as this gate's wait: $(cat "$out")"
-
-  # A verdict naming no run cannot be bound to any decision, so it keeps the
-  # ladder even with the run-shaped key open.
-  dir=$(wedge_threshold_fixture parked-gate-runless "$escalated" 2000)
-  arm_parked_gate "$dir"
-  state="$dir/state"; fakebin="$dir/fakebin"; out="$dir/watch.out"; capture="$dir/pane.txt"
-  wedge_threshold_round "$state" "$fakebin" "$out" "$capture" "$window" "$runless" exit \
-    || fail "a runless human-owed gate never escalated: $(cat "$out")"
-  ack_stopped_cycle "$state" || fail "could not acknowledge the runless-gate escalation"
-  grep -F 'possible wedge, escalation 1' "$out" >/dev/null \
-    || fail "a runless human-owed gate did not take the unchanged ladder: $(cat "$out")"
-  pass "a gate awaiting firstmate's decision for its own run is rechecked on the long cadence in either posture, while a crewmate-owed gate, an unrelated open decision and a runless verdict keep the unchanged ladder"
 }
 
 # --- an unconfigured home behaves exactly as it did before this evidence -----
