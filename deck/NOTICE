@@ -48,4 +48,4 @@ from the npm packages @fontsource-variable/space-grotesk and
 @fontsource-variable/jetbrains-mono and are built into the deck's assets.
 
 Dependencies installed from the npm registry (React, Radix UI Dialog, Lucide,
-clsx, Tailwind CSS, Vite and their own dependencies) keep their own licenses.
+clsx, react-markdown, remark-gfm, Tailwind CSS, Vite and their own dependencies) keep their own licenses.
