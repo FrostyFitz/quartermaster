@@ -3,7 +3,7 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { cn } from '../lib/cn';
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn('rounded-lg border border-border bg-card p-3.5 shadow-sm', className)}>{children}</div>;
+  return <div className={cn('rounded-xl border border-border bg-card p-4', className)}>{children}</div>;
 }
 
 type Tone = 'neutral' | 'ok' | 'warn' | 'danger' | 'info' | 'accent';
@@ -70,11 +70,25 @@ export function Meta({ children }: { children: ReactNode }) {
 
 export function SectionTitle({ title, count, hint }: { title: string; count?: number; hint?: string }) {
   return (
-    <div className="mb-2.5 flex items-baseline gap-2">
-      <h2 className="text-[13px] font-semibold uppercase tracking-wide text-muted">{title}</h2>
-      {count !== undefined && <span className="text-[12px] text-muted">{count}</span>}
+    <div className="mb-3 flex items-center gap-2">
+      <h2 className="text-[15px] font-semibold text-text-strong">{title}</h2>
+      {count !== undefined && <span className="rounded-full bg-bg-hover px-2 py-px text-[12px] font-medium text-muted">{count}</span>}
       {hint && <span className="ml-auto text-[12px] text-muted">{hint}</span>}
     </div>
+  );
+}
+
+/** A row of headline numbers: small caps label over a large figure, as on Kiro Crew's board pages. */
+export function StatRow({ stats }: { stats: { label: string; value: number; accent?: boolean }[] }) {
+  return (
+    <dl className="grid grid-cols-2 gap-2.5 md:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+      {stats.map((s) => (
+        <div key={s.label} className="min-w-0 rounded-xl border border-border bg-card px-4 py-3">
+          <dt className="truncate text-[11.5px] font-semibold uppercase tracking-wider text-muted">{s.label}</dt>
+          <dd className={cn('mt-0.5 text-[26px] font-bold leading-tight', s.accent && s.value > 0 ? 'text-accent' : 'text-text-strong')}>{s.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -134,7 +148,7 @@ export function ListSkeleton({ count = 4 }: { count?: number }) {
       <span className="sr-only" role="status">Loading</span>
       <div aria-hidden className="flex flex-col gap-2.5">
         {Array.from({ length: count }, (_, i) => (
-          <div key={i} className="rounded-lg border border-border bg-card p-3.5">
+          <div key={i} className="rounded-xl border border-border bg-card p-4">
             <div className="mb-2.5 flex items-center justify-between gap-2">
               <ShimmerLine w="54px" delay={i * 0.06} />
               <ShimmerLine w="42px" delay={i * 0.06 + 0.08} />

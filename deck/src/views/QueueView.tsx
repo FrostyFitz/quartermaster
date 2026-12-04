@@ -1,6 +1,6 @@
 import { ListOrdered } from 'lucide-react';
 import { Page } from '../components/Page';
-import { Badge, Card, EmptyState, ErrorNotice, ListSkeleton, Meta } from '../components/ui';
+import { Badge, Card, EmptyState, ErrorNotice, ListSkeleton, Meta, StatRow } from '../components/ui';
 import { useDeck } from '../lib/deck';
 
 export function QueueView() {
@@ -10,6 +10,15 @@ export function QueueView() {
     <Page title="Queue" subtitle="Work that is next up, in the order it sits in the backlog.">
       {fleet.error && !f && <ErrorNotice message={fleet.error} />}
       {!f && !fleet.error && <ListSkeleton />}
+      {f && (
+        <StatRow
+          stats={[
+            { label: 'Up next', value: f.queue.length, accent: true },
+            { label: 'Blocked', value: f.queue.filter((q) => q.blockedBy).length },
+            { label: 'Projects', value: new Set(f.queue.map((q) => q.repo).filter(Boolean)).size },
+          ]}
+        />
+      )}
       {f && f.queue.length === 0 && (
         <Card>
           <EmptyState icon={ListOrdered} title="The queue is empty" hint="Items added to the backlog appear here in order." />

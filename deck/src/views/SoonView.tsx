@@ -1,6 +1,6 @@
 import { ClipboardCheck, Radar, type LucideIcon } from 'lucide-react';
 import { Page } from '../components/Page';
-import { Card, EmptyState } from '../components/ui';
+import { Badge, Card } from '../components/ui';
 
 interface Slot {
   title: string;
@@ -31,8 +31,17 @@ export function SoonView({ slot }: { slot: keyof typeof SLOTS }) {
   const s = SLOTS[slot];
   return (
     <Page title={s.title} subtitle={s.subtitle}>
-      <Card>
-        <EmptyState icon={s.icon} title={s.headline} hint={s.hint} />
+      <Card className="relative overflow-hidden">
+        <div aria-hidden className="pointer-events-none absolute -bottom-24 -left-24 h-72 w-72 rounded-full border border-accent/15" />
+        <div aria-hidden className="pointer-events-none absolute -bottom-12 -left-12 h-48 w-48 rounded-full border border-accent/20" />
+        <div className="relative flex min-h-64 flex-col items-center justify-center gap-3 px-4 py-10 text-center">
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-accent-subtle text-accent">
+            <s.icon size={28} strokeWidth={1.6} aria-hidden />
+          </span>
+          <Badge tone="accent">Coming next</Badge>
+          <div className="text-base font-semibold text-text-strong">{s.headline}</div>
+          <div className="max-w-md text-[13px] text-muted">{s.hint}</div>
+        </div>
       </Card>
     </Page>
   );

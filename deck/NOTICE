@@ -27,8 +27,10 @@ header comment and state what was modified. They are:
   src/components/ui.tsx       the empty-state, shimmer-line and list-skeleton
                               patterns (rewritten without i18n)
 
-Space Grotesk and JetBrains Mono are named in the font stacks as optional local
-faces. No font files are bundled or distributed.
+The deck bundles two fonts, Space Grotesk and JetBrains Mono, under the SIL Open
+Font License, Version 1.1 (licenses/OFL-1.1.txt). They are installed unmodified
+from the npm packages @fontsource-variable/space-grotesk and
+@fontsource-variable/jetbrains-mono and are built into the deck's assets.
 
 Dependencies installed from the npm registry (React, Radix UI Dialog, Lucide,
 clsx, Tailwind CSS, Vite and their own dependencies) keep their own licenses.

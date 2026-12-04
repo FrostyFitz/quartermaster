@@ -1,6 +1,6 @@
 import { GitPullRequest, Ship } from 'lucide-react';
 import { Page } from '../components/Page';
-import { Badge, Card, EmptyState, ErrorNotice, ListSkeleton, Meta, StatePill, UrlLink } from '../components/ui';
+import { Badge, Card, EmptyState, ErrorNotice, ListSkeleton, Meta, StatePill, StatRow, UrlLink } from '../components/ui';
 import { useDeck } from '../lib/deck';
 import { ago } from '../lib/time';
 
@@ -11,6 +11,16 @@ export function WorkersView() {
     <Page title="Workers" subtitle="Everyone currently on a task. This view is read-only.">
       {fleet.error && !f && <ErrorNotice message={fleet.error} />}
       {!f && !fleet.error && <ListSkeleton />}
+      {f && (
+        <StatRow
+          stats={[
+            { label: 'Workers', value: f.workers.length },
+            { label: 'Working', value: f.workers.filter((w) => w.state === 'working').length, accent: true },
+            { label: 'Need a look', value: f.workers.filter((w) => ['parked', 'paused', 'blocked', 'failed'].includes(w.state)).length, accent: true },
+            { label: 'With a PR', value: f.workers.filter((w) => w.pr).length },
+          ]}
+        />
+      )}
       {f && f.workers.length === 0 && (
         <Card>
           <EmptyState icon={Ship} title="No workers on deck" hint="Workers appear here while they are running a task." />

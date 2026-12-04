@@ -48,6 +48,17 @@ describe('fleet records', () => {
     assert.ok(!text.includes(ctx.home), 'home path must not be served');
   });
 
+  test('the home is named by its folder, or by the configured agent name when there is one', async () => {
+    const fleet = await (await ctx.get('/api/fleet')).json();
+    assert.equal(fleet.home, ctx.home.split('/').pop());
+    const named = makeHome({ populated: false });
+    writeFileSync(join(named.home, 'config', 'agent.md'), '---\nname: "Harbor Mate"\naddress: Captain\n---\n');
+    const ctx2 = await boot({ fixture: named });
+    try {
+      assert.equal((await (await ctx2.get('/api/fleet')).json()).home, 'Harbor Mate');
+    } finally { await ctx2.deck.close(); }
+  });
+
   test('an empty home yields empty sections, not an error', async () => {
     const empty = await boot({ fixture: makeHome({ populated: false }) });
     try {

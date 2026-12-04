@@ -25,7 +25,6 @@
     color: var(--text);
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
-    transition: background-color 0.25s ease, color 0.25s ease;
   }
   /* Keyboard focus only; a pointer click never paints the ring. */
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

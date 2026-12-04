@@ -1,6 +1,6 @@
 import { BellRing, GitPullRequest, HelpCircle, MessageCircleQuestion } from 'lucide-react';
 import { Page } from '../components/Page';
-import { Badge, Card, EmptyState, ErrorNotice, ListSkeleton, Meta, SectionTitle, UrlLink } from '../components/ui';
+import { Badge, Card, EmptyState, ErrorNotice, ListSkeleton, Meta, SectionTitle, StatRow, UrlLink } from '../components/ui';
 import { useDeck, waitingCount } from '../lib/deck';
 
 export function WaitingView() {
@@ -11,6 +11,16 @@ export function WaitingView() {
     <Page title="Waiting on you" subtitle="Pull requests ready for review and decisions that only you can make.">
       {fleet.error && !f && <ErrorNotice message={fleet.error} />}
       {!f && !fleet.error && <ListSkeleton />}
+      {f && (
+        <StatRow
+          stats={[
+            { label: 'Ready for review', value: f.waiting.prs.length, accent: true },
+            { label: 'Decisions', value: f.waiting.decisions.length, accent: true },
+            { label: 'Worker questions', value: f.waiting.questions.length, accent: true },
+            { label: 'Set aside', value: f.waiting.deferred },
+          ]}
+        />
+      )}
       {f && total === 0 && (
         <Card>
           <EmptyState icon={BellRing} title="Nothing is waiting on you" hint="New pull requests and decisions show up here as soon as a worker reports them." />

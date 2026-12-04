@@ -92,6 +92,20 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {} }) {
   const bin = (name) => join(root, 'bin', name);
   const env = { ...extraEnv, FM_HOME: home };
 
+  // The name shown in the top bar: the configured agent name, else the home's folder name.
+  let homeName = null;
+  async function displayName(fallback) {
+    if (homeName === null) {
+      try {
+        const out = await exec('python3', [join(root, 'bin', 'fm-agent-config-read.py'), join(home, 'config', 'agent.md')], { timeout: 5_000 });
+        homeName = /^name\t(.+)$/m.exec(out)?.[1]?.trim() || '';
+      } catch {
+        homeName = '';
+      }
+    }
+    return homeName || fallback;
+  }
+
   // Stale-while-revalidate: the first call waits, later calls answer from cache.
   let snap = null;
   let snapAt = 0;
@@ -99,8 +113,10 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {} }) {
   let lastError = null;
   function refresh() {
     inflight ??= exec(bin('fm-fleet-snapshot.sh'), ['--json'], { env, timeout: 60_000 })
-      .then((out) => {
-        snap = projectFleet(JSON.parse(out));
+      .then(async (out) => {
+        const next = projectFleet(JSON.parse(out));
+        next.home = await displayName(next.home);
+        snap = next;
         snapAt = Date.now();
         lastError = null;
         return snap;

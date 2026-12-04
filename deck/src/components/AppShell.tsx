@@ -43,25 +43,25 @@ function StatusBar({ onMenu }: { onMenu: () => void }) {
   }, []);
   const stale = fleet.error || fleet.data?.stale;
   return (
-    <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-chrome px-3 backdrop-blur md:px-5">
+    <header className="flex h-14 shrink-0 items-center gap-2 px-3 max-md:h-12 max-md:border-b max-md:border-border max-md:bg-chrome md:px-6">
       <button type="button" onClick={onMenu} aria-label="Open navigation" className="-ml-1 flex h-10 w-10 items-center justify-center rounded-md text-muted hover:bg-bg-hover hover:text-text md:hidden">
         <Menu size={20} aria-hidden />
       </button>
-      <div className="min-w-0 flex-1 truncate text-[13px] text-muted">
+      <div className="min-w-0 flex-1">
         {fleet.data ? (
-          <>
-            <span className="font-medium text-text">{fleet.data.home || 'Quartermaster home'}</span>
-            <span aria-hidden> · </span>
-            <span className={cn(stale && 'text-warn-text')}>{stale ? 'Showing the last good read' : `Updated ${ago(fleet.data.generated) || 'just now'}`}</span>
-          </>
+          <span className="inline-block max-w-full truncate rounded-full border border-border bg-card px-3 py-1 align-middle text-[13px] font-medium text-text-strong">{fleet.data.home || 'Quartermaster home'}</span>
         ) : (
-          'Reading this home…'
+          <span className="text-[13px] text-muted">Reading this home…</span>
         )}
       </div>
-      <button type="button" onClick={() => fleet.refresh()} aria-label="Refresh" title="Refresh" className="flex h-10 w-10 items-center justify-center rounded-md text-muted hover:bg-bg-hover hover:text-text">
-        <RefreshCw size={16} aria-hidden />
-      </button>
-    </div>
+      <div className="flex shrink-0 items-center rounded-full border border-border bg-card py-0.5 pl-3 pr-0.5 text-[12.5px] text-muted">
+        <span aria-hidden className={cn('mr-2 h-2 w-2 rounded-full', stale ? 'bg-warn' : 'bg-ok')} />
+        <span className={cn(stale && 'text-warn-text')}>{!fleet.data ? 'Connecting' : stale ? 'Last good read' : `Updated ${ago(fleet.data.generated) || 'just now'}`}</span>
+        <button type="button" onClick={() => fleet.refresh()} aria-label="Refresh" title="Refresh" className="ml-1 flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-bg-hover hover:text-text">
+          <RefreshCw size={15} aria-hidden />
+        </button>
+      </div>
+    </header>
   );
 }
 
@@ -78,10 +78,10 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
     });
   };
   return (
-    <div className="relative z-10 flex h-full">
+    <div className="relative z-10 flex h-full md:gap-1 md:p-2 md:pr-0">
       <a href="#main" className="sr-only z-50 rounded-md bg-accent px-3 py-2 text-accent-fg focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Skip to content</a>
 
-      <aside className="hidden shrink-0 flex-col border-r border-border bg-bg-accent/80 pt-3 transition-[width] duration-150 md:flex" style={{ width: collapsed ? RAIL_COLLAPSED : RAIL_EXPANDED }}>
+      <aside className="hidden shrink-0 flex-col rounded-xl border border-border bg-card pt-3 transition-[width] duration-150 md:flex" style={{ width: collapsed ? RAIL_COLLAPSED : RAIL_EXPANDED }}>
         <NavRail path={path} collapsed={collapsed} counts={counts} />
         <div className="flex flex-col gap-1 border-t border-border p-2">
           <ThemeButton collapsed={collapsed} />
@@ -108,7 +108,7 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
 
       <div className="flex min-w-0 flex-1 flex-col">
         <StatusBar onMenu={() => setDrawer(true)} />
-        <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden scroll-pane outline-none">{children}</main>
+        <main id="main" tabIndex={0} aria-label="Deck" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden scroll-pane focus-visible:outline-offset-[-2px]">{children}</main>
       </div>
     </div>
   );

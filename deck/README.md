@@ -29,6 +29,7 @@ Nothing installs a service or starts it for you.
 | Messages | A message box and an activity feed of your notes, Quartermaster's replies and worker reports | `bin/fm-inbox.sh note`, `receipts` |
 | Radar, Review | Empty slots for the next releases | - |
 
+The top bar names the home by the agent name in `config/agent.md`, or by the home's folder name when none is set.
 The only thing the deck writes is an inbox note, through `bin/fm-inbox.sh note`; it never merges, spawns, stops or types into workers.
 Each message carries a request id, so a retried send never creates a second note.
 
@@ -59,3 +60,4 @@ npm run build        # writes dist/, which the server serves
 
 The layout, tokens and several components are adapted from the Kiro Crew dashboard under the Apache License 2.0.
 [`NOTICE`](NOTICE) lists the derived files and [`licenses/Apache-2.0`](licenses/Apache-2.0) holds the license text.
+The Space Grotesk and JetBrains Mono fonts are bundled under the SIL Open Font License ([`licenses/OFL-1.1.txt`](licenses/OFL-1.1.txt)).
