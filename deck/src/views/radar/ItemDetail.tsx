@@ -7,9 +7,10 @@
  * Amazon.com, Inc. or its affiliates, Apache License 2.0; see
  * ../../../licenses/Apache-2.0 and ../../../NOTICE).
  * Modified: written for this deck's data. The summary is requested from
- * Quartermaster through the inbox rather than from a model, text is shown as
- * plain text, and merging goes through a confirmation naming the pull request.
+ * Quartermaster through the inbox rather than from a model, text is rendered as
+ * markdown, and merging goes through a confirmation naming the pull request.
  */
+import { Markdown } from '../../components/Markdown';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowLeft, BellRing, Check, CircleCheck, CircleX, GitMerge, ListChecks, Loader2, MessageSquare, RotateCw, Sparkles, Tag, ThumbsUp, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
@@ -33,7 +34,7 @@ function Panel({ title, count, children }: { title: string; count?: number; chil
   );
 }
 
-const Body = ({ text }: { text: string }) => <div className="whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-text">{text}</div>;
+const Body = Markdown;
 
 function SummaryCard({ d, onAsk, busy }: { d: RadarDetail; onAsk: () => void; busy: boolean }) {
   const s = d.summary;
