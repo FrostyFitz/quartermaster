@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Plus } from 'lucide-react';
+import { Button, UrlLink } from '../components/ui';
 import { useResource } from '../lib/api';
 import { navigate, useSearch } from '../lib/router';
 import { deckPaths } from '../lib/paths';
@@ -7,6 +9,7 @@ import { applyFilters, activeCount, DEFAULTS, itemKey, parseFilters, writeFilter
 import { FilterPanel, SearchBox } from './radar/FilterPanel';
 import { ItemDetail } from './radar/ItemDetail';
 import { ItemList } from './radar/ItemList';
+import { NewIssueDialog, type CreatedIssue } from './radar/NewIssueDialog';
 
 /**
  * Radar: issues and pull requests across the projects this home manages.
@@ -19,6 +22,8 @@ export function RadarView() {
   const filters = parseFilters(search);
   const sel = search.get('sel');
   const [refreshing, setRefreshing] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [created, setCreated] = useState<string | null>(null);
   const radar = useResource<Radar>('/api/radar', 60_000);
 
   const selected = useMemo(() => radar.data?.items.find((i) => itemKey(i) === sel) ?? null, [radar.data, sel]);
@@ -50,6 +55,12 @@ export function RadarView() {
     detail.refresh();
     setRefreshing(false);
   };
+  const onCreated = async (i: CreatedIssue) => {
+    setCreating(false);
+    setCreated(i.url);
+    await refresh(); // the forced read makes the new issue part of the list before it is selected
+    go((p) => p.set('sel', itemKey(i)), false);
+  };
   // Poll the open item quickly while it waits on a summary.
   useAskedPoll(asked, detail.refresh);
 
@@ -61,7 +72,17 @@ export function RadarView() {
         {radar.data && <FilterPanel radar={radar.data} filters={filters} onChange={setFilters} />}
       </div>
       <section aria-label="Issues and pull requests" className={`flex min-h-0 flex-col md:border-r md:border-border ${hasSel ? 'max-md:hidden' : ''}`}>
-        <div className="px-4 pb-2 pt-3"><SearchBox value={filters.q} onChange={(q) => setFilters({ ...filters, q })} /></div>
+        <div className="flex items-center gap-2 px-4 pb-2 pt-3">
+          <div className="min-w-0 flex-1"><SearchBox value={filters.q} onChange={(q) => setFilters({ ...filters, q })} /></div>
+          <Button onClick={() => setCreating(true)} disabled={!radar.data?.repos.length}><Plus size={14} aria-hidden /> New issue</Button>
+        </div>
+        {created && (
+          <div role="status" className="mx-4 mb-2 flex items-center gap-2 rounded-lg border border-border bg-card p-2.5 text-[12.5px] text-text">
+            <span className="shrink-0">Issue created:</span>
+            <span className="min-w-0 flex-1 truncate"><UrlLink url={created} /></span>
+            <button type="button" onClick={() => setCreated(null)} aria-label="Dismiss" className="shrink-0 px-1 text-muted hover:text-text">×</button>
+          </div>
+        )}
         <ItemList
           radar={radar.data}
           items={items}
@@ -86,6 +107,7 @@ export function RadarView() {
           allLabels={allLabels}
         />
       </section>
+      {creating && radar.data && <NewIssueDialog radar={radar.data} repo={filters.repo} onClose={() => setCreating(false)} onCreated={onCreated} />}
     </div>
   );
 }

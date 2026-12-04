@@ -160,6 +160,7 @@ export function createHandler({ records, radar, distDir, token = '', getAllowedH
           const b = await readBody(req);
           return json(res, 202, await radar.requestSummary(b.repo, b.kind, b.number));
         }
+        if (url.pathname === '/api/radar/issue' && req.method === 'POST') return json(res, 201, await radar.createIssue(await readBody(req)));
         if (url.pathname === '/api/radar/action' && req.method === 'POST') return json(res, 200, await radar.act(await readBody(req)));
       }
       const review = /^\/api\/reviews(?:\/([^/]+)(?:\/(ask|answer)|\/screens\/([^/]+))?)?$/.exec(url.pathname);
