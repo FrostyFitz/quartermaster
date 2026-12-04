@@ -24,7 +24,7 @@ Nothing installs a service or starts it for you.
 
 | Page | Shows | Read through |
 | --- | --- | --- |
-| Waiting on you | Ready pull requests with their full URLs, decisions held for you, and questions workers have raised | `bin/fm-fleet-snapshot.sh --json` |
+| Waiting on you | Ready pull requests with their full URLs, decisions held for you, and questions workers have raised. A pull request has a Merge button (a Cancel or Merge confirmation, through Radar's guarded merge) and a Dismiss that hides it in this browser only. A decision has a reply box and a Drop it button, and your words close the held task. A worker question has a reply box that sends a note to Quartermaster, which relays it | `bin/fm-fleet-snapshot.sh --json`, `bin/fm-captain-hold.sh answers`, `bin/fm-inbox.sh note` |
 | Workers | Every worker's state, last report and pull request, read-only | `bin/fm-fleet-snapshot.sh --json` |
 | Queue | The queued backlog in backlog order, with blockers, read-only | `bin/fm-fleet-snapshot.sh --json` |
 | Messages | A message box and an activity feed of your notes, Quartermaster's replies and worker reports | `bin/fm-inbox.sh note`, `receipts` |
@@ -52,7 +52,7 @@ It acts only on those repositories.
 The GitHub calls are in `server/github.mjs` behind a small provider shape (`parseRemote`, `list`, `detail`, `act`, `createIssue`), so another forge is one more file.
 
 The top bar names the home by the agent name in `config/agent.md`, or by the home's folder name when none is set.
-Outside Radar, the deck writes only an inbox note, through `bin/fm-inbox.sh note`, a keyed answer to a decision you click on a review item, through `bin/fm-captain-hold.sh answers`, and the item's own `responses.json`; it never spawns, stops or types into workers, and merges only through Radar's guarded action.
+Outside Radar, the deck writes only an inbox note, through `bin/fm-inbox.sh note` (a message, a question about a review item, or your reply to a worker's question, which Quartermaster relays), a keyed answer to a decision, through `bin/fm-captain-hold.sh answers` (a button on a review item, or a reply or Drop it on Waiting on you), the item's own `responses.json`, and a list of dismissed pull requests kept in this browser's local storage; it never spawns, stops or types into workers, and merges only through Radar's guarded action.
 Each message carries a request id, so a retried send never creates a second note.
 
 Left out on purpose: reordering the queue (the backlog tool has no ordering command), a suggestions tray and a parallel-worker dial (no record in a home backs them), and live worker output.

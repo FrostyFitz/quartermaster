@@ -3,11 +3,13 @@
 // a second task system: the queue is the backlog, the messages are the inbox.
 import { execFile } from 'node:child_process';
 import { basename, join } from 'node:path';
+import { createHolds } from './holds.mjs';
 import { createReviews } from './reviews.mjs';
 
 const SNAPSHOT_TTL_MS = 15_000; // fm-fleet-snapshot.sh can take several seconds on a busy home
 const INBOX_TTL_MS = 3_000;
 const MAX_NOTE_CHARS = 4000;
+const MAX_ANSWER_CHARS = 500;
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -177,6 +179,18 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {} }) {
     return { id: out.id, outcome: out.outcome };
   }
 
-  const reviews = createReviews({ home, bin, env, exec, sendNote, receipts });
-  return { fleet, receipts, sendNote, refresh, reviews };
+  const holds = createHolds({ bin, env, exec });
+  const reviews = createReviews({ home, env, sendNote, receipts, holds });
+
+  // Reply to a decision held for the owner, or drop it: either way the words close the held task.
+  async function answerDecision(task, text, drop) {
+    if (typeof task !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(task)) throw new HttpError(400, 'unknown decision');
+    // The intake keeps one line of up to 512 characters, so say so rather than cut the words short.
+    const answer = drop ? 'Drop this; no longer needed.' : typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
+    if (!answer || answer.length > MAX_ANSWER_CHARS) throw new HttpError(400, `the reply must be 1-${MAX_ANSWER_CHARS} characters`);
+    await holds.record({ task, answer, label: drop ? 'Dropped' : 'Replied', source: 'the Quartermaster deck, Waiting on you' });
+    await refresh().catch(() => {}); // so the page's next read no longer lists the closed decision
+    return { ok: true, answer };
+  }
+  return { fleet, receipts, sendNote, refresh, reviews, answerDecision };
 }

@@ -1,11 +1,163 @@
-import { BellRing, GitPullRequest, HelpCircle, MessageCircleQuestion } from 'lucide-react';
+import * as Dialog from '@radix-ui/react-dialog';
+import { BellRing, Check, GitMerge, GitPullRequest, HelpCircle, Loader2, MessageCircleQuestion } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
 import { Page } from '../components/Page';
-import { Badge, Card, EmptyState, ErrorNotice, ListSkeleton, Meta, SectionTitle, StatRow, UrlLink } from '../components/ui';
-import { useResource } from '../lib/api';
+import { Badge, Button, Card, EmptyState, ErrorNotice, ListSkeleton, Meta, SectionTitle, StatRow, UrlLink } from '../components/ui';
+import { postJson, useResource } from '../lib/api';
 import { useDeck, waitingCount } from '../lib/deck';
 import { radarHref } from '../lib/radarLink';
 import { Link } from '../lib/router';
-import type { Radar } from '../lib/types';
+import type { Fleet, Radar } from '../lib/types';
+
+
+const MAX_REPLY = 500;
+type Pr = Fleet['waiting']['prs'][number];
+type Question = Fleet['waiting']['questions'][number];
+
+/** Pull requests the owner hid in this browser; kept in localStorage, never sent anywhere. */
+const DISMISSED_KEY = 'qm-deck-dismissed-prs';
+function readDismissed(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** `owner/name` and number for a GitHub pull request URL, as Radar names it. */
+const parsePr = (url: string) => {
+  const m = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)\/?$/.exec(url);
+  return m ? { repo: m[1], number: Number(m[2]) } : null;
+};
+
+/** A reply box with a Send button; `onSend` throws to show the reason under the box. */
+function ReplyBox({ id, label, placeholder, onSend, extra }: { id: string; label: string; placeholder: string; onSend: (text: string) => Promise<void>; extra?: React.ReactNode }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await onSend(text.trim());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={send} className="mt-2 space-y-2">
+      <label htmlFor={id} className="sr-only">{label}</label>
+      <textarea
+        id={id}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        maxLength={MAX_REPLY}
+        rows={2}
+        placeholder={placeholder}
+        disabled={busy}
+        className="block w-full resize-y rounded-md border border-border bg-bg px-3 py-2 text-[13.5px] text-text outline-none placeholder:text-muted focus-visible:border-accent focus-visible:outline-2 focus-visible:outline-accent"
+      />
+      {error && <ErrorNotice message={error} />}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" disabled={busy || !text.trim()}>{busy && <Loader2 size={14} aria-hidden className="animate-spin" />} Send</Button>
+        {extra}
+      </div>
+    </form>
+  );
+}
+
+function DecisionActions({ id, onRecorded }: { id: string; onRecorded: (answer: string) => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const record = (body: { text?: string; drop?: boolean }) => postJson<{ answer: string }>('/api/waiting/decision', { task: id, ...body }).then((r) => onRecorded(r.answer));
+  const drop = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await record({ drop: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <ReplyBox
+        id={`reply-${id}`}
+        label="Your reply"
+        placeholder="Your answer, or what to change it to…"
+        onSend={(text) => record({ text })}
+        extra={
+          confirming ? (
+            <span className="ml-auto flex items-center gap-2 text-[12.5px] text-muted">
+              Close this decision as no longer needed?
+              <Button type="button" variant="ghost" onClick={() => setConfirming(false)} disabled={busy} className="border border-border">Cancel</Button>
+              <Button type="button" onClick={drop} disabled={busy}>{busy && <Loader2 size={14} aria-hidden className="animate-spin" />} Confirm drop</Button>
+            </span>
+          ) : (
+            <Button type="button" variant="ghost" onClick={() => setConfirming(true)} className="ml-auto border border-border">Drop it</Button>
+          )
+        }
+      />
+      {error && <ErrorNotice message={error} />}
+    </>
+  );
+}
+
+function MergePrDialog({ pr, target, onClose, onMerged }: { pr: Pr; target: { repo: string; number: number }; onClose: () => void; onMerged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const name = `${target.repo}#${target.number}`;
+  const go = async () => {
+    setBusy(true);
+    setRefusal(null);
+    try {
+      // The merge itself is Radar's guarded action; this dialog is the confirmation.
+      await postJson('/api/radar/action', { repo: target.repo, kind: 'pr', number: target.number, action: 'merge', confirm: name });
+      onMerged();
+    } catch (err) {
+      setRefusal(err instanceof Error ? err.message : String(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog.Root open onOpenChange={(o) => !o && !busy && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
+        <Dialog.Content aria-describedby="wait-merge-desc" className="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[min(92vw,460px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-border bg-bg-elevated p-4 shadow-lg">
+          <Dialog.Title className="mb-1 text-[15px] font-semibold text-text-strong">Merge {name}?</Dialog.Title>
+          <p id="wait-merge-desc" className="mb-3 break-words text-[13px] text-muted">{pr.title}. Quartermaster’s merge command checks that every check is green and has reported, and refuses otherwise.</p>
+          {refusal && <div className="mb-3"><ErrorNotice message={refusal} /></div>}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={onClose} disabled={busy} className="border border-border">Cancel</Button>
+            <Button type="button" onClick={go} disabled={busy}>{busy ? <Loader2 size={14} aria-hidden className="animate-spin" /> : <GitMerge size={14} aria-hidden />} Merge</Button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function QuestionReply({ q, onSent }: { q: Question; onSent: () => void }) {
+  const id = `${q.workerId}-${q.key ?? ''}`;
+  return (
+    <ReplyBox
+      id={`qreply-${id}`}
+      label="Your reply to the worker"
+      placeholder="Your reply. Quartermaster passes it on to the worker…"
+      onSend={async (text) => {
+        // The deck never types into a worker: this is a note to Quartermaster, which relays it.
+        const note = [`Reply to a question from the worker on “${q.workerTitle}” (task ${q.workerId}). Please relay it to that worker.`, '', ...q.summary.split('\n').map((l) => `> ${l}`), '', text].join('\n');
+        await postJson('/api/messages', { text: note, requestId: `waiting-q-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` });
+        onSent();
+      }}
+    />
+  );
+}
 
 export function WaitingView() {
   const { fleet } = useDeck();
@@ -13,8 +165,21 @@ export function WaitingView() {
   const radar = useResource<Radar>('/api/radar', 60_000);
   const repos = radar.data?.repos.map((r) => r.repo) ?? [];
   const total = waitingCount(f);
+  const [answered, setAnswered] = useState<Record<string, { title: string; answer: string }>>({});
+  const [asked, setAsked] = useState<Set<string>>(new Set());
+  const [merged, setMerged] = useState<Set<string>>(new Set());
+  const [mergeFor, setMergeFor] = useState<Pr | null>(null);
+  const [dismissed, setDismissed] = useState<string[]>(readDismissed);
+  const setDismissedSaved = (next: string[]) => {
+    setDismissed(next);
+    try {
+      localStorage.setItem(DISMISSED_KEY, JSON.stringify(next));
+    } catch {}
+  };
+  const prs = f?.waiting.prs.filter((p) => !dismissed.includes(p.url)) ?? [];
+  const hiddenPrs = (f?.waiting.prs.length ?? 0) - prs.length;
   return (
-    <Page title="Waiting on you" subtitle="Pull requests ready for review and decisions that only you can make.">
+    <Page title="Waiting on you" subtitle="Pull requests ready for review and decisions that only you can make. Reply, drop or merge right here.">
       {fleet.error && !f && <ErrorNotice message={fleet.error} />}
       {!f && !fleet.error && <ListSkeleton />}
       {f && (
@@ -34,34 +199,68 @@ export function WaitingView() {
       )}
       {f && f.waiting.prs.length > 0 && (
         <section aria-labelledby="sec-prs">
-          <SectionTitle title="Ready for review" count={f.waiting.prs.length} hint="Merging stays with you" />
+          <SectionTitle title="Ready for review" count={prs.length} hint="Merging asks you to confirm first" />
           <ul id="sec-prs" className="space-y-2.5">
-            {f.waiting.prs.map((pr) => (
-              <li key={pr.id}>
+            {prs.map((pr) => {
+              const target = parsePr(pr.url);
+              const canMerge = !!target && repos.some((r) => r.toLowerCase() === target.repo.toLowerCase());
+              return (
+                <li key={pr.id}>
+                  <Card>
+                    <div className="flex items-start gap-3">
+                      <GitPullRequest size={18} aria-hidden className="mt-0.5 shrink-0 text-ok-text" />
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="font-medium text-text-strong">{pr.title}</div>
+                        {(() => {
+                          const to = radarHref(pr.url, repos);
+                          return to ? <Link to={to} className="block w-fit max-w-full break-all font-mono text-[12.5px] text-accent underline-offset-2 hover:underline">{pr.url}</Link> : <UrlLink url={pr.url} />;
+                        })()}
+                        {pr.repo && <Meta>{pr.repo}</Meta>}
+                        {merged.has(pr.url) ? (
+                          <p role="status" className="flex items-center gap-1.5 text-[13px] text-ok-text"><Check size={14} aria-hidden /> Merged.</p>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {canMerge && <Button onClick={() => setMergeFor(pr)}><GitMerge size={14} aria-hidden /> Merge…</Button>}
+                            <Button variant="ghost" className="border border-border" onClick={() => setDismissedSaved([...dismissed, pr.url])}>Dismiss</Button>
+                          </div>
+                        )}
+                      </div>
+                      <Badge tone="ok">Checks green</Badge>
+                    </div>
+                  </Card>
+                </li>
+              );
+            })}
+          </ul>
+          {hiddenPrs > 0 && (
+            <p className="mt-2 text-[12px] text-muted">
+              {hiddenPrs} dismissed in this browser. <button type="button" className="text-accent underline-offset-2 hover:underline" onClick={() => setDismissedSaved([])}>Show again</button>
+            </p>
+          )}
+        </section>
+      )}
+      {mergeFor && (() => {
+        const target = parsePr(mergeFor.url);
+        return target ? <MergePrDialog pr={mergeFor} target={target} onClose={() => setMergeFor(null)} onMerged={() => { setMerged(new Set(merged).add(mergeFor.url)); setMergeFor(null); fleet.refresh(); }} /> : null;
+      })()}
+      {f && (f.waiting.decisions.length > 0 || Object.keys(answered).length > 0) && (
+        <section aria-labelledby="sec-decisions">
+          <SectionTitle title="Decisions" count={f.waiting.decisions.length} hint="Your words close the decision" />
+          <ul id="sec-decisions" className="space-y-2.5">
+            {Object.entries(answered).filter(([id]) => !f.waiting.decisions.some((d) => d.id === id)).map(([id, a]) => (
+              <li key={id}>
                 <Card>
                   <div className="flex items-start gap-3">
-                    <GitPullRequest size={18} aria-hidden className="mt-0.5 shrink-0 text-ok-text" />
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="font-medium text-text-strong">{pr.title}</div>
-                      {(() => {
-                        const to = radarHref(pr.url, repos);
-                        return to ? <Link to={to} className="block w-fit max-w-full break-all font-mono text-[12.5px] text-accent underline-offset-2 hover:underline">{pr.url}</Link> : <UrlLink url={pr.url} />;
-                      })()}
-                      {pr.repo && <Meta>{pr.repo}</Meta>}
+                    <Check size={18} aria-hidden className="mt-0.5 shrink-0 text-ok-text" />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="font-medium text-text-strong">{a.title}</div>
+                      <p role="status" className="break-words text-[13px] text-ok-text">Recorded: “{a.answer}”</p>
                     </div>
-                    <Badge tone="ok">Checks green</Badge>
                   </div>
                 </Card>
               </li>
             ))}
-          </ul>
-        </section>
-      )}
-      {f && f.waiting.decisions.length > 0 && (
-        <section aria-labelledby="sec-decisions">
-          <SectionTitle title="Decisions" count={f.waiting.decisions.length} />
-          <ul id="sec-decisions" className="space-y-2.5">
-            {f.waiting.decisions.map((d) => (
+            {f.waiting.decisions.filter((d) => !answered[d.id]).map((d) => (
               <li key={d.id}>
                 <Card>
                   <div className="flex items-start gap-3">
@@ -73,6 +272,7 @@ export function WaitingView() {
                         {d.repo ? `${d.repo} · ` : ''}
                         {d.holdAgeDays === null ? 'waiting' : d.holdAgeDays === 0 ? 'raised today' : `waiting ${d.holdAgeDays} day${d.holdAgeDays === 1 ? '' : 's'}`}
                       </Meta>
+                      <DecisionActions id={d.id} onRecorded={(answer) => { setAnswered((a) => ({ ...a, [d.id]: { title: d.title, answer } })); fleet.refresh(); }} />
                     </div>
                   </div>
                 </Card>
@@ -93,7 +293,12 @@ export function WaitingView() {
                     <MessageCircleQuestion size={18} aria-hidden className="mt-0.5 shrink-0 text-info-text" />
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="font-medium text-text-strong">{q.summary}</div>
-                      <Meta>From the worker on “{q.workerTitle}”. Answer it from your Quartermaster session.</Meta>
+                      <Meta>From the worker on “{q.workerTitle}”. Your reply goes to Quartermaster, which passes it on.</Meta>
+                      {asked.has(`${q.workerId}-${q.key ?? ''}`) ? (
+                        <p role="status" className="flex items-center gap-1.5 text-[13px] text-ok-text"><Check size={14} aria-hidden /> Sent to Quartermaster.</p>
+                      ) : (
+                        <QuestionReply q={q} onSent={() => setAsked((a) => new Set(a).add(`${q.workerId}-${q.key ?? ''}`))} />
+                      )}
                     </div>
                   </div>
                 </Card>

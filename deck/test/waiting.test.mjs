@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { startServer } from '../server/app.mjs';
+import { createRecords } from '../server/records.mjs';
+import { makeHome, ROOT } from './fixture-home.mjs';
+
+const dist = mkdtempSync(join(tmpdir(), 'deck-dist-'));
+writeFileSync(join(dist, 'index.html'), '<!doctype html><title>deck</title>');
+
+describe('answering from Waiting on you', () => {
+  let deck;
+  let origin;
+  let fixture;
+  const post = (p, body, headers = { origin }) => fetch(origin + p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  const get = (p) => fetch(origin + p);
+  const bin = (name, args) => execFileSync(join(ROOT, 'bin', name), args, { env: fixture.env, stdio: 'pipe' }).toString();
+  const waiting = async () => (await (await get('/api/fleet')).json()).waiting;
+
+  before(async () => {
+    fixture = makeHome();
+    bin('fm-tasks-axi.sh', ['add', 'drop-me', 'Retire the old exporter', '--kind', 'captain']);
+    bin('fm-tasks-axi.sh', ['hold', 'drop-me', '--reason', 'Keep the old exporter?', '--kind', 'captain']);
+    deck = await startServer({ records: createRecords({ root: ROOT, home: fixture.home, env: fixture.env }), distDir: dist, host: '127.0.0.1', port: 0 });
+    origin = `http://127.0.0.1:${deck.port}`;
+  });
+  after(() => deck.close());
+
+  test('a reply to a held decision closes it with the owner’s words and removes it from the list', async () => {
+    assert.deepEqual((await waiting()).decisions.map((d) => d.id).sort(), ['drop-me', 'pick-db']);
+    const res = await post('/api/waiting/decision', { task: 'pick-db', text: '  Use ClickHouse,\n  but only for   reports ' });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).answer, 'Use ClickHouse, but only for reports');
+    assert.throws(() => bin('fm-captain-hold.sh', ['open', 'pick-db']), (e) => e.status === 1);
+    assert.match(bin('fm-tasks-axi.sh', ['show', 'pick-db']), /Use ClickHouse, but only for reports/);
+    assert.deepEqual((await waiting()).decisions.map((d) => d.id), ['drop-me']);
+    assert.equal((await post('/api/waiting/decision', { task: 'pick-db', text: 'again' })).status, 409, 'a closed decision cannot be answered twice');
+  });
+
+  test('drop records a fixed answer and closes the decision', async () => {
+    const res = await post('/api/waiting/decision', { task: 'drop-me', drop: true, text: 'ignored' });
+    assert.equal(res.status, 200);
+    assert.match(bin('fm-tasks-axi.sh', ['show', 'drop-me']), /Drop this; no longer needed\./);
+    assert.deepEqual((await waiting()).decisions, []);
+  });
+
+  test('bad replies and cross-origin posts are refused', async () => {
+    assert.equal((await post('/api/waiting/decision', { task: 'sso-login', text: '   ' })).status, 400);
+    assert.equal((await post('/api/waiting/decision', { task: 'sso-login', text: 'x'.repeat(501) })).status, 400);
+    assert.equal((await post('/api/waiting/decision', { task: '../etc', text: 'hi' })).status, 400);
+    assert.equal((await post('/api/waiting/decision', { task: 'sso-login', text: 'hi' })).status, 409, 'a task that is not held for the owner is not answered');
+    assert.equal((await post('/api/waiting/decision', { task: 'sso-login', text: 'hi' }, { origin: 'http://evil.example' })).status, 403);
+    assert.equal((await post('/api/waiting/decision', { task: 'sso-login', text: 'hi' }, {})).status, 403);
+  });
+
+  test('a reply to a worker question goes to Quartermaster as one inbox note, not into the worker', async () => {
+    const text = 'Reply to the worker on “Design the export API” (api-shape):\n> Should the export API be REST or GraphQL?\n\nREST, keep it simple.';
+    const body = { text, requestId: 'waiting-q-api-shape-1' };
+    const first = await post('/api/messages', body);
+    assert.equal(first.status, 201);
+    assert.equal((await (await post('/api/messages', body)).json()).id, (await first.json()).id, 'a retry replays the same note');
+    const inbox = await (await get('/api/inbox')).json();
+    assert.equal(inbox.pending.length, 1);
+    assert.equal(inbox.pending[0].body, text);
+  });
+});

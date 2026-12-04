@@ -9,18 +9,17 @@
 // file never replaces either, it only lets the page show them in place.
 import { readdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { extname, join, sep } from 'node:path';
-import { HttpError, run } from './records.mjs';
+import { HttpError } from './records.mjs';
 
 const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const IMAGE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
 const SEVERITY_RANK = { high: 0, medium: 1, low: 2 };
-const OPEN_TTL_MS = 5_000;
 const MAX_QUOTE = 1500;
 const MAX_QUESTION = 1500;
 
 const readJson = async (file) => JSON.parse(await readFile(file, 'utf8'));
 
-export function createReviews({ home, bin, env, exec = run, sendNote, receipts }) {
+export function createReviews({ home, env, sendNote, receipts, holds }) {
   const dataDir = env.FM_DATA_OVERRIDE ?? process.env.FM_DATA_OVERRIDE ?? join(home, 'data');
   const root = join(dataDir, 'reviews');
 
@@ -65,21 +64,9 @@ export function createReviews({ home, bin, env, exec = run, sendNote, receipts }
     return next;
   }
 
-  // Is the captain-held task behind a decision still open? 0 open, 1 closed, 3 gone, else unknown.
-  const openCache = new Map();
-  function holdState(task) {
-    const hit = openCache.get(task);
-    if (hit && Date.now() - hit.at < OPEN_TTL_MS) return hit.p;
-    const p = exec(bin('fm-captain-hold.sh'), ['open', task, '--distinguish-absent'], { env, timeout: 20_000 })
-      .then(() => 'open')
-      .catch((e) => (e.code === 1 ? 'closed' : e.code === 3 ? 'gone' : 'unknown'));
-    openCache.set(task, { at: Date.now(), p });
-    return p;
-  }
-
   async function summarize(id) {
     const item = await load(id);
-    const states = await Promise.all((item.decisions ?? []).map((d) => holdState(d.task)));
+    const states = await Promise.all((item.decisions ?? []).map((d) => holds.state(d.task)));
     const { threads } = await readResponses(id);
     const counts = { high: 0, medium: 0, low: 0 };
     for (const f of item.findings) counts[f.severity] += 1;
@@ -140,7 +127,7 @@ export function createReviews({ home, bin, env, exec = run, sendNote, receipts }
     const decisions = await Promise.all(
       (item.decisions ?? []).map(async (d) => ({
         ...d,
-        state: await holdState(d.task),
+        state: await holds.state(d.task),
         chosen: responses.answers[d.task] ?? null,
       })),
     );
@@ -226,20 +213,7 @@ export function createReviews({ home, bin, env, exec = run, sendNote, receipts }
     const decision = item.decisions?.find((d) => d.task === task);
     const chosen = Number.isInteger(option) ? decision?.options[option] : undefined;
     if (!chosen) throw new HttpError(400, 'unknown decision or option');
-    if ((await holdState(task)) !== 'open') {
-      openCache.delete(task);
-      throw new HttpError(409, 'this decision is no longer open');
-    }
-    // The one keyed-answer intake does the recording; this is only the channel that feeds it.
-    const line = [task, chosen.answer, chosen.label, chosen.mode === 'release' ? 'release' : 'done'].join('\t');
-    let out;
-    try {
-      out = await exec(bin('fm-captain-hold.sh'), ['answers', '--any-origin', '--source', `the Quartermaster deck, review ${id}`], { env, input: line + '\n', timeout: 60_000 });
-    } catch (e) {
-      throw new HttpError(502, `answer not recorded: ${(e.stdout || e.message).trim().slice(0, 300)}`);
-    }
-    openCache.delete(task);
-    if (!out.includes(`closed: ${task}`)) throw new HttpError(409, `answer not recorded: ${out.trim().slice(0, 300)}`);
+    await holds.record({ task, answer: chosen.answer, label: chosen.label, mode: chosen.mode, source: `the Quartermaster deck, review ${id}` });
     await updateResponses(id, (r) => {
       r.answers[task] = { label: chosen.label, at: new Date().toISOString() };
     });
