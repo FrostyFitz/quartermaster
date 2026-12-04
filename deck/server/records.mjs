@@ -139,17 +139,25 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {} }) {
     text = typeof text === 'string' ? text.trim() : '';
     if (!text || text.length > MAX_NOTE_CHARS) throw new HttpError(400, `message must be 1-${MAX_NOTE_CHARS} characters`);
     const args = ['note', '--json'];
-    if (typeof requestId === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(requestId)) args.push('--request-id', requestId);
+    if (requestId !== undefined) {
+      if (typeof requestId !== 'string' || !/^[A-Za-z0-9._-]{1,80}$/.test(requestId)) throw new HttpError(400, 'invalid requestId');
+      args.push('--request-id', requestId);
+    }
     args.push('-');
     let raw;
     try {
       raw = await exec(bin('fm-inbox.sh'), args, { env, input: text, timeout: 15_000 });
     } catch (e) {
       // Exit 3 means saved but not yet announced: the note is durable, so report it as sent.
-      if (e.code !== 3 || !e.stdout) throw e;
+      if (e.code !== 3 || !e.stdout) throw new HttpError(502, `message not sent: ${e.message}`);
       raw = e.stdout;
     }
-    const out = JSON.parse(raw);
+    let out;
+    try {
+      out = JSON.parse(raw);
+    } catch {
+      throw new HttpError(502, 'message not sent: unreadable reply from the inbox');
+    }
     inboxAt = 0;
     return { id: out.id, outcome: out.outcome };
   }

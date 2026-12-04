@@ -77,7 +77,13 @@ async function readBody(req) {
  */
 export function createHandler({ records, distDir, token = '', getAllowedHosts }) {
   async function serveStatic(req, res, pathname) {
-    const rel = normalize(decodeURIComponent(pathname)).replace(/^(\.\.[/\\])+/, '');
+    let decoded;
+    try {
+      decoded = decodeURIComponent(pathname);
+    } catch {
+      throw new HttpError(400, 'malformed path');
+    }
+    const rel = normalize(decoded).replace(/^(\.\.[/\\])+/, '');
     let file = join(distDir, rel);
     if (file !== distDir && !file.startsWith(distDir + sep)) throw new HttpError(404, 'not found');
     let body;
@@ -133,7 +139,11 @@ export function createHandler({ records, distDir, token = '', getAllowedHosts })
       if (req.method === 'POST') {
         // A state-changing request must come from this deck's own page.
         const origin = req.headers.origin;
-        if (!origin || new URL(origin).host.toLowerCase() !== host) throw new HttpError(403, 'cross-origin request refused');
+        let originHost = '';
+        try {
+          originHost = new URL(origin).host.toLowerCase();
+        } catch {}
+        if (!originHost || originHost !== host) throw new HttpError(403, 'cross-origin request refused');
       }
 
       if (url.pathname === '/api/fleet' && req.method === 'GET') return json(res, 200, await records.fleet());

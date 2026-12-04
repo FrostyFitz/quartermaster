@@ -88,6 +88,16 @@ describe('messages and activity', () => {
   test('a message from another origin is refused', async () => {
     assert.equal((await ctx.post('/api/messages', { text: 'hi' }, { origin: 'http://evil.example' })).status, 403);
     assert.equal((await ctx.post('/api/messages', { text: 'hi' }, {})).status, 403);
+    assert.equal((await ctx.post('/api/messages', { text: 'hi' }, { origin: 'null' })).status, 403);
+  });
+
+  test('an invalid requestId is a 400', async () => {
+    assert.equal((await ctx.post('/api/messages', { text: 'hi', requestId: 'bad id!' })).status, 400);
+    assert.equal((await ctx.post('/api/messages', { text: 'hi', requestId: 5 })).status, 400);
+  });
+
+  test('a malformed percent-escape in a path is a 400', async () => {
+    assert.equal((await ctx.get('/%E0%A4%A')).status, 400);
   });
 });
 
