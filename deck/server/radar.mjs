@@ -203,7 +203,6 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
     checkItem(body);
     const { repo, kind, number, action } = body;
     const r = await known(repo);
-    const label = `${repo}#${number}`;
     let result;
     if (action === 'queue') {
       const d = await forge.detail(repo, kind, number);
@@ -216,7 +215,6 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
       result = { ok: true, id, already: /already exists|already: true/.test(out) };
     } else if (action === 'merge') {
       if (kind !== 'pr') throw new HttpError(400, 'only a pull request can be merged');
-      if (body.confirm !== label) throw new HttpError(400, `to merge, confirm by typing ${label}`);
       const d = await forge.detail(repo, kind, number);
       const taskId = (await fleetJoin()).tasks.get(d.url);
       if (!taskId) throw new HttpError(409, 'Only a pull request that one of this home’s workers opened can be merged from the deck. Merge this one on GitHub, or ask Quartermaster to.');
