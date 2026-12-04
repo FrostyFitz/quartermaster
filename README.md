@@ -60,7 +60,7 @@ claude
 ```
 
 AGENTS.md takes over from there.
-Claude Code uses a tracked Stop hook for tokenless watcher re-arm and rewake, and has a verified turn-end guard path when launched with its documented setup.
+Claude Code uses a tracked Stop and StopFailure hook for tokenless watcher re-arm and rewake, and has a verified turn-end guard path when launched with its documented setup.
 
 ### Windows (WSL2)
 
