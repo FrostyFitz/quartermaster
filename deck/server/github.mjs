@@ -232,6 +232,10 @@ export function createGithub({ exec, env = {}, gh = 'gh' }) {
       try {
         switch (action) {
           case 'label': {
+            for (const k of ['add', 'remove']) {
+              const v = args[k] ?? [];
+              if (!Array.isArray(v) || !v.every((l) => typeof l === 'string')) throw new HttpError(400, `label ${k} must be a list of label names`);
+            }
             const add = (args.add ?? []).filter((l) => LABEL_OK.test(l));
             const remove = (args.remove ?? []).filter((l) => LABEL_OK.test(l));
             if (!add.length && !remove.length) throw new HttpError(400, 'choose a label to add or remove');

@@ -130,6 +130,8 @@ describe('radar actions', () => {
   test('bad input is a 400 and runs nothing', async () => {
     const before = ctx.ghCalls().length;
     assert.equal((await act({ action: 'label' })).status, 400);
+    assert.equal((await act({ action: 'label', add: 'ui' })).status, 400);
+    assert.equal((await act({ action: 'label', remove: [7] })).status, 400);
     assert.equal((await act({ action: 'comment', body: '  ' })).status, 400);
     assert.equal((await act({ action: 'explode' })).status, 400);
     assert.equal((await act({ action: 'approve' })).status, 400);
