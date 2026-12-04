@@ -216,10 +216,14 @@ describe('queue for a worker', () => {
     const first = await (await ctx.post('/api/radar/action', body)).json();
     assert.equal(first.id, 'radar-webapp-issue-12');
     assert.equal(first.already, false);
+    const pending = async () => (await (await ctx.get('/api/inbox')).json()).pending;
+    assert.equal((await pending()).length, 1, 'queueing sends exactly one note');
+    assert.match((await pending())[0].body, /acme\/webapp#12.*radar-webapp-issue-12.*wants a worker started/s);
     assert.equal((await (await ctx.post('/api/radar/action', body)).json()).already, true);
     const backlog = readFileSync(join(ctx.fixture.home, 'data', 'backlog.md'), 'utf8');
     assert.match(backlog, /radar-webapp-issue-12 - Issue #12: Export button does nothing on Safari \(repo: webapp\)/);
     assert.match(backlog, /https:\/\/github\.com\/acme\/webapp\/issues\/12/);
+    assert.equal((await pending()).length, 1, 'an existing item sends no second note');
     assert.equal(backlog.match(/radar-webapp-issue-12/g).length, 1);
     assert.ok(!existsSync(join(ctx.fixture.home, 'state', 'radar-webapp-issue-12.meta')), 'queueing must not spawn');
     await ctx.records.refresh();
