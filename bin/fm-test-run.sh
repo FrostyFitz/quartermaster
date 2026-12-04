@@ -720,6 +720,7 @@ tests/fm-control.test.sh 72794
 tests/fm-cursor-harness.test.sh 30088
 tests/fm-cursor-primary.test.sh 69845
 tests/fm-daemon.test.sh 33606
+tests/fm-deck.test.sh 7000
 tests/fm-devin-harness.test.sh 3725
 tests/fm-dispatch-resolve.test.sh 10051
 tests/fm-documentation-audiences.test.sh 1301

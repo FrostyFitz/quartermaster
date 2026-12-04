@@ -35,6 +35,7 @@ Launching Claude Code inside it for your primary session instantiates your first
 - **Optional secondmates** - opt in to persistent second mates that run from isolated quartermaster homes with their own `FM_HOME`, state, projects, and session lock.
 - **Event-driven, zero-token supervision** - a bash watcher sleeps on the fleet and wakes the first mate only when something needs you; the primary harness also gets a turn-end backstop that blocks or follows up on a blind stop when work is under way and supervision is not live.
 - **Strict project boundary** - the first mate is read-only over your projects except for the narrow guarded and captain-approved operations authorized by [hard rule 1](AGENTS.md#1-identity-and-prime-directives), including fleet sync's guarded safe branch pruning; crewmates make every other project change behind the configured merge authority.
+- **A local deck** - `bin/fm-deck.sh start` serves a browser UI for your home on loopback: what is waiting on you, workers, the queue, and a message box into the inbox; it needs only Node and npm (see [deck/README.md](deck/README.md)).
 - **Restart-proof** - all state lives on disk and in the active session backend (tmux by hard default, cmux when selected or auto-detected); the next session reconciles after a restart, while ordinary supervision recovers confirmed-dead secondmate agents without waiting for one.
 
 Full detail on every feature lives in [docs/architecture.md](docs/architecture.md).
@@ -201,6 +202,7 @@ That PR carries already-validated upstream commits, so it is exempt from the `PR
 - [docs/turnend-guard.md](docs/turnend-guard.md) - the primary session's current "no turn ends blind" backstop, scope, loop safety, and compatibility limits.
 - [docs/verification/supervision.md](docs/verification/supervision.md) - active maintainer verification for session-start, guard, continuity, and wedge integrations.
 - [docs/supervision-protocols/](docs/supervision-protocols/) - rendered primary-harness watcher protocol for Claude, and the unknown-harness fallback.
+- [deck/README.md](deck/README.md) - the local browser deck: what it shows, how to start it, and how it stays local.
 - [docs/scripts.md](docs/scripts.md) - the `bin/` toolbelt reference.
 - [docs/documentation-audiences.md](docs/documentation-audiences.md) - documentation audiences and the machine-checked placement boundary.
 - [`AGENTS.md`](AGENTS.md) - the supervisor contract, role boundary, and routing index for conditional procedures.

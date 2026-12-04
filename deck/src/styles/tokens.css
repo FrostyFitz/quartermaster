@@ -1,0 +1,107 @@
+/*
+ * Design tokens for the Quartermaster deck.
+ *
+ * Portions derived from Kiro Crew (https://github.com/kirodotdev/kirocrew),
+ * Copyright Amazon.com, Inc. or its affiliates, licensed under the Apache License,
+ * Version 2.0 (see ../../licenses/Apache-2.0 and ../../NOTICE).
+ *
+ * Modified for the Quartermaster deck: only the default dark and light palettes,
+ * the radius scale, the shadow scale and the derived status-text mixes are kept;
+ * the other theme packs, script-fallback font faces and chart ramps are dropped,
+ * and the font stacks name the bundled Space Grotesk and JetBrains Mono faces.
+ */
+:root {
+  --font-body: 'Space Grotesk Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --gutter: 16px;
+}
+
+:root,
+[data-theme="dark"] {
+  --bg: #12141a;
+  --bg-accent: #14161d;
+  --bg-elevated: #1a1d25;
+  --bg-hover: #262a35;
+  --card: #181b22;
+  --card-fg: #f4f4f5;
+  --chrome: rgba(18, 20, 26, 0.95);
+  --text: #e4e4e7;
+  --text-strong: #fafafa;
+  --muted: #909098;
+  --muted-fg: #000;
+  --border: #27272a;
+  --border-strong: #3f3f46;
+  --accent: #00d492;
+  --accent-fg: #000;
+  --accent-hover: #34d399;
+  --accent-subtle: rgba(4, 117, 88, 0.2);
+  --accent-glow: rgba(4, 117, 88, 0.35);
+  --ring: #10b981;
+  --ok: #22c55e;
+  --ok-subtle: rgba(34, 197, 94, 0.12);
+  --warn: #eab308;
+  --warn-subtle: rgba(234, 179, 8, 0.12);
+  --danger: #ef4444;
+  --danger-subtle: rgba(239, 68, 68, 0.12);
+  --info: #0891b2;
+  --aim: #a78bfa;
+  --aim-subtle: rgba(167, 139, 250, 0.15);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.03);
+  --shadow-lg: 0 12px 28px rgba(0, 0, 0, 0.35);
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg: #fafafa;
+  --bg-accent: #f5f5f5;
+  --bg-elevated: #ffffff;
+  --bg-hover: #f0f0f0;
+  --card: #ffffff;
+  --card-fg: #18181b;
+  --chrome: rgba(250, 250, 250, 0.95);
+  --text: #3f3f46;
+  --text-strong: #18181b;
+  --muted: #6d6d75;
+  --muted-fg: #fff;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --accent: #047558;
+  --accent-fg: #fff;
+  --accent-hover: #059669;
+  --accent-subtle: rgba(4, 117, 88, 0.12);
+  --accent-glow: rgba(4, 117, 88, 0.18);
+  --ring: #047558;
+  --ok: #16a34a;
+  --ok-subtle: rgba(22, 163, 74, 0.1);
+  --warn: #a16207;
+  --warn-subtle: rgba(161, 98, 7, 0.1);
+  --danger: #dc2626;
+  --danger-subtle: rgba(220, 38, 38, 0.1);
+  --info: #0891b2;
+  --aim: #7c3aed;
+  --aim-subtle: rgba(124, 58, 237, 0.12);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.04);
+  --shadow-lg: 0 12px 28px rgba(0, 0, 0, 0.12);
+  color-scheme: light;
+}
+
+/* Status text on its own tint: the plain hue falls below 4.5:1 on a light palette,
+   so light mode keeps most of the hue and darkens the rest toward black. */
+:root {
+  --ok-text: var(--ok);
+  --warn-text: var(--warn);
+  --danger-text: #f87171; /* lighter than --danger so it clears 4.5:1 on the dark tint */
+  --info-text: #22b8d6; /* lighter than --info so it clears 4.5:1 on the dark tint */
+}
+[data-mode="light"] {
+  --ok-text: color-mix(in srgb, var(--ok) 60%, #000);
+  --warn-text: color-mix(in srgb, var(--warn) 50%, #000);
+  --danger-text: color-mix(in srgb, var(--danger) 55%, #000);
+  --info-text: color-mix(in srgb, var(--info) 58%, #000);
+}

@@ -1,0 +1,187 @@
+// The deck's HTTP surface: a small JSON API over the home's records plus the built UI.
+// Local by default: loopback bind, Host allow-list. A non-loopback bind is opt-in and
+// refused at startup unless a token is configured; every request must then carry it.
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { timingSafeEqual } from 'node:crypto';
+import { extname, join, normalize, sep } from 'node:path';
+import { HttpError } from './records.mjs';
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json; charset=utf-8',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+};
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+const WILDCARD = new Set(['0.0.0.0', '::', '[::]', '0:0:0:0:0:0:0:0']);
+const COOKIE = 'qm_deck_token';
+const MAX_BODY = 16 * 1024;
+
+export const isLoopback = (host) => LOOPBACK.has(host) || /^127\./.test(host);
+
+/** Validate the bind. Throws a message the CLI prints verbatim. */
+export function resolveBind({ host = '127.0.0.1', port = 4390, token = '' } = {}) {
+  host = String(host).trim();
+  if (WILDCARD.has(host)) {
+    throw new Error(`refusing to bind ${host}: name one specific interface address instead of a wildcard`);
+  }
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`invalid port: ${port}`);
+  if (!isLoopback(host) && !token) {
+    throw new Error(`refusing to bind ${host}: a non-loopback bind needs a token (set DECK_TOKEN)`);
+  }
+  return { host, port, token };
+}
+
+function safeEqual(a, b) {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+function cookieValue(req, name) {
+  for (const part of (req.headers.cookie ?? '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return '';
+}
+
+function json(res, status, body) {
+  const data = JSON.stringify(body);
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(data);
+}
+
+async function readBody(req) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw new HttpError(413, 'request body too large');
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+  } catch {
+    throw new HttpError(400, 'body must be JSON');
+  }
+}
+
+/**
+ * Build the request handler. `getAllowedHosts` returns the Host header values that
+ * are accepted (it depends on the port the server ended up on).
+ */
+export function createHandler({ records, distDir, token = '', getAllowedHosts }) {
+  async function serveStatic(req, res, pathname) {
+    let decoded;
+    try {
+      decoded = decodeURIComponent(pathname);
+    } catch {
+      throw new HttpError(400, 'malformed path');
+    }
+    const rel = normalize(decoded).replace(/^(\.\.[/\\])+/, '');
+    let file = join(distDir, rel);
+    if (file !== distDir && !file.startsWith(distDir + sep)) throw new HttpError(404, 'not found');
+    let body;
+    try {
+      body = await readFile(file);
+    } catch {
+      // Unknown paths that look like files are 404s; everything else is the SPA entry.
+      if (extname(rel)) throw new HttpError(404, 'not found');
+      file = join(distDir, 'index.html');
+      try {
+        body = await readFile(file);
+      } catch {
+        throw new HttpError(503, 'the deck UI is not built yet (run bin/fm-deck.sh start)');
+      }
+    }
+    const hashed = /[\\/]assets[\\/]/.test(file);
+    res.writeHead(200, {
+      'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
+      'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
+    });
+    res.end(req.method === 'HEAD' ? undefined : body);
+  }
+
+  return async function handler(req, res) {
+    res.setHeader('x-content-type-options', 'nosniff');
+    res.setHeader('referrer-policy', 'no-referrer');
+    res.setHeader('x-frame-options', 'DENY');
+    res.setHeader('content-security-policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'");
+    try {
+      const url = new URL(req.url, 'http://deck.invalid');
+      const host = (req.headers.host ?? '').toLowerCase();
+      // Host allow-list: blocks DNS rebinding against a loopback-only server.
+      if (!getAllowedHosts().has(host)) throw new HttpError(403, 'unexpected Host header');
+
+      if (token) {
+        const bearer = /^Bearer (.+)$/i.exec(req.headers.authorization ?? '')?.[1] ?? '';
+        const supplied = url.searchParams.get('token') ?? '';
+        const cookie = cookieValue(req, COOKIE);
+        if (supplied && safeEqual(supplied, token)) {
+          // First visit with ?token=: remember it in a cookie and drop it from the address bar.
+          res.writeHead(303, {
+            location: url.pathname,
+            'set-cookie': `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict`,
+          });
+          return res.end();
+        }
+        if (!((cookie && safeEqual(cookie, token)) || (bearer && safeEqual(bearer, token)))) {
+          res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
+          return res.end('This deck needs its token: open the address with ?token=<token>.\n');
+        }
+      }
+
+      if (req.method === 'POST') {
+        // A state-changing request must come from this deck's own page.
+        const origin = req.headers.origin;
+        let originHost = '';
+        try {
+          originHost = new URL(origin).host.toLowerCase();
+        } catch {}
+        if (!originHost || originHost !== host) throw new HttpError(403, 'cross-origin request refused');
+      }
+
+      if (url.pathname === '/api/fleet' && req.method === 'GET') return json(res, 200, await records.fleet());
+      if (url.pathname === '/api/inbox' && req.method === 'GET') return json(res, 200, await records.receipts());
+      if (url.pathname === '/api/messages' && req.method === 'POST') {
+        const body = await readBody(req);
+        return json(res, 201, await records.sendNote(body.text, body.requestId));
+      }
+      if (url.pathname.startsWith('/api/')) throw new HttpError(404, 'not found');
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'method not allowed');
+      return await serveStatic(req, res, url.pathname);
+    } catch (e) {
+      const status = e instanceof HttpError ? e.status : 502;
+      json(res, status, { error: e instanceof HttpError ? e.message : `record read failed: ${e.message}` });
+    }
+  };
+}
+
+/** Start listening; resolves to { server, url, close }. Port 0 picks a free port. */
+export async function startServer({ records, distDir, host, port, token }) {
+  const bind = resolveBind({ host, port, token });
+  let boundPort = bind.port;
+  const shown = bind.host.includes(':') ? `[${bind.host}]` : bind.host;
+  const getAllowedHosts = () => {
+    const hosts = new Set([`${shown}:${boundPort}`]);
+    if (isLoopback(bind.host)) for (const h of ['127.0.0.1', 'localhost', '[::1]']) hosts.add(`${h}:${boundPort}`);
+    return hosts;
+  };
+  const server = createServer(createHandler({ records, distDir, token: bind.token, getAllowedHosts }));
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(bind.port, bind.host, resolve);
+  });
+  boundPort = server.address().port;
+  return {
+    server,
+    port: boundPort,
+    url: `http://${shown}:${boundPort}/`,
+    close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections?.(); }),
+  };
+}
