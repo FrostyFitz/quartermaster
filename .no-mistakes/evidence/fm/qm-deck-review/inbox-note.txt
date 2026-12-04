@@ -1,0 +1,6 @@
+Question about the review "Plan: move uploads" (plan-a), on line 4:
+> Step two: switch traffic
+
+Can the delete run later?
+
+Reply with fm-inbox.sh reply; the answer appears under the question in the deck.
