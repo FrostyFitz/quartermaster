@@ -201,6 +201,10 @@
       "audience": "operator-current"
     },
     {
+      "path": "deck/licenses/OFL-1.1.txt",
+      "audience": "operator-current"
+    },
+    {
       "path": "docs/agent-control.md",
       "audience": "maintainer-architecture"
     },
