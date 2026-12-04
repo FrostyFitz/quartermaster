@@ -624,6 +624,16 @@ Observed result:
   This live result verifies event delivery and exit-2 semantics, not the current [paced continuation behavior](../watcher-continuity.md#claude-stop-hook); pacing, failure continuations, and post-wait AFK/need checks have deterministic coverage below but were not re-run live.
 - A synthetic earlier probe on the same version confirmed `asyncRewake: true` itself is honored under `StopFailure` and that a hook-launched detached child outlives the hook teardown.
 
+Quartermaster re-observed the event on 2026-12-04 with Claude Code 2.1.336 on Linux, outside tmux, with a project settings file that registers one `StopFailure` and one `Stop` hook that each append a marker line, `ANTHROPIC_BASE_URL` pointed at a local server returning HTTP 401 to every request, and `CLAUDE_CODE_MAX_RETRIES=1`:
+
+```sh
+ANTHROPIC_BASE_URL=http://127.0.0.1:<port> ANTHROPIC_API_KEY=sk-dummy CLAUDE_CODE_MAX_RETRIES=1 \
+  claude -p "say ahoy" --setting-sources project
+```
+
+- The turn ended on `Invalid API key`, the `StopFailure` hook fired once with `error: "authentication_failed"` in its payload, and the `Stop` hook did not fire.
+- This confirms event delivery on the installed version only; the exit-2 rewake and re-arm path stay covered by the deterministic suite below and the macOS live result above.
+
 Deterministic entry point for the event-aware behavior:
 
 ```sh
