@@ -235,7 +235,7 @@ export function ItemDetail({ detail: d, error, loading, onBack, onChanged, allLa
           ) : d.state === 'closed' ? (
             <Button variant="ghost" className={bar} onClick={() => act('reopen', `Reopened #${d.number}`)} disabled={!!busy}>Reopen</Button>
           ) : null}
-          <Button variant="ghost" className={bar} onClick={() => act('queue', d.queued ? 'It is already on the queue.' : 'Added to the queue. A worker starts it when Quartermaster dispatches it.')} disabled={!!busy || d.queued}><ListChecks size={14} aria-hidden /> {d.queued ? 'Queued' : 'Queue for a worker'}</Button>
+          <Button variant="ghost" className={bar} onClick={() => act('queue', d.queued ? 'It is already on the queue.' : 'Queued, and Quartermaster has been told to start a worker on it.')} disabled={!!busy || d.queued}><ListChecks size={14} aria-hidden /> {d.queued ? 'Queued' : 'Queue for a worker'}</Button>
           {isPr && open && (
             <>
               <Button variant="ghost" className={bar} onClick={() => act('approve', `Approved #${d.number}`)} disabled={!!busy}><ThumbsUp size={14} aria-hidden /> Approve</Button>

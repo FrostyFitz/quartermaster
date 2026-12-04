@@ -212,7 +212,16 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
         throw new HttpError(502, `could not add it to the queue: ${e.message}`);
       });
       records.refresh().catch(() => {});
-      result = { ok: true, id, already: /already exists|already: true/.test(out) };
+      const already = /already exists|already: true/.test(out);
+      result = { ok: true, id, already };
+      if (!already) {
+        // Tell Quartermaster so it starts the work; the deck itself never spawns workers.
+        const text = [
+          `The owner queued ${label} "${d.title.replace(/\s+/g, ' ').trim()}" from Radar as backlog item ${id} and wants a worker started on it.`,
+          d.url,
+        ].join('\n');
+        await records.sendNote(text, `radar-queue-${id}`).catch(() => { result.notified = false; result.warning = 'It was queued, but Quartermaster could not be notified; ask it to start the work.'; });
+      }
     } else if (action === 'merge') {
       if (kind !== 'pr') throw new HttpError(400, 'only a pull request can be merged');
       const d = await forge.detail(repo, kind, number);
