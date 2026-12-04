@@ -565,6 +565,16 @@ Those inherited values are defaults and rules only; `fm-spawn` still permits a c
 
 `config/secondmate-harness` is not inherited because secondmates do not launch secondmates.
 
+## Token usage and primary compaction
+
+`bin/fm-token-report.sh` is a read-only report over Claude Code's local transcripts.
+It prints counts and Sonnet-rate-equivalent dollars only, never transcript text, for spend by session kind, main-session turns by trigger, and worker hot-loop sessions, so teammates can compare their numbers without sharing transcripts.
+Its header owns the options.
+
+The tracked `.claude/settings.json` sets `autoCompactWindow` to 250000, so a Claude primary compacts at about 250k tokens of context.
+Run `/stow` first when you have time, because compaction re-reads only what the session wrote down.
+The same file loads in Quartermaster-repo worker copies and secondmate homes, where the window only matters once a session grows past 250k tokens.
+
 ## Claude permission mode (config/claude-permission-mode)
 
 The optional local, gitignored `config/claude-permission-mode` selects the permission flag for every Claude worker launch: crewmates, scouts, Claude secondmates, and control-plane relaunches.
