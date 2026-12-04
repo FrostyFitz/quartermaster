@@ -666,7 +666,7 @@ $current_row"
   printf 'S1\n' > "$home/state/.lock-session"
   if out=$(attempt_lock 7300 S2 "$live_table" 0 '' 2>&1); then status=0; else status=$?; fi
   [ "$status" -eq 1 ] || fail "fm-lock.sh acquired a live tagged harness lock: $out"
-  case "$out" in *'another live firstmate session holds the lock'*) ;; *) fail "live tagged owner refusal was not reported: $out" ;; esac
+  case "$out" in *'live harness pid win:7204 holds the lock'*) ;; *) fail "live tagged owner refusal was not reported: $out" ;; esac
   [ "$(cat "$home/state/.lock")" = 'win:7204' ] || fail "a live tagged owner lock was replaced"
 
   if out=$(attempt_hook fm-claude-stop-autoarm.sh '' 2>&1); then status=0; else status=$?; fi
