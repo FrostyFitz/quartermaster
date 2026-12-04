@@ -178,6 +178,34 @@ SH
   pass "registered custom check output is queued before cadence suppression"
 }
 
+test_multiline_check_output_wakes_as_one_line() {
+  local dir state fakebin out drain_out check_file
+  dir=$(make_case check-multiline)
+  state="$dir/state"
+  fakebin="$dir/fakebin"
+  out="$dir/watch.out"
+  drain_out="$dir/drain.out"
+  check_file="$state/task.check.sh"
+  cat > "$check_file" <<'SH'
+#!/usr/bin/env bash
+printf 'first event\nsecond event\nthird event\n'
+SH
+  chmod 0700 "$check_file"
+  FM_STATE_OVERRIDE="$state" "$ROOT/bin/fm-check-register.sh" task >/dev/null \
+    || fail "could not register multi-line custom check"
+  PATH="$fakebin:$PATH" FM_STATE_OVERRIDE="$state" FM_POLL=1 FM_SIGNAL_GRACE=1 FM_CHECK_INTERVAL=0 FM_HEARTBEAT=999999 "$WATCH" > "$out" &
+  wait_for_exit "$!" 40 || fail "watcher did not exit for multi-line check output"
+  # Wake consumers keep only lines carrying a wake prefix, so every check line
+  # must ride the one prefixed line, matching the queued row's payload.
+  [ "$(grep -c '' "$out")" -eq 1 ] || fail "multi-line check wake spanned more than one output line"
+  grep -Fx "check: $check_file: first event second event third event" "$out" >/dev/null \
+    || fail "watcher wake line did not carry every check output line"
+  FM_STATE_OVERRIDE="$state" "$DRAIN" > "$drain_out" || fail "drain after multi-line check wake failed"
+  grep "$(printf '\tcheck\t')" "$drain_out" | grep -F 'first event second event third event' >/dev/null \
+    || fail "multi-line check wake was not queued in full"
+  pass "multi-line check output wakes as one line matching its queued row"
+}
+
 test_atomic_double_drain() {
   local dir state out1 out2 count1 count2 sequence generation leftover
   dir=$(make_case double-drain)
@@ -225,6 +253,22 @@ test_drain_dedupes_obvious_duplicates() {
   grep "$(printf '\theartbeat\theartbeat\theartbeat')" "$out" >/dev/null || fail "heartbeat was not preserved"
   grep "$(printf '\tsignal\ttask.status\t')" "$out" | grep -F "$state/task.turn-ended" >/dev/null || fail "latest signal payload was not preserved"
   pass "drain collapses obvious duplicate heartbeat and signal records"
+}
+
+test_drain_presents_every_distinct_check_payload() {
+  local dir state out
+  dir=$(make_case dedupe-check)
+  state="$dir/state"
+  out="$dir/drain.out"
+  append_wake "$state" check "$state/task.check.sh" "check: $state/task.check.sh: first event" || fail "first check append failed"
+  append_wake "$state" check "$state/task.check.sh" "check: $state/task.check.sh: second event" || fail "second check append failed"
+  append_wake "$state" check "$state/task.check.sh" "check: $state/task.check.sh: second event" || fail "repeated check append failed"
+  FM_STATE_OVERRIDE="$state" "$DRAIN" > "$out" || fail "check dedupe drain failed"
+  # The acknowledgement consumes every row through the newest sequence, so an
+  # earlier distinct payload hidden here would be lost unread.
+  grep -F "$state/task.check.sh: first event" "$out" >/dev/null || fail "earlier check payload was not presented"
+  [ "$(grep -cF "$state/task.check.sh: second event" "$out")" -eq 1 ] || fail "repeated identical check row was not collapsed"
+  pass "drain presents every distinct payload from one check and collapses identical repeats"
 }
 
 # Run one watcher leg of the foreign-stall case at fake time <now>. Each leg
@@ -1874,6 +1918,50 @@ test_recovery_mint_and_delivery_log_avoid_sibling_subst() {
   pass "recovery mint and delivery log avoid sibling \$()"
 }
 
+# Sequence identifiers are exact digit-only decimals end to end. The allocator
+# keeps bash's 64-bit counter contract whatever the counter's state; the drain
+# compares sequences as awk numbers, so presentation and acknowledgement are
+# exercised through the largest exactly representable one (2^53).
+test_large_sequences_stay_exact_decimal_identifiers() {
+  local start counter dir state queued expected new_seq sequence generation
+  for start in 2147483647 9007199254740991 9223372036854775806; do
+    for counter in intact missing malformed; do
+      dir=$(make_case "large-sequence-$start-$counter")
+      state="$dir/state"
+      queued=$(printf '1700000000\t%s\tcheck\tinbox:queued\tcheck: queued large row' "$start")
+      printf '%s\n' "$queued" > "$state/.wake-queue"
+      case "$counter" in
+        intact) printf '%s\n' "$start" > "$state/.wake-queue.seq" ;;
+        malformed) printf 'not-a-sequence\n' > "$state/.wake-queue.seq" ;;
+      esac
+      append_wake "$state" check inbox:next 'check: appended after large row' \
+        || fail "append after sequence $start ($counter counter) failed"
+      expected=$((start + 1))
+      new_seq=$(awk -F '\t' '$4 == "inbox:next" { print $2 }' "$state/.wake-queue")
+      [ "$new_seq" = "$expected" ] \
+        || fail "sequence $start ($counter counter) advanced to '$new_seq', not $expected"
+      [ "$(cat "$state/.wake-queue.seq")" = "$expected" ] \
+        || fail "counter after $start ($counter counter) is not $expected"
+      [ "$start" = 9223372036854775806 ] && continue
+      FM_STATE_OVERRIDE="$state" "$DRAIN" > "$dir/drain.out" 2> "$dir/drain.err" \
+        || fail "drain failed after sequence $expected"
+      grep -F "$queued" "$dir/drain.out" >/dev/null \
+        || fail "drain did not present the queued row at sequence $start"
+      grep -F "$(printf '\t%s\tcheck\tinbox:next\t' "$expected")" "$dir/drain.out" >/dev/null \
+        || fail "drain did not present the appended row at sequence $expected"
+      sequence=$(sed -n 's/^WAKE_ACK_REQUIRED:.*--ack-through \([0-9][0-9]*\) --recovery-generation [A-Za-z0-9._-][A-Za-z0-9._-]*$/\1/p' "$dir/drain.err")
+      generation=$(sed -n 's/^WAKE_ACK_REQUIRED:.*--ack-through [0-9][0-9]* --recovery-generation \([A-Za-z0-9._-][A-Za-z0-9._-]*\)$/\1/p' "$dir/drain.err")
+      [ "$sequence" = "$expected" ] && [ -n "$generation" ] \
+        || fail "drain named acknowledgement '$sequence', not $expected"
+      FM_STATE_OVERRIDE="$state" "$DRAIN" --ack-through "$sequence" \
+        --recovery-generation "$generation" \
+        || fail "acknowledgement through $expected failed"
+      [ ! -s "$state/.wake-queue" ] || fail "acknowledgement through $expected left rows queued"
+    done
+  done
+  pass "wake queue: large sequences advance and acknowledge as exact digit-only decimals"
+}
+
 test_legacy_generationless_wake_is_adopted() {
   local dir state row sequence generation
   dir=$(make_case legacy-generationless-wake)
@@ -1909,6 +1997,57 @@ test_legacy_generationless_wake_is_adopted() {
 
 # Pin the recovery acknowledgement contract from docs/watcher-continuity.md at
 # the queue-library boundary.
+# A handover (bin/fm-watch-arm.sh --take-over) undoes only the downtime its own
+# watcher stop published over an acknowledged episode. A wake appended between
+# the snapshot and the stop, or an episode that was still open, is left for the
+# next watcher's arm check to surface.
+handover_case() {  # <state> <acked|handling> <append-between 0|1>
+  FM_STATE_OVERRIDE="$1" bash -c '
+    # shellcheck disable=SC1090,SC1091
+    . "$1/bin/fm-wake-lib.sh"
+    marker="$STATE/.watcher-down"
+    fm_recovery_marker_publish "$marker" downtime || exit 1
+    fm_recovery_marker_read "$marker" || exit 1
+    case "$2" in
+      acked) fm_recovery_marker_ack "$marker" "${FM_RECOVERY_MARKER_TOKEN##*:}" || exit 1 ;;
+      handling) fm_recovery_marker_begin_handling "$marker" || exit 1 ;;
+    esac
+    fm_recovery_marker_read "$marker" || exit 1
+    printf "before=%s\n" "$FM_RECOVERY_MARKER_TOKEN"
+    fm_recovery_marker_handover_snapshot "$marker" || exit 1
+    [ "$3" = 0 ] || fm_wake_append signal handover "signal: appended during the handover" || exit 1
+    # The stopped watcher closes and publishes downtime, as its EXIT cleanup does.
+    fm_recovery_marker_publish "$marker" downtime || exit 1
+    fm_recovery_marker_handover_restore "$marker" "$FM_RECOVERY_HANDOVER_TOKEN" "$FM_RECOVERY_HANDOVER_SEQ" || exit 1
+    fm_recovery_marker_read "$marker" || exit 1
+    printf "after=%s\n" "$FM_RECOVERY_MARKER_TOKEN"
+  ' _ "$ROOT" "$2" "$3"
+}
+
+test_handover_restore_undoes_only_its_own_stop() {
+  local out before after
+  out=$(handover_case "$(make_case handover-acked)/state" acked 0) || fail "acked handover case failed: $out"
+  before=$(printf '%s\n' "$out" | sed -n 's/^before=//p')
+  after=$(printf '%s\n' "$out" | sed -n 's/^after=//p')
+  case "$before" in acked:downtime:*) ;; *) fail "fixture: the episode was not acknowledged: $out" ;; esac
+  [ "$after" = "$before" ] || fail "a handover with nothing queued left a downtime episode: $out"
+
+  out=$(handover_case "$(make_case handover-appended)/state" acked 1) || fail "appended handover case failed: $out"
+  before=$(printf '%s\n' "$out" | sed -n 's/^before=//p')
+  after=$(printf '%s\n' "$out" | sed -n 's/^after=//p')
+  case "$after" in
+    pending:downtime:*) [ "${after##*:}" != "${before##*:}" ] || fail "fixture: no fresh episode opened: $out" ;;
+    *) fail "a handover hid a wake appended during it: $out" ;;
+  esac
+
+  out=$(handover_case "$(make_case handover-handling)/state" handling 0) || fail "handling handover case failed: $out"
+  before=$(printf '%s\n' "$out" | sed -n 's/^before=//p')
+  after=$(printf '%s\n' "$out" | sed -n 's/^after=//p')
+  case "$before" in pending:handling:*) ;; *) fail "fixture: the episode was not being handled: $out" ;; esac
+  [ "$after" = "pending:downtime:${before##*:}" ] || fail "a handover rewrote an episode main had not acknowledged: $out"
+  pass "a handover undoes only the downtime its own stop published over an acknowledged episode"
+}
+
 test_stale_recovery_generation_cannot_touch_a_newer_episode() {
   local dir state first_err replay_err sequence generation handling_marker
   local newer_marker newer_sequence newer_generation rc
@@ -2456,6 +2595,57 @@ test_self_held_lock_reclaims_instead_of_deadlocking() {
   pass "an abandoned same-process lock hold is reclaimed; a parent's live hold is not"
 }
 
+# A waiter behind a live holder keeps waiting while the lock's directory
+# exists, but once a teardown removes that directory the lock can never be
+# created, so the wait must return within its stated 0.2s bound instead of
+# polling at 0.1s forever - the shape that kept orphaned watchers and
+# reconcile scans of removed test homes spinning under init.
+test_lock_wait_returns_when_its_directory_is_removed() {
+  local dir state holder waiter rc i
+  dir=$(make_case lock-dir-removed)
+  state="$dir/state"
+  FM_STATE_OVERRIDE="$state" bash -c '
+    . "$1"
+    fm_lock_acquire_wait "$2/.fixture.lock" || exit 10
+    : > "$2/holder.ready"
+    exec sleep "$3"
+  ' _ "$ROOT/bin/fm-wake-lib.sh" "$state" "$FM_TEST_STUB_MAX_BLOCK_SECONDS" &
+  holder=$!
+  i=0
+  while [ "$i" -lt 100 ] && [ ! -e "$state/holder.ready" ]; do
+    sleep 0.1
+    i=$((i + 1))
+  done
+  [ -e "$state/holder.ready" ] || fail "the fixture holder never took the lock"
+  FM_STATE_OVERRIDE="$state" bash -c '
+    . "$1"
+    fm_lock_acquire_wait "$2/.fixture.lock"
+  ' _ "$ROOT/bin/fm-wake-lib.sh" "$state" &
+  waiter=$!
+  sleep 1
+  if ! kill -0 "$waiter" 2>/dev/null; then
+    kill -TERM "$holder" 2>/dev/null || true
+    fail "the waiter stopped waiting on a live hold while its directory still existed"
+  fi
+  rm -rf "$state"
+  i=0
+  while [ "$i" -lt 20 ] && kill -0 "$waiter" 2>/dev/null; do
+    sleep 0.1
+    i=$((i + 1))
+  done
+  kill -TERM "$holder" 2>/dev/null || true
+  wait "$holder" 2>/dev/null || true
+  if kill -0 "$waiter" 2>/dev/null; then
+    kill -TERM "$waiter" 2>/dev/null || true
+    wait "$waiter" 2>/dev/null || true
+    fail "the lock wait kept polling after its directory was removed"
+  fi
+  rc=0
+  wait "$waiter" || rc=$?
+  [ "$rc" -eq 1 ] || fail "the lock wait over a removed directory returned $rc, not 1"
+  pass "a lock wait returns within its bound once its directory is removed"
+}
+
 test_subshell_lock_ownership_without_bashpid() {
   local dir state rc
   dir=$(make_case subshell-lock-ownership)
@@ -2549,6 +2739,12 @@ SH
   recorded_pid=$(cat "$dir/waiter.ready")
   [ "$recorded_pid" = "$waiter_pid" ] && [ "$(cat "$lock/pid" 2>/dev/null || true)" = "$waiter_pid" ] \
     || { kill "$waiter_pid" 2>/dev/null || true; fail "bounded acquire did not hand lock ownership to its caller"; }
+  FM_STATE_OVERRIDE="$state" bash -c '
+    . "$1"
+    if fm_lock_try_acquire "$2"; then fm_lock_release "$2"; exit 1; fi
+    [ "${FM_LOCK_HELD_PID:-}" = "$3" ]
+  ' _ "$ROOT/bin/fm-wake-lib.sh" "$lock" "$waiter_pid" \
+    || { kill "$waiter_pid" 2>/dev/null || true; fail "a contender took the lock from its live handed-off caller"; }
 
   : > "$dir/release-waiter"
   wait "$waiter_pid" || fail "caller could not release its handed-off lock"
@@ -3384,6 +3580,7 @@ SH
 }
 
 test_self_held_lock_reclaims_instead_of_deadlocking
+test_lock_wait_returns_when_its_directory_is_removed
 test_subshell_lock_ownership_without_bashpid
 test_bounded_lock_handoff_after_contention
 test_live_presentation_holder_is_deadlined_without_weakening_ack
@@ -3410,8 +3607,10 @@ test_signal_catchup_without_running_watcher
 test_stale_enqueue_before_suppressor
 test_not_working_stale_enqueue_before_suppressor
 test_check_output_is_queued
+test_multiline_check_output_wakes_as_one_line
 test_atomic_double_drain
 test_drain_dedupes_obvious_duplicates
+test_drain_presents_every_distinct_check_payload
 test_drain_asserts_watcher_liveness
 test_structural_signal_enrichment_preserves_raw_rows
 test_enrichment_preserves_all_unread_lines_and_status_file_failures
@@ -3429,7 +3628,9 @@ test_main_reclaims_a_grant_whose_branch_owner_exited
 test_branch_actor_without_eligible_snapshot_refuses
 test_wake_publish_requires_atomic_recovery_evidence
 test_recovery_mint_and_delivery_log_avoid_sibling_subst
+test_large_sequences_stay_exact_decimal_identifiers
 test_legacy_generationless_wake_is_adopted
+test_handover_restore_undoes_only_its_own_stop
 test_stale_recovery_generation_cannot_touch_a_newer_episode
 test_stale_ack_that_consumes_nothing_names_the_current_wake
 test_branch_stale_ack_that_consumes_nothing_names_its_granted_wake
