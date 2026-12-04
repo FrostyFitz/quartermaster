@@ -92,6 +92,15 @@
 #                          successful attempts never wake firstmate
 #                          (bin/fm-task-inbox-lib.sh owns the ladder policy)
 #   check: <script>: <out> authenticated check output, always actionable
+#   check: open decision overdue: <task> key=<key> age=<seconds>s
+#                          opt-in config/open-decision-reminders record-age
+#                          backstop, independent of pane and branch state;
+#                          open_decision_reminder_tick owns its bounded repeats
+#   check: captain hold <task> recheck due <YYYY-MM-DD>
+#                          opt-in config/open-decision-reminders: a captain
+#                          hold's --until date has arrived; fires once per task
+#                          and date, kept across watcher restarts, and never for
+#                          an undated or Done hold (captain_hold_due_tick)
 #   check: process-event result captured: <keys>
 #                          a durably captured process-to-event result is queued
 #                          and has not been surfaced yet; reported once per
@@ -120,6 +129,15 @@
 #                          running a check or removing poll artifacts
 #   heartbeat              fleet-scan backstop found an unsurfaced captain-relevant
 #                          status, unless afk is active
+#   check: ask-user gate parked: task=<id> run=<run> step=<step>
+#                          only where config/parked-gate-wake arms it: a live
+#                          ship task's no-mistakes run is parked at a gate owed
+#                          a human and the task has no decision record for that
+#                          run's gate; read from the run's own state each cycle
+#                          whatever the worker last declared, and queued/reported
+#                          at least once per run, step and findings checksum;
+#                          a crash during marker commit may repeat one notice
+#                          (parked_gate_tick)
 #   check: inactive-outcome bounded poll-loop reconciliation found a suspicious
 #                          inactive terminal outcome that still lacks its durable
 #                          upstream receipt
@@ -575,7 +593,10 @@ inbox_steer_escalate_unavailable() {  # <window> <task> <record>
 # stale path instead of silently re-ringing forever; acknowledgement or teardown
 # still makes the race quiet. The attempt is data-plane typing or a
 # composer-protected skip, never a wake, so normal retries keep the watcher
-# blocking. Runs for secondmates
+# blocking. A fire-and-forget record's one retry ring follows the same busy
+# wait, also waits while the worker has an open decision or blocker of its own
+# (status_own_open_decisions), and never escalates: a dead pane just spends it.
+# Runs for secondmates
 # too: their pane-staleness exemption is about quiet panes being healthy,
 # while an unacknowledged instruction past the ladder is a stuck steer.
 inbox_steer_check() {  # <window> <task>
@@ -583,6 +604,9 @@ inbox_steer_check() {  # <window> <task>
   action=$(fm_task_inbox_due_action "$STATE" "$task") || return 0
   verb=${action%% *}
   [ "$verb" != quiet ] || return 0
+  if [ "$verb" = retry ] && [ -n "$(status_own_open_decisions "$STATE/$task.status")" ]; then
+    return 0
+  fi
   rec=${action#* }
   count=
   case "$verb" in
@@ -595,7 +619,11 @@ inbox_steer_check() {  # <window> <task>
   agent_state=$(fm_backend_agent_state "$backend" "$w" 2>/dev/null || true)
   case "$agent_state" in
     dead|missing)
-      inbox_steer_escalate_unavailable "$w" "$task" "$rec"
+      if [ "$verb" = retry ]; then
+        fm_task_inbox_clear_retry "$STATE" "$task" "$rec" || true
+      else
+        inbox_steer_escalate_unavailable "$w" "$task" "$rec"
+      fi
       return 0
       ;;
   esac
@@ -623,6 +651,16 @@ inbox_steer_check() {  # <window> <task>
         fi
       fi
       triage_log "steer-inbox delivery attempt: $task ${rec##*/} result=$ring_rc"
+      ;;
+    retry)
+      ring_rc=0
+      fm_task_inbox_ring "$backend" "$w" "$rec" "$(window_label "$w")" || ring_rc=$?
+      if ! fm_task_inbox_clear_retry "$STATE" "$task" "$rec" && [ -f "$rec" ]; then
+        reason="stale: $w (steering-inbox retry mark unremovable: ${rec%/*}/.retry-ring cannot be removed, so $rec would ring on every poll - inspect the inbox directory)"
+        fm_wake_append stale "$w" "$reason" || exit 1
+        wake "$reason"
+      fi
+      triage_log "steer-inbox retry ring: $task ${rec##*/} result=$ring_rc"
       ;;
     escalate)
       reason="stale: $w (unread firstmate instruction: $rec still unhandled after $count doorbell delivery attempts with an idle pane; inspect the worker)"
@@ -1360,6 +1398,94 @@ wedge_wait_evidence() {  # <task> -> one wait_record on stdout
   return 1
 }
 
+# Opt-in notice for a no-mistakes gate owed a human that nobody was told about,
+# armed only by config/parked-gate-wake; absent the flag this costs one file test
+# and reads nothing. A worker whose run parks at an ask-user gate can end its turn
+# without appending needs-decision, or behind an earlier `paused:` line that
+# defers the wedge ladder, so without this the supervisor learns of the gate only
+# from elapsed idle time. The run's own state is the authority instead: for each
+# live ship task, crew_parked_human_gate reads the crew's current state (the
+# run-step source, never the pane or the status tail), and a gate owed a HUMAN
+# queues ONE check wake naming the task, run and step, whatever the worker last
+# declared and on no timer.
+# A gate the task already has a record for is skipped before any marker is
+# written: an exact `nm-<run>-<step>` key in any state (the worker escalated it,
+# or `fm-send --resolve-key` closed it at answer time), or an open needs-decision
+# for any step of THIS run, the same run-scoped test wedge_wait_evidence uses,
+# because the key's step is the worker's own spelling.
+# At least once per gate: the marker holds run|step|findings-checksum, so the
+# same gate on the next cycle stays quiet while a new run, step or findings table
+# wakes again. A crash during marker commit may repeat one notice.
+# Every way the read can come back empty (no run, a running step, a gate owed the
+# crewmate's own answer, a verdict naming no step or checksum) wakes nothing.
+# It complements config/wedge-defer-parked-gate rather than overlapping it: that
+# flag only changes how the ladder treats a gate firstmate WAS told about (an open
+# decision for the run), which is exactly the case this tick skips.
+parked_gate_tick() {
+  local meta task gate run step checksum marker marker_tmp reason key notify_key queued status statusf
+  local deadline remaining count start offset index
+  local -a ships=()
+  [ -e "$CONFIG/parked-gate-wake" ] || return 0
+  deadline=$((SECONDS + 5))
+  for meta in "$STATE"/*.meta; do
+    [ -e "$meta" ] || continue
+    [ "$(fm_meta_get "$meta" kind)" = ship ] || continue
+    ships+=("$meta")
+  done
+  count=${#ships[@]}
+  [ "$count" -gt 0 ] || return 0
+  start=$((${PARKED_GATE_NEXT:-$RANDOM} % count))
+  for ((offset=0; offset<count; offset++)); do
+    remaining=$((deadline - SECONDS))
+    [ "$remaining" -gt 0 ] || break
+    index=$(((start + offset) % count))
+    PARKED_GATE_NEXT=$(((index + 1) % count))
+    meta=${ships[$index]}
+    task=${meta##*/}
+    task=${task%.meta}
+    if ! gate=$(crew_parked_human_gate "$task" "$remaining"); then
+      if [ "$remaining" -lt 5 ] && [ "$SECONDS" -ge "$deadline" ]; then
+        PARKED_GATE_NEXT=$index
+      fi
+      continue
+    fi
+    IFS=$'\t' read -r run step checksum <<EOF
+$gate
+EOF
+    key="nm-$run-$step"
+    statusf="$STATE/$task.status"
+    if [ -e "$statusf" ] || [ -L "$statusf" ]; then
+      [ -f "$statusf" ] && [ -r "$statusf" ] && [ ! -L "$statusf" ] || continue
+    fi
+    [ -z "$(status_key_closing_verb "$statusf" "$key")" ] || continue
+    ! status_has_open_needs_decision "$statusf" "$run" || continue
+    marker="$STATE/.parked-gate-wake-$task"
+    [ "$(cat "$marker" 2>/dev/null || true)" = "$run|$step|$checksum" ] && continue
+    reason="check: ask-user gate parked: task=$task run=$run step=$step"
+    notify_key="parked-gate-$task-$run-$step-$checksum"
+    fm_lock_acquire_wait "$FM_WAKE_QUEUE_LOCK" || continue
+    status=0
+    queued=$(fm_wake_queued_keys_locked check)
+    if ! printf '%s\n' "$queued" | grep -Fx -- "$notify_key" >/dev/null 2>&1; then
+      fm_wake_append_locked check "$notify_key" "$reason" || status=$?
+    fi
+    if [ "$status" -eq 0 ]; then
+      marker_tmp="$marker.tmp.${BASHPID:-$$}"
+      if printf '%s\n' "$run|$step|$checksum" > "$marker_tmp" \
+        && mv -f -- "$marker_tmp" "$marker"; then
+        :
+      else
+        rm -f -- "$marker_tmp"
+        status=1
+      fi
+    fi
+    fm_lock_release "$FM_WAKE_QUEUE_LOCK" || [ "$status" -ne 0 ] || status=1
+    [ "$status" -eq 0 ] || continue
+    triage_log "parked human-owed gate with no decision record: $reason"
+    wake "$reason"
+  done
+}
+
 # Defer ONE wedge escalation for a pane whose wait record explains the quiet
 # (wedge_wait_evidence above). Deliberately the same shape as
 # wedge_defer_writing: a DEFERRAL, not a cancellation, so the idle timer restarts
@@ -1871,6 +1997,8 @@ pause_state_class() {  # <window> <task>
 # before this bound and admits only status-declared waits: a backlog-only hold
 # whose mate still says `working:` or `done:` does not reach this read. Reaching
 # it would put backlog reads into windows deliberately skipped on ordinary polls.
+# The opt-in open-decision reminder tick also reads it for overdue keys whose
+# per-key backoff has elapsed, independently of pane classification.
 STALE_WAIT_DECLARATION=
 
 CAPTAIN_CALL_IDENTITY=
@@ -1882,6 +2010,151 @@ task_captain_call_open() {  # <task>
   CAPTAIN_CALL_IDENTITY=$(FM_HOME="$FM_HOME" "$SCRIPT_DIR/fm-captain-hold.sh" \
     open "$task" --identity 2>/dev/null) || return 1
   return 0
+}
+
+# Opt-in durable decision-age backstop. The shared fold owns all transitions;
+# its separate timed view preserves source [at=] values without changing drain
+# output. Scan only this home's logs, excluding its outbound parent channel.
+# Queue at most the oldest due key per poll. STATE/.open-decision-reminders
+# stores <task> TAB <key> TAB <opened> TAB <last-reminder> TAB <next-delay>, so
+# watcher restarts preserve per-key backoff. Resolution removes a row on the
+# next poll; pauses and captain calls suppress reminders without resetting it.
+# FM_OPEN_DECISION_OVERDUE_SECS defaults to 1800; repeats start at that delay,
+# double after each repeat, and cap at FM_OPEN_DECISION_BACKOFF_MAX_SECS (14400).
+# Both settings must be canonical positive integers of at most nine digits,
+# and the cap must be at least the threshold. Invalid enabled settings fail
+# the tick rather than creating an unbounded reminder loop.
+open_decision_reminder_tick() {  # [now-epoch], for deterministic clock callers
+  local now=${1:-} threshold=${FM_OPEN_DECISION_OVERDUE_SECS:-1800}
+  local cap=${FM_OPEN_DECISION_BACKOFF_MAX_SECS:-14400} value
+  local f task open key verb opened note ledger rows='' old=''
+  local old_task old_key old_opened old_last old_delay last delay
+  local due_task='' due_key='' due_opened='' due_delay='' tmp reason
+  OPEN_DECISION_REMINDER=
+  [ -e "$CONFIG/open-decision-reminders" ] || return 0
+  for value in "$threshold" "$cap"; do
+    case "$value" in ''|0*|*[!0-9]*) echo 'watcher: invalid open-decision reminder settings' >&2; return 1 ;; esac
+    [ "${#value}" -le 9 ] || return 1
+  done
+  [ "$cap" -ge "$threshold" ] || { echo 'watcher: open-decision backoff cap is below threshold' >&2; return 1; }
+  [ -n "$now" ] || fm_epoch_seconds_to now
+  ledger="$STATE/.open-decision-reminders"
+  if [ -e "$ledger" ] || [ -L "$ledger" ]; then
+    [ -f "$ledger" ] && [ -r "$ledger" ] && [ ! -L "$ledger" ] || return 1
+    old=$(cat "$ledger") || return 1
+  fi
+  for f in "$STATE"/*.status; do
+    [ -f "$f" ] && [ -r "$f" ] && [ ! -L "$f" ] || continue
+    task=${f##*/}; task=${task%.status}
+    open=$(status_open_decisions_incremental "$f" '' timed) || return 1
+    [ -n "$open" ] || continue
+    while IFS=$'\t' read -r key verb opened note; do
+      case "$opened" in ''|unknown|*[!0-9]*) continue ;; esac
+      last=0; delay=$threshold
+      while IFS=$'\t' read -r old_task old_key old_opened old_last old_delay; do
+        [ "$old_task" = "$task" ] && [ "$old_key" = "$key" ] && [ "$old_opened" = "$opened" ] || continue
+        case "$old_last:$old_delay" in *[!0-9:]*) continue ;; esac
+        [ -n "$old_last" ] && [ "${#old_last}" -le 12 ] \
+          && [ -n "$old_delay" ] && [ "${#old_delay}" -le 9 ] || continue
+        last=$((10#$old_last)); delay=$((10#$old_delay))
+        [ "$delay" -ge "$threshold" ] || delay=$threshold
+        [ "$delay" -le "$cap" ] || delay=$cap
+        break
+      done <<EOF
+$old
+EOF
+      rows="$rows$task"$'\t'"$key"$'\t'"$opened"$'\t'"$last"$'\t'"$delay"$'\n'
+      [ "$now" -ge "$opened" ] && [ "$((now - opened))" -ge "$threshold" ] || continue
+      [ "$last" -eq 0 ] || [ "$((now - last))" -ge "$delay" ] || continue
+      status_is_paused_or_captain_held "$(status_declared_wait_line "$f")" && continue
+      task_captain_call_open "$task" && continue
+      if [ -z "$due_opened" ] || [ "$opened" -lt "$due_opened" ]; then
+        due_task=$task; due_key=$key; due_opened=$opened; due_delay=$delay
+        if [ "$last" -ne 0 ]; then
+          due_delay=$((delay * 2))
+          [ "$due_delay" -le "$cap" ] || due_delay=$cap
+        fi
+      fi
+    done <<EOF
+$open
+EOF
+  done
+  if [ -n "$due_task" ]; then
+    reason="check: open decision overdue: $due_task key=$due_key age=$((now - due_opened))s"
+    fm_wake_append check "open-decision:$due_task:$due_key" "$reason" || return 1
+    rows=$(printf '%s' "$rows" | awk -F '\t' -v OFS='\t' -v task="$due_task" -v key="$due_key" \
+      -v now="$now" -v delay="$due_delay" '{ if (($1 "") == (task "") && ($2 "") == (key "")) { $4=now; $5=delay } print }') || return 1
+    OPEN_DECISION_REMINDER=$reason
+  fi
+  tmp=$(mktemp "$STATE/.open-decision-reminders.XXXXXX") || return 1
+  if ! printf '%s' "$rows" > "$tmp" || ! mv -f "$tmp" "$ledger"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+}
+
+# Opt-in wake for a main-home captain hold whose `hold --until` date has
+# arrived (bin/fm-captain-hold.sh). The date is read from the backlog's
+# structured hold_until field only, never from note text, and counts from 00:00
+# UTC like the relayed-key re-arm above. A hold past its date is no longer held
+# to tasks-axi, so the read lists every row and keeps captain-kind rows with a
+# well-formed date on or before today. Each (task, date) fires once;
+# STATE/.captain-hold-due keeps those pairs across watcher restarts and drops a
+# pair once its row no longer qualifies, so a hold re-dated or answered starts
+# clean. An undated hold never fires, and an unreadable backlog changes
+# nothing. The backlog is read at most every CAPTAIN_HOLD_DUE_READ_SECS, failed
+# attempts included, and one read is bounded by CAPTAIN_HOLD_DUE_READ_TIMEOUT_SECS.
+CAPTAIN_HOLD_DUE_READ_SECS=300
+CAPTAIN_HOLD_DUE_READ_TIMEOUT_SECS=${CAPTAIN_HOLD_DUE_READ_TIMEOUT_SECS:-20}
+CAPTAIN_HOLD_DUE_REMINDER=
+
+captain_hold_due_tick() {  # [now-epoch], for deterministic clock callers
+  local now=${1:-} ledger checked last today out id until old='' kept='' due='' tmp
+  CAPTAIN_HOLD_DUE_REMINDER=
+  [ -e "$CONFIG/open-decision-reminders" ] || return 0
+  [ -n "$now" ] || fm_epoch_seconds_to now
+  checked="$STATE/.captain-hold-due-checked"
+  last=$(cat "$checked" 2>/dev/null || true)
+  case "$last" in ''|*[!0-9]*) last=0 ;; esac
+  [ "${#last}" -le 12 ] || last=0
+  if [ "$last" -ne 0 ] && [ "$now" -ge "$last" ] && [ "$((now - last))" -lt "$CAPTAIN_HOLD_DUE_READ_SECS" ]; then
+    return 0
+  fi
+  today=$(date -u -d "@$now" +%Y-%m-%d 2>/dev/null || date -u -r "$now" +%Y-%m-%d 2>/dev/null) || return 0
+  ledger="$STATE/.captain-hold-due"
+  if [ -e "$ledger" ] || [ -L "$ledger" ]; then
+    [ -f "$ledger" ] && [ -r "$ledger" ] && [ ! -L "$ledger" ] || return 1
+    old=$(cat "$ledger") || return 1
+  fi
+  printf '%s\n' "$now" > "$checked" || return 1
+  out=$(fm_run_timed "$CAPTAIN_HOLD_DUE_READ_TIMEOUT_SECS" env FM_HOME="$FM_HOME" \
+    "$SCRIPT_DIR/fm-tasks-axi.sh" list --fields hold_kind,hold_until,held 2>/dev/null) || return 0
+  while IFS=$'\t' read -r id until; do
+    [ -n "$id" ] || continue
+    kept="$kept$id"$'\t'"$until"$'\n'
+    case $'\n'"$old"$'\n' in *$'\n'"$id"$'\t'"$until"$'\n'*) continue ;; esac
+    due="$due$id"$'\t'"$until"$'\n'
+  done <<EOF
+$(printf '%s\n' "$out" | awk -F, -v today="$today" '
+  /^  [A-Za-z0-9._-]+,/ {
+    id = $1; sub(/^ +/, "", id)
+    kind = $(NF - 2); until = $(NF - 1)
+    if ($2 != "done" && kind == "captain" && until ~ /^[0-9][0-9][0-9][0-9]-[01][0-9]-[0-3][0-9]$/ && until <= today)
+      printf "%s\t%s\n", id, until
+  }')
+EOF
+  while IFS=$'\t' read -r id until; do
+    [ -n "$id" ] || continue
+    CAPTAIN_HOLD_DUE_REMINDER="check: captain hold $id recheck due $until"
+    fm_wake_append check "captain-hold-due:$id:$until" "$CAPTAIN_HOLD_DUE_REMINDER" || return 1
+  done <<EOF
+$due
+EOF
+  tmp=$(mktemp "$STATE/.captain-hold-due.XXXXXX") || return 1
+  if ! printf '%s' "$kept" > "$tmp" || ! mv -f "$tmp" "$ledger"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
 }
 
 # The identity a re-surface throttle is bound to: the task's whole status-log
@@ -2824,6 +3097,18 @@ while :; do
   fm_pending_reply_tick "$STATE" watcher_checkpoint || true
   watcher_checkpoint
 
+  open_decision_reminder_tick || {
+    echo 'watcher: open-decision reminder check failed' >&2
+    exit 1
+  }
+  [ -z "$OPEN_DECISION_REMINDER" ] || wake "$OPEN_DECISION_REMINDER"
+
+  captain_hold_due_tick || {
+    echo 'watcher: captain-hold due check failed' >&2
+    exit 1
+  }
+  [ -z "$CAPTAIN_HOLD_DUE_REMINDER" ] || wake "$CAPTAIN_HOLD_DUE_REMINDER"
+
   # Endpoint liveness runs before queue observation: a positively dead or
   # missing secondmate endpoint is relaunched here on a bounded cadence, which
   # is also what unsticks that mate's foreign wake queue. The tick's single
@@ -2859,6 +3144,10 @@ while :; do
   # A process-event result carries richer adapter-owned wake context than the
   # generic recovery reason, so give that owner first refusal.
   resurface_after_downtime
+
+  # Opt-in: a gate owed a human, read from the run's own state rather than from
+  # what the worker reported (parked_gate_tick).
+  parked_gate_tick
 
   # The existing poll loop also owns the bounded inactive-outcome cadence.
   # This is mechanical and silent unless a durable terminal-outcome obligation

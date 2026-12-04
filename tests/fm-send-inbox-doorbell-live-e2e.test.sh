@@ -4,14 +4,17 @@
 #
 # The steering inbox's one behavioral assumption is that a real worker agent
 # follows the constant self-describing doorbell line: list the inbox, read and
-# act on its records in numeric order, then mv each into handled/. A stub can
-# only confirm the assumption already
-# written into the stub, so per .agents/skills/coding-guidelines
-# this is proven against the installed Claude Code: it is launched idle in an
-# isolated tmux server, steered through the REAL fm-send (durable record +
-# doorbell), and must both ACT on the instruction (create a named file) and
-# ACKNOWLEDGE it (the mv into handled/), failing loudly with the harness name
-# and version.
+# act on its records in numeric order, then mv each into handled/. The
+# doorbell names the inbox as "$FM_TASK_INBOX", so the worker is launched the
+# way bin/fm-spawn.sh launches it, with FM_TASK_INBOX exported to its home's
+# state/<task>.inbox, and receives no brief at all: it must resolve the inbox
+# from the doorbell plus its own environment. A stub can only confirm the
+# assumption already written into the stub, so per
+# .agents/skills/coding-guidelines this is proven against the installed Claude
+# Code: it is launched idle in an isolated tmux server, steered through the
+# REAL fm-send (durable record + doorbell), and must both ACT on the
+# instruction (create a named file) and ACKNOWLEDGE it (the mv into
+# handled/), failing loudly with the harness name and version.
 #
 # quartermaster ships Claude Code as the sole verified harness, so this guard
 # only ever launches a real claude process; a live e2e test never launches a
@@ -127,7 +130,7 @@ check_harness_doorbell() {  # <name>
   task="live-$name"
   acted="$LAB/acted-$name"
   tmux -L "$SOCKET" new-window -d -t "$SESSION:" -n "$win" -c "$ROOT" \
-    -- bash -lc "$cmd" \
+    -- bash -lc "export FM_TASK_INBOX=$(printf '%q' "$home/state/$task.inbox"); $cmd" \
     || { FAILED=1; printf 'not ok - %s (%s): could not launch in the isolated tmux server\n' "$name" "$version" >&2; return 0; }
   wait_ready "$win"; ready_rc=$?
   if [ "$ready_rc" -eq 1 ]; then
