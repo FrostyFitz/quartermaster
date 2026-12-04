@@ -1,0 +1,34 @@
+Quartermaster Deck
+
+The Quartermaster deck is part of Quartermaster and is licensed under the MIT
+license in ../LICENSE, except for the portions below.
+
+Portions of the deck's visual design and user-interface code are derived from
+Kiro Crew (https://github.com/kirodotdev/kirocrew), which is
+Copyright Amazon.com, Inc. or its affiliates and licensed under the Apache
+License, Version 2.0. The full license text is in licenses/Apache-2.0.
+
+The deck is an independent project. It is not made, endorsed or supported by
+Amazon.com, Inc. or its affiliates.
+
+Files that contain material derived from Kiro Crew carry a notice in their own
+header comment and state what was modified. They are:
+
+  src/styles/tokens.css       default dark and light color palettes, radius and
+                              shadow scale, derived status-text mixes (reduced
+                              and reorganized)
+  src/styles/theme.css        utility-to-token bridge and the rise and shimmer
+                              keyframes (reduced)
+  src/index.css               base reset, body type, focus ring, selection color,
+                              reduced-motion rule and ambient background wash
+  src/components/NavRail.tsx  navigation row anatomy, spacing, active and hover
+                              treatment and count pill (rewritten without the
+                              router, store, i18n or drag-and-drop)
+  src/components/ui.tsx       the empty-state, shimmer-line and list-skeleton
+                              patterns (rewritten without i18n)
+
+Space Grotesk and JetBrains Mono are named in the font stacks as optional local
+faces. No font files are bundled or distributed.
+
+Dependencies installed from the npm registry (React, Radix UI Dialog, Lucide,
+clsx, Tailwind CSS, Vite and their own dependencies) keep their own licenses.

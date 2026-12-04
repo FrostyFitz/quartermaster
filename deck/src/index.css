@@ -1,0 +1,64 @@
+/*
+ * Base styles for the Quartermaster deck.
+ *
+ * Portions derived from Kiro Crew (https://github.com/kirodotdev/kirocrew),
+ * Copyright Amazon.com, Inc. or its affiliates, licensed under the Apache License,
+ * Version 2.0 (see ../licenses/Apache-2.0 and ../NOTICE).
+ *
+ * Modified for the Quartermaster deck: the base reset, body type, accent focus
+ * ring, selection colour, reduced-motion rule and ambient background wash are
+ * adapted from the Kiro Crew stylesheet; everything else here is new.
+ */
+@import "tailwindcss";
+@import "./styles/tokens.css";
+@import "./styles/theme.css";
+
+@layer base {
+  *, ::after, ::before, ::backdrop, ::file-selector-button { border-color: var(--border); }
+  input::placeholder, textarea::placeholder { color: var(--muted); }
+  button:not(:disabled), [role="button"]:not(:disabled) { cursor: pointer; }
+  html { overscroll-behavior-y: none; }
+  html, body, #root { height: 100%; }
+  body {
+    font: 400 0.875rem/1.55 var(--font-body);
+    background: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+  /* Keyboard focus only; a pointer click never paints the ring. */
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  ::selection { background: var(--accent-subtle); color: var(--text-strong); }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: 0.01ms !important; }
+  }
+}
+
+/* Ambient background: static washes painted once, never animated. */
+body::before {
+  content: '';
+  position: fixed;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  background:
+    radial-gradient(ellipse at 20% 50%, color-mix(in srgb, var(--accent) 4%, transparent) 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 20%, color-mix(in srgb, var(--accent) 2.5%, transparent) 0%, transparent 50%),
+    radial-gradient(ellipse at 50% 80%, color-mix(in srgb, var(--accent) 2%, transparent) 0%, transparent 50%);
+  pointer-events: none;
+  z-index: 0;
+}
+[data-mode="light"] body::before {
+  background:
+    radial-gradient(ellipse at 20% 50%, color-mix(in srgb, var(--accent) 5%, transparent) 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 20%, color-mix(in srgb, var(--accent) 3%, transparent) 0%, transparent 50%),
+    radial-gradient(ellipse at 50% 80%, color-mix(in srgb, var(--accent) 3%, transparent) 0%, transparent 50%);
+}
+
+/* A thin scrollbar thumb, drawn only while a pane is scrolled or hovered. */
+@media (hover: hover) {
+  .scroll-pane { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+  .scroll-pane:hover { scrollbar-color: var(--muted) transparent; }
+}

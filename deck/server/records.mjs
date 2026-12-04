@@ -1,0 +1,158 @@
+// Reads and writes this home's own records through the existing bin tools.
+// The deck never parses data/backlog.md or state/ files itself and never invents
+// a second task system: the queue is the backlog, the messages are the inbox.
+import { execFile } from 'node:child_process';
+import { basename, join } from 'node:path';
+
+const SNAPSHOT_TTL_MS = 15_000; // fm-fleet-snapshot.sh can take several seconds on a busy home
+const INBOX_TTL_MS = 3_000;
+const MAX_NOTE_CHARS = 4000;
+
+export class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function run(cmd, args, { env = {}, input = '', timeout = 30_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      cmd,
+      args,
+      { env: { ...process.env, ...env }, timeout, maxBuffer: 16 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) return reject(Object.assign(new Error((stderr || err.message).trim().slice(0, 500)), { code: err.code, stdout }));
+        resolve(stdout);
+      },
+    );
+    child.stdin.on('error', () => {});
+    child.stdin.end(input);
+  });
+}
+
+const str = (v) => (typeof v === 'string' && v !== '' ? v : null);
+
+/** Project the snapshot onto the few fields the pages need; never forward paths. */
+export function projectFleet(snap) {
+  const records = snap.backlog?.records ?? [];
+  const card = (r) => ({
+    id: r.id,
+    title: r.title ?? r.raw ?? r.id,
+    repo: str(r.repo),
+    kind: str(r.kind),
+    since: str(r.since),
+    blockedBy: str(r.blocked_by),
+    blockedReason: str(r.blocked_reason),
+    holdReason: str(r.hold_reason),
+    holdUntil: str(r.hold_until),
+    holdAgeDays: Number.isFinite(r.hold_age_days) ? r.hold_age_days : null,
+    excerpt: str(r.body_excerpt),
+  });
+
+  const queued = records.filter((r) => r.structured && r.state === 'queued');
+  const decisions = queued.filter((r) => r.captain_actionable).map(card);
+  const deferred = queued.filter((r) => r.hold_reason && !r.captain_actionable).length;
+  const queue = queued.filter((r) => !r.hold_reason).map(card);
+
+  const generatedMs = Date.parse(snap.generated) || Date.now();
+  const workers = (snap.tasks ?? []).map((t) => {
+    const last = t.paths?.status_log?.last_event;
+    const age = Number.isFinite(last?.age_seconds) ? last.age_seconds : null;
+    return {
+      id: t.id,
+      title: t.backlog?.title ?? t.id,
+      repo: str(t.backlog?.repo) ?? str(t.project),
+      kind: str(t.kind),
+      harness: str(t.harness),
+      state: t.current_state?.state ?? 'unknown',
+      detail: str(t.current_state?.detail),
+      pr: str(t.pr?.url),
+      lastEvent: last ? { state: str(last.state), note: str(last.note), at: age === null ? null : new Date(generatedMs - age * 1000).toISOString() } : null,
+      questions: (t.hints?.open_decisions ?? []).map((d) => ({ key: d.key ?? null, summary: d.summary ?? '' })),
+    };
+  });
+
+  // Ready = the worker's last report is `done` and its current state does not contradict it.
+  const prs = workers
+    .filter((w) => w.pr && w.lastEvent?.state === 'done' && !['working', 'failed', 'blocked'].includes(w.state))
+    .map((w) => ({ id: w.id, title: w.title, repo: w.repo, url: w.pr }));
+  const questions = workers.flatMap((w) => w.questions.map((q) => ({ workerId: w.id, workerTitle: w.title, ...q })));
+
+  return {
+    generated: snap.generated,
+    home: basename(snap.fm_home ?? ''),
+    waiting: { decisions, questions, prs, deferred },
+    workers,
+    queue,
+  };
+}
+
+export function createRecords({ root, home, exec = run, env: extraEnv = {} }) {
+  const bin = (name) => join(root, 'bin', name);
+  const env = { ...extraEnv, FM_HOME: home };
+
+  // Stale-while-revalidate: the first call waits, later calls answer from cache.
+  let snap = null;
+  let snapAt = 0;
+  let inflight = null;
+  let lastError = null;
+  function refresh() {
+    inflight ??= exec(bin('fm-fleet-snapshot.sh'), ['--json'], { env, timeout: 60_000 })
+      .then((out) => {
+        snap = projectFleet(JSON.parse(out));
+        snapAt = Date.now();
+        lastError = null;
+        return snap;
+      })
+      .catch((e) => {
+        lastError = e;
+        throw e;
+      })
+      .finally(() => {
+        inflight = null;
+      });
+    return inflight;
+  }
+  async function fleet() {
+    if (!snap) return refresh();
+    if (Date.now() - snapAt > SNAPSHOT_TTL_MS) refresh().catch(() => {});
+    return { ...snap, stale: lastError ? lastError.message : null };
+  }
+
+  let inbox = null;
+  let inboxAt = 0;
+  async function receipts() {
+    if (inbox && Date.now() - inboxAt < INBOX_TTL_MS) return inbox;
+    const raw = JSON.parse(await exec(bin('fm-inbox.sh'), ['receipts'], { env, timeout: 15_000 }));
+    inbox = {
+      generated: raw.generated,
+      pending: raw.pending ?? [],
+      handled: raw.handled ?? [],
+      replies: raw.replies ?? [],
+    };
+    inboxAt = Date.now();
+    return inbox;
+  }
+
+  async function sendNote(text, requestId) {
+    text = typeof text === 'string' ? text.trim() : '';
+    if (!text || text.length > MAX_NOTE_CHARS) throw new HttpError(400, `message must be 1-${MAX_NOTE_CHARS} characters`);
+    const args = ['note', '--json'];
+    if (typeof requestId === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(requestId)) args.push('--request-id', requestId);
+    args.push('-');
+    let raw;
+    try {
+      raw = await exec(bin('fm-inbox.sh'), args, { env, input: text, timeout: 15_000 });
+    } catch (e) {
+      // Exit 3 means saved but not yet announced: the note is durable, so report it as sent.
+      if (e.code !== 3 || !e.stdout) throw e;
+      raw = e.stdout;
+    }
+    const out = JSON.parse(raw);
+    inboxAt = 0;
+    return { id: out.id, outcome: out.outcome };
+  }
+
+  return { fleet, receipts, sendNote, refresh };
+}

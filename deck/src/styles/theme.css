@@ -1,0 +1,70 @@
+/*
+ * Tailwind v4 bridge: maps utility names (`bg-card`, `text-muted`, `rounded-md`)
+ * onto the runtime tokens in tokens.css.
+ *
+ * Portions derived from Kiro Crew (https://github.com/kirodotdev/kirocrew),
+ * Copyright Amazon.com, Inc. or its affiliates, licensed under the Apache License,
+ * Version 2.0 (see ../../licenses/Apache-2.0 and ../../NOTICE).
+ *
+ * Modified for the Quartermaster deck: a reduced token list, a plain `dark:`
+ * variant, and the rise and shimmer keyframes.
+ */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* `reference` keeps same-named keys (--radius-md, --shadow-sm) from emitting a
+   self-referencing custom property into :root and blanking the token. */
+@theme inline reference {
+  --color-bg: var(--bg);
+  --color-bg-accent: var(--bg-accent);
+  --color-bg-elevated: var(--bg-elevated);
+  --color-bg-hover: var(--bg-hover);
+  --color-card: var(--card);
+  --color-chrome: var(--chrome);
+  --color-text: var(--text);
+  --color-text-strong: var(--text-strong);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-subtle: var(--accent-subtle);
+  --color-ring: var(--ring);
+  --color-ok: var(--ok);
+  --color-ok-subtle: var(--ok-subtle);
+  --color-ok-text: var(--ok-text);
+  --color-warn: var(--warn);
+  --color-warn-subtle: var(--warn-subtle);
+  --color-warn-text: var(--warn-text);
+  --color-danger: var(--danger);
+  --color-danger-subtle: var(--danger-subtle);
+  --color-danger-text: var(--danger-text);
+  --color-info: var(--info);
+  --color-info-subtle: color-mix(in srgb, var(--info) 12%, transparent);
+  --color-info-text: var(--info-text);
+  --color-aim: var(--aim);
+  --color-aim-subtle: var(--aim-subtle);
+  --font-sans: var(--font-body);
+  --font-mono: var(--mono);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+}
+
+@theme inline {
+  --animate-rise: rise 0.35s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  --animate-shimmer: shimmer 1.5s ease-in-out infinite;
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}

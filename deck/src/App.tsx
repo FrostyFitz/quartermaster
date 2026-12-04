@@ -1,0 +1,39 @@
+import { AppShell } from './components/AppShell';
+import { DeckProvider } from './lib/deck';
+import { deckPaths } from './lib/paths';
+import { usePath } from './lib/router';
+import { MessagesView } from './views/MessagesView';
+import { QueueView } from './views/QueueView';
+import { SoonView } from './views/SoonView';
+import { WaitingView } from './views/WaitingView';
+import { WorkersView } from './views/WorkersView';
+import { useEffect } from 'react';
+
+function Routes({ path }: { path: string }) {
+  switch (path) {
+    case deckPaths.workers: return <WorkersView />;
+    case deckPaths.queue: return <QueueView />;
+    case deckPaths.messages: return <MessagesView />;
+    case deckPaths.radar: return <SoonView slot="radar" />;
+    case deckPaths.review: return <SoonView slot="review" />;
+    default: return <WaitingView />;
+  }
+}
+
+export default function App() {
+  const path = usePath();
+  useEffect(() => {
+    if (path === '/') history.replaceState(null, '', deckPaths.waiting);
+  }, [path]);
+  // A new section starts at the top of the page.
+  useEffect(() => {
+    document.getElementById('main')?.scrollTo({ top: 0 });
+  }, [path]);
+  return (
+    <DeckProvider>
+      <AppShell path={path}>
+        <Routes path={path} />
+      </AppShell>
+    </DeckProvider>
+  );
+}
