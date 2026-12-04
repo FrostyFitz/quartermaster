@@ -876,7 +876,7 @@ test_signal_paths_checkpoint_between_workers() {
     : > "$state/a.turn-ended"; : > "$state/b.turn-ended"
     printf '%s' '00000000000000000000000000000000' > "$state/.hash-$(window_key sb:fm-a)"
     printf '%s' '11111111111111111111111111111111' > "$state/.hash-$(window_key sb:fm-b)"
-    watcher_capture() { WATCHER_CAPTURE='new pane'; }
+    fm_backend_capture() { printf '%s' 'new pane'; }
     wedge_episode_end() { return 0; }
     crew_is_provably_working() { return 1; }
     signal_turnend_panes_churned "$state/a.turn-ended" "$state/b.turn-ended" \

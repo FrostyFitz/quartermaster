@@ -859,7 +859,7 @@ SH
     > "$dir/out" 2>&1 || rc=$?
   [ "$rc" -ne 0 ] || fail "acquisition took over an unreadable live owner"
   [ "$(cat "$dir/state/.lock")" = "$owner" ] || fail "acquisition replaced the unreadable owner"
-  grep -q 'another live firstmate session' "$dir/out" || fail "acquisition did not refuse the owner"
+  grep -q 'live harness pid .* holds the lock' "$dir/out" || fail "acquisition did not refuse the owner"
   pass "acquisition refuses a live owner with unreadable identity"
 }
 

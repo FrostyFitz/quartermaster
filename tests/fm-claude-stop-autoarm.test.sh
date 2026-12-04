@@ -1031,43 +1031,6 @@ test_replacement_retires_interrupted_session_episode() {
   pass "auto-arm: HUP, TERM and INT episodes do not consume the replacement session's notice"
 }
 
-# An interrupted failure belongs to the session, including when fm-lock moves
-# its live anchor to the current model process within that same session.
-test_same_session_lock_move_preserves_interrupted_episode() {
-  local dir status=0
-  dir=$(make_primary_dir "$TMP_ROOT/interrupted-lock-move")
-  FM_HOME="$dir" "$FAKE_CLAUDE" -c '
-    export CLAUDE_CODE_SESSION_ID=sess-moving CLAUDE_PID=$$
-    . "$FM_HOME/bin/fm-wake-lib.sh"
-    . "$FM_HOME/bin/fm-session-lock-lib.sh"
-    "$FAKE_CLAUDE" -c "while :; do sleep 1; done" &
-    holder=$!
-    trap '\''kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null'\'' EXIT
-    printf "%s\n" "$holder" > "$FM_HOME/state/.lock"
-    printf "%s\n" "$CLAUDE_CODE_SESSION_ID" > "$FM_HOME/state/.lock-session"
-    fm_autoarm_claim_next "$FM_HOME/state" || exit 90
-    identity=$(fm_session_pid_identity "$holder") || exit 91
-    fm_autoarm_write_owned "$FM_HOME/state" "$FM_AUTOARM_MY_GEN" failed \
-      "$FM_HOME/state/.claude-autoarm-failure-notified" "" "" "$identity" "$CLAUDE_CODE_SESSION_ID" || exit 92
-    printf "alarmed\n" > "$FM_HOME/state/.claude-autoarm-failure-alarmed"
-    printf "2\n" > "$FM_HOME/state/.turnend-claude-blocks"
-    "$FAKE_CLAUDE" -c '\''
-      export CLAUDE_PID=$$
-      old_pid=$(cat "$FM_HOME/state/.lock")
-      "$FM_HOME/bin/fm-lock.sh" || exit 93
-      [ "$(cat "$FM_HOME/state/.lock")" = "$$" ] || exit 94
-      [ "$old_pid" != "$$" ] || exit 95
-      . "$FM_HOME/bin/fm-wake-lib.sh"
-      fm_autoarm_claim_next "$FM_HOME/state" || exit 96
-      [ -e "$FM_HOME/state/.claude-autoarm-failure-notified" ] || exit 11
-      [ "$(cat "$FM_HOME/state/.claude-autoarm-failure-alarmed")" = alarmed ] || exit 12
-      [ "$(cat "$FM_HOME/state/.turnend-claude-blocks")" = 2 ] || exit 13
-    '\''
-  ' > "$dir/state/probe.out" 2>&1 || status=$?
-  expect_code 0 "$status" "ci-1: verified same-session lock move must preserve the interrupted notice, alarm and budget"
-  pass "auto-arm: verified same-session lock moves preserve the interrupted episode"
-}
-
 # Model the Windows identity collision: the same process identity answers for
 # a replacement, but the lock sidecar and trusted session id name a new session.
 test_reused_identity_with_new_session_retires_interrupted_episode() {
@@ -1125,62 +1088,38 @@ test_missing_lock_interruption_is_silent() {
   pass "auto-arm: HUP, TERM and INT after lock loss close silently as session-ended"
 }
 
-# Exercise both sides of the session proof in the real signal handler and its
-# owned notice commit, while the process identities remain live and inspectable.
+# Exercise the session proof in the real signal handler and its owned notice
+# commit, while the process identities remain live and inspectable.
+# Quartermaster's fm-lock.sh never moves line 1 within one live session (#28),
+# so the upstream same-session re-anchor leg has no counterpart here.
 test_signal_session_identity_proof() {
-  local mode signal dir out hook_pid i status
-  for mode in reanchor replacement-id; do
-    for signal in HUP TERM INT; do
-      dir=$(make_primary_dir "$TMP_ROOT/signal-$mode-$signal")
-      : > "$dir/state/task.meta"
-      write_arm_fixture "$dir" blocking-actionable
-      out="$dir/state/interrupted.out"
-      run_autoarm_bg "$dir" "$out" sess-signal
-      hook_pid=
-      for i in $(seq 1 100); do
-        hook_pid=$(epoch_field "$dir" owner_pid)
-        [ -n "$hook_pid" ] && [ -e "$dir/state/arm-ran" ] && break
-        sleep 0.02
-      done
-      [ -n "$hook_pid" ] && [ -e "$dir/state/arm-ran" ] || fail "$mode $signal hook did not park"
-      if [ "$mode" = reanchor ]; then
-        FM_HOME="$dir" "$FAKE_CLAUDE" -c '
-          export CLAUDE_CODE_SESSION_ID=sess-signal CLAUDE_PID=$$
-          old=$(cat "$FM_HOME/state/.lock")
-          "$FM_HOME/bin/fm-lock.sh" || exit 90
-          [ "$(cat "$FM_HOME/state/.lock")" = "$$" ] && [ "$old" != "$$" ] || exit 91
-          kill -"$2" "$1" || exit 92
-          for _ in $(seq 1 500); do
-            kill -0 "$1" 2>/dev/null || exit 0
-            sleep 0.02
-          done
-          exit 93
-        ' _ "$hook_pid" "$signal" > "$dir/state/reanchor.out" 2>&1 \
-          || fail "$signal could not hold a verified same-session re-anchor"
-      else
-        # Keep the lock pid and its identity unchanged, varying only the
-        # independently recorded session id, as on Windows process-number reuse.
-        printf 'sess-replacement\n' > "$dir/state/.lock-session"
-        kill -"$signal" "$hook_pid" || fail "could not signal replacement-id $signal hook"
-      fi
-      status=0
-      wait "$RUN_AUTOARM_BG_PID" || status=$?
-      if [ "$mode" = reanchor ]; then
-        expect_code 2 "$status" "$signal after verified same-session re-anchor must retain timeout recovery"
-        assert_contains "$(cat "$out")" 'auto-arm INTERRUPTED' "$signal re-anchor lost its failure notice"
-        assert_contains "$(cat "$dir/state/.claude-autoarm-failure-notified")" 'session_id=sess-signal' \
-          "$signal re-anchor lost its recorded session id"
-        [ "$(epoch_outcome "$dir")" = failed ] || fail "$signal re-anchor did not commit its failure"
-      else
-        expect_code 0 "$status" "$signal after session-id replacement must close silently"
-        [ ! -s "$out" ] || fail "$signal after session-id replacement produced output"
-        [ "$(epoch_outcome "$dir")" = session-ended ] || fail "$signal session-id replacement did not end its session"
-        assert_absent "$dir/state/.claude-autoarm-failure-notified" "$signal replacement consumed a notice"
-        assert_absent "$dir/state/.claude-autoarm-failure-alarmed" "$signal replacement created an alarm"
-      fi
+  local signal dir out hook_pid i status
+  for signal in HUP TERM INT; do
+    dir=$(make_primary_dir "$TMP_ROOT/signal-replacement-id-$signal")
+    : > "$dir/state/task.meta"
+    write_arm_fixture "$dir" blocking-actionable
+    out="$dir/state/interrupted.out"
+    run_autoarm_bg "$dir" "$out" sess-signal
+    hook_pid=
+    for i in $(seq 1 100); do
+      hook_pid=$(epoch_field "$dir" owner_pid)
+      [ -n "$hook_pid" ] && [ -e "$dir/state/arm-ran" ] && break
+      sleep 0.02
     done
+    [ -n "$hook_pid" ] && [ -e "$dir/state/arm-ran" ] || fail "replacement-id $signal hook did not park"
+    # Keep the lock pid and its identity unchanged, varying only the
+    # independently recorded session id, as on Windows process-number reuse.
+    printf 'sess-replacement\n' > "$dir/state/.lock-session"
+    kill -"$signal" "$hook_pid" || fail "could not signal replacement-id $signal hook"
+    status=0
+    wait "$RUN_AUTOARM_BG_PID" || status=$?
+    expect_code 0 "$status" "$signal after session-id replacement must close silently"
+    [ ! -s "$out" ] || fail "$signal after session-id replacement produced output"
+    [ "$(epoch_outcome "$dir")" = session-ended ] || fail "$signal session-id replacement did not end its session"
+    assert_absent "$dir/state/.claude-autoarm-failure-notified" "$signal replacement consumed a notice"
+    assert_absent "$dir/state/.claude-autoarm-failure-alarmed" "$signal replacement created an alarm"
   done
-  pass "auto-arm: all interruption signals preserve verified re-anchors and reject replacement session ids"
+  pass "auto-arm: all interruption signals reject replacement session ids"
 }
 
 # --- abandoned single-flight claim recovery (legacy shim) ----------------------
@@ -2407,7 +2346,6 @@ test_single_flight_admits_exactly_one_owner
 test_term_mid_arm_commits_failure_and_rewakes
 test_replacement_retires_interrupted_session_episode
 test_reused_identity_with_new_session_retires_interrupted_episode
-test_same_session_lock_move_preserves_interrupted_episode
 test_missing_lock_interruption_is_silent
 test_signal_session_identity_proof
 test_abandoned_owner_claim_is_reclaimed_and_rearms
