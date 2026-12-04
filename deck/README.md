@@ -51,7 +51,7 @@ It acts only on those repositories.
 The GitHub calls are in `server/github.mjs` behind a small provider shape (`parseRemote`, `list`, `detail`, `act`), so another forge is one more file.
 
 The top bar names the home by the agent name in `config/agent.md`, or by the home's folder name when none is set.
-The only thing the deck writes is an inbox note, through `bin/fm-inbox.sh note`; it never merges, spawns, stops or types into workers.
+Outside Radar, the only thing the deck writes is an inbox note, through `bin/fm-inbox.sh note`; it never spawns, stops or types into workers, and merges only through Radar's guarded action.
 Each message carries a request id, so a retried send never creates a second note.
 
 Left out on purpose: reordering the queue (the backlog tool has no ordering command), a suggestions tray and a parallel-worker dial (no record in a home backs them), and live worker output.
