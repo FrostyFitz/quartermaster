@@ -2490,7 +2490,10 @@ $rec
 FIXTURE
   make_fake_toolchain "$fakebin"
   make_fake_ps_claude "$fakebin"
-  awk 'BEGIN { for (i = 0; i < 400; i++) printf "preference line %04d padding padding padding\n", i }' > "$home/data/captain.md"
+  mkdir -p "$home/vault"
+  awk 'BEGIN { for (i = 0; i < 400; i++) printf "preference line %04d padding padding padding\n", i }' > "$home/vault/Home.md"
+  awk 'BEGIN { for (i = 0; i < 40; i++) printf "- [ ] open item %04d padding padding padding\n", i }' > "$home/vault/Open Work.md"
+  write_fixture_vault_config "$home/config" "$home/vault"
   awk 'BEGIN { for (i = 0; i < 400; i++) printf "learning line %04d padding padding padding\n", i }' > "$home/data/learnings.md"
   awk 'BEGIN {
     print "# Backlog\n\n## In flight\n"
@@ -2509,7 +2512,7 @@ FIXTURE
 
   normal=$(FM_FAKE_HARNESS_PID=$$ run_session_start "$home" "$root" "$fakebin:$BASE_PATH")
   assert_not_contains "$normal" "RE-EMIT CUE" "a normal start printed the re-emit cue"
-  assert_contains "$normal" "preference line 0399" "a normal start stopped printing captain preferences in full"
+  assert_contains "$normal" "preference line 0399" "a normal start stopped printing the vault entry note in full"
   [ "${#normal}" -gt 10000 ] || fail "the fixture did not make a full digest exceed the hook output cap"
 
   reemit=$(FM_HOME="$home" FM_ROOT_OVERRIDE="$root" FM_FAKE_HARNESS_PID=$$ PATH="$fakebin:$BASE_PATH" \
@@ -2520,10 +2523,12 @@ FIXTURE
   assert_contains "$head2k" "RE-EMIT CUE" "the re-emit cue is not inside the first 2000 characters"
   assert_not_contains "$reemit" "read that whole file" "the re-emit cue still asks for the whole saved output"
 
-  for label in "$home/data/captain.md" "$home/data/learnings.md" "$home/data/backlog.md" "$home/state/<id>.status"; do
+  for label in "$home/vault/Home.md" "$home/vault/Open Work.md" "$home/data/learnings.md" "$home/data/backlog.md" "$home/state/<id>.status"; do
     assert_contains "$reemit" "$label" "the re-emit did not point to $label"
   done
-  assert_not_contains "$reemit" "preference line 0000" "the re-emit inlined captain preferences"
+  assert_not_contains "$reemit" "preference line 0000" "the re-emit inlined the vault entry note"
+  assert_not_contains "$reemit" "open item 0000" "the re-emit inlined the vault queue items"
+  assert_contains "$reemit" "open items: 40" "the re-emit dropped the vault queue count"
   assert_not_contains "$reemit" "learning line 0000" "the re-emit inlined learnings"
   assert_not_contains "$reemit" "in-flight-000" "the re-emit inlined the backlog listing"
   assert_not_contains "$reemit" "status event 049" "the re-emit inlined a status tail"

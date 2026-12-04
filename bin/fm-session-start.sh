@@ -227,7 +227,8 @@
 #             ordinary read-only path. A re-emit keeps the lock, wake queue,
 #             away posture, and network checks inline, and prints each bulky
 #             section - the supervision block, backlog, task meta, status tails,
-#             and CONTEXT files - as a one-line pointer to its file or command,
+#             CONTEXT files, and the VAULT entry note and queue items - as a
+#             one-line pointer to its file or command,
 #             so it fits under a harness's hook output cap (Claude: 10,000
 #             characters) instead of spilling to a saved file whose whole read
 #             would spend the room the compaction just freed. A short RE-EMIT
@@ -454,6 +455,8 @@ print_vault_file() {
     printf 'ABSENT\n'
   elif [ ! -f "$path" ] || [ ! -r "$path" ]; then
     printf 'UNREADABLE\n'
+  elif [ -s "$path" ] && [ "$REEMIT" -eq 1 ]; then
+    print_reemit_pointer "$path" "at the start of the work it governs"
   elif [ -s "$path" ]; then
     cat "$path"
   else
@@ -493,6 +496,10 @@ print_vault_queue_summary() {
     shown_lines+=("$stripped")
   done < "$path"
   printf 'open items: %s\n' "$total"
+  if [ "$REEMIT" -eq 1 ]; then
+    print_reemit_pointer "$path" "when this turn needs the open items"
+    return 0
+  fi
   for stripped in "${shown_lines[@]}"; do
     printf -- '- %s\n' "$(fm_cap_line "$stripped" 200)"
   done
