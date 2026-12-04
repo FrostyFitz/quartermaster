@@ -6,7 +6,7 @@
 # notes. It is a user-run tool: no service is installed and nothing starts it
 # for you. deck/README.md owns what it shows and how to develop it.
 #
-# Usage: fm-deck.sh start [--port N] [--host ADDR]
+# Usage: fm-deck.sh start [--port N] [--host ADDR] [--no-token]
 #        fm-deck.sh stop
 #        fm-deck.sh status
 #
@@ -21,6 +21,8 @@
 # A non-loopback --host is opt-in and the server refuses it unless DECK_TOKEN is
 # set in the environment (a flag would show the token in a process listing);
 # open the printed URL with ?token=<token> once and the browser remembers it.
+# --no-token drops that requirement, only for a Tailscale --host (100.64.0.0/10
+# or fd7a:115c:a1e0::/48): anyone on the tailnet can then use the deck.
 #
 # Records, all under the home's state directory (docs/configuration.md owns it):
 #   state/deck/pid   the server's process id
@@ -105,11 +107,12 @@ ensure_build() {
 }
 
 cmd_start() {
-  local port="" host=""
+  local port="" host="" no_token=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --port) [ "$#" -ge 2 ] || die "--port needs a number"; port=$2; shift 2 ;;
       --host) [ "$#" -ge 2 ] || die "--host needs an address"; host=$2; shift 2 ;;
+      --no-token) no_token=1; shift ;;
       -h|--help) usage; exit 0 ;;
       *) die "unknown option: $1 (see fm-deck.sh --help)" ;;
     esac
@@ -133,6 +136,7 @@ cmd_start() {
   local args=()
   [ -n "$port" ] && args+=(--port "$port")
   [ -n "$host" ] && args+=(--host "$host")
+  [ "$no_token" = 1 ] && args+=(--no-token)
   (
     cd "$DECK_DIR" || exit 1
     FM_HOME="$FM_HOME" FM_ROOT_OVERRIDE="$FM_ROOT" nohup node server/main.mjs ${args[@]+"${args[@]}"} >>"$LOG_FILE" 2>&1 &
