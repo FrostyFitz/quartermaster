@@ -1963,6 +1963,23 @@ test_tmux_still_refuses_without_a_usable_boot_time() {
   pass "tmux: a missing or garbled boot time keeps the refusal"
 }
 
+test_tmux_boot_id_decides_the_reboot_proof() {
+  local dir out rc
+  dir=$(new_case tmux-bootid rl73)
+  add_ship_task "$dir" rl73 claude
+  # btime says "rebooted" but must be ignored when the record has a boot id.
+  stage_reboot "$dir" rl73 1000 'btime 2000'
+  printf 'boot_id=aaaa-1111\n' >> "$dir/home/state/rl73.meta"
+  printf 'aaaa-1111\n' > "$dir/boot-id"
+  FM_BOOT_ID_FILE="$dir/boot-id" FM_PROC_STAT="$dir/proc-stat" assert_tmux_missing_refuses "$dir" rl73 "same boot id"
+  printf 'bbbb-2222\n' > "$dir/boot-id"
+  out=$(FM_BOOT_ID_FILE="$dir/boot-id" FM_PROC_STAT="$dir/proc-stat" run_control "$dir" rl73 exit); rc=$?
+  expect_code 0 "$rc" "exit must accept a differing boot id"$'\n'"$out"
+  out=$(FM_BOOT_ID_FILE="$dir/boot-id" FM_PROC_STAT="$dir/proc-stat" run_control "$dir" rl73 relaunch --note "after reboot"); rc=$?
+  expect_code 0 "$rc" "relaunch must accept a differing boot id"$'\n'"$out"
+  pass "tmux: a recorded boot id differing proves absence; the same one refuses regardless of btime"
+}
+
 test_reclaim_refuses_an_unreadable_endpoint() {
   local dir out rc
   dir=$(new_case gone-unreadable rl63)
@@ -2554,6 +2571,7 @@ test_tmux_refuses_when_the_server_is_gone
 test_tmux_reclaims_after_a_reboot_following_the_spawn
 test_tmux_still_refuses_when_the_boot_predates_the_spawn
 test_tmux_still_refuses_without_a_usable_boot_time
+test_tmux_boot_id_decides_the_reboot_proof
 test_reclaim_refuses_an_unreadable_endpoint
 test_herdr_relaunch_resumes_only_the_registered_pi_session
 test_herdr_reclaim_adopts_a_pane_that_outlived_its_server

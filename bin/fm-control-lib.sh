@@ -314,6 +314,12 @@ fm_control_boot_epoch() {
   printf '%s' "$b"
 }
 
+# fm_control_boot_id: the kernel's per-boot identity, or nothing where there is
+# none (macOS). FM_BOOT_ID_FILE overrides the path so tests can inject it.
+fm_control_boot_id() {
+  tr -d '[:space:]' < "${FM_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}" 2>/dev/null
+}
+
 # fm_control_endpoint_absence_verdict: the ONE owner of the per-backend proof
 # that an endpoint reading `missing` is actually GONE rather than merely
 # unreachable from this seat. Call it only for a `missing` raw state.
@@ -349,7 +355,9 @@ fm_control_boot_epoch() {
 #     task's record does not carry the endpoint's socket identity - so a
 #     different but running server would answer "not anywhere" about a window
 #     it was never able to see. The one proof the record DOES support is a
-#     reboot: a host that booted strictly after the task's recorded spawn
+#     reboot. A record carrying boot_id= proves it clock-free: the current boot
+#     id differs from the recorded one. Only a record without boot_id (spawned
+#     before it existed) falls back to a host that booted strictly after the task's recorded spawn
 #     (spawn_gen=s<epoch>...) killed every tmux server that existed at spawn,
 #     so the endpoint is gone. Without that - no recorded spawn time, no
 #     readable boot time, or a boot that predates the spawn - tmux returns
@@ -357,24 +365,32 @@ fm_control_boot_epoch() {
 #
 # Both control-plane callers share this one implementation so the proof cannot
 # drift into two answers for the same endpoint.
-fm_control_endpoint_absence_verdict() {  # <backend> <target> [<spawn_gen>]
-  local backend=${1-} target=${2-} spawn_gen=${3-} spawned boot
+fm_control_endpoint_absence_verdict() {  # <backend> <target> [<spawn_gen>] [<boot_id>]
+  local backend=${1-} target=${2-} spawn_gen=${3-} rec_boot_id=${4-} spawned boot cur_boot_id
   fm_backend_source "$backend" \
     || { printf 'unproven\tbackend %s could not be loaded to prove anything about that endpoint' "'$backend'"; return 0; }
   case "$backend" in
     tmux)
-      spawned=${spawn_gen#s}
-      spawned=${spawned%%.*}
-      boot=$(fm_control_boot_epoch)
-      case "$spawned$boot" in
-        ''|*[!0-9]*) ;;
-        *)
-          if [ -n "$spawned" ] && [ -n "$boot" ] && [ "$boot" -gt "$spawned" ]; then
-            printf 'gone\t'
-            return 0
-          fi
-          ;;
-      esac
+      if [ -n "$rec_boot_id" ]; then
+        cur_boot_id=$(fm_control_boot_id)
+        if [ -n "$cur_boot_id" ] && [ "$cur_boot_id" != "$rec_boot_id" ]; then
+          printf 'gone\t'
+          return 0
+        fi
+      else
+        spawned=${spawn_gen#s}
+        spawned=${spawned%%.*}
+        boot=$(fm_control_boot_epoch)
+        case "$spawned$boot" in
+          ''|*[!0-9]*) ;;
+          *)
+            if [ -n "$spawned" ] && [ -n "$boot" ] && [ "$boot" -gt "$spawned" ]; then
+              printf 'gone\t'
+              return 0
+            fi
+            ;;
+        esac
+      fi
       printf 'unproven\ttmux absence cannot be proven from a task record: the record does not carry the endpoint'"'"'s socket identity, a server-wide window inventory only describes the tmux server this process addresses, and the host did not provably reboot after the task was spawned, so a window absent from it may still be alive on another'
       ;;
     herdr)
