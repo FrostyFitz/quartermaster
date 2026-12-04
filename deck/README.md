@@ -33,7 +33,7 @@ Nothing installs a service or starts it for you.
 
 ### Radar
 
-A three-column workbench: filters (repository, kind, state, label, author, last activity, search), the list, and a detail pane with the description, checks, review threads and timeline.
+A three-column workbench: filters (repository, kind, state, label, author, last activity, search), the list, and a detail pane with the description, checks, review threads and timeline; issue and pull request text renders as GitHub-flavored markdown, with raw HTML shown as text.
 The filters and the open item live in the address, so a view can be linked.
 A pull request that Quartermaster recorded as ready for you carries a "Ready for you" flag.
 On a phone the columns become one: the list, then the item full width.
