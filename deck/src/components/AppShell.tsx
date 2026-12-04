@@ -25,12 +25,13 @@ function ThemeButton({ collapsed }: { collapsed?: boolean }) {
 }
 
 function useCounts() {
-  const { fleet, inbox } = useDeck();
+  const { fleet, inbox, reviews } = useDeck();
   return {
     waiting: waitingCount(fleet.data),
     workers: fleet.data?.workers.length ?? 0,
     queue: fleet.data?.queue.length ?? 0,
     messages: inbox.data?.pending.filter((n) => !n.reply && !isDeckRequest(n)).length ?? 0,
+    review: reviews.data?.open ?? 0,
   };
 }
 

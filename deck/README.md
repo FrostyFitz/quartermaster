@@ -29,7 +29,7 @@ Nothing installs a service or starts it for you.
 | Queue | The queued backlog in backlog order, with blockers, read-only | `bin/fm-fleet-snapshot.sh --json` |
 | Messages | A message box and an activity feed of your notes, Quartermaster's replies and worker reports | `bin/fm-inbox.sh note`, `receipts` |
 | Radar | Issues and pull requests across every remote-backed project in the home, plus this Quartermaster's own repository | your own `gh` login |
-| Review | An empty slot for the next release | - |
+| Review | Reports, plans and write-ups Quartermaster publishes for you: an overall read, what is working, findings ranked by severity and pinned to the lines or screenshot spot they describe, questions you ask about any selected text with Quartermaster's reply under it, and answer buttons for an open decision | `data/reviews/` ([`docs/reviews.md`](../docs/reviews.md)), `bin/fm-inbox.sh note`, `receipts`, `bin/fm-captain-hold.sh` |
 
 ### Radar
 
@@ -51,7 +51,7 @@ It acts only on those repositories.
 The GitHub calls are in `server/github.mjs` behind a small provider shape (`parseRemote`, `list`, `detail`, `act`), so another forge is one more file.
 
 The top bar names the home by the agent name in `config/agent.md`, or by the home's folder name when none is set.
-Outside Radar, the only thing the deck writes is an inbox note, through `bin/fm-inbox.sh note`; it never spawns, stops or types into workers, and merges only through Radar's guarded action.
+Outside Radar, the deck writes only an inbox note, through `bin/fm-inbox.sh note`, a keyed answer to a decision you click on a review item, through `bin/fm-captain-hold.sh answers`, and the item's own `responses.json`; it never spawns, stops or types into workers, and merges only through Radar's guarded action.
 Each message carries a request id, so a retried send never creates a second note.
 
 Left out on purpose: reordering the queue (the backlog tool has no ordering command), a suggestions tray and a parallel-worker dial (no record in a home backs them), and live worker output.

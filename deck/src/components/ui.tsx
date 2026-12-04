@@ -2,8 +2,8 @@ import { AlertTriangle, ExternalLink, Inbox as InboxIcon } from 'lucide-react';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { cn } from '../lib/cn';
 
-export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn('rounded-xl border border-border bg-card p-4', className)}>{children}</div>;
+export function Card({ className, id, children }: { className?: string; id?: string; children: ReactNode }) {
+  return <div id={id} className={cn('rounded-xl border border-border bg-card p-4', className)}>{children}</div>;
 }
 
 type Tone = 'neutral' | 'ok' | 'warn' | 'danger' | 'info' | 'accent';

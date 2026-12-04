@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "qm-review.v1",
+  "title": "Quartermaster review item",
+  "description": "data/reviews/<id>/review.json. docs/reviews.md owns the contract; bin/fm-review-publish.sh writes and enforces it, including the cross-field rules a schema cannot state (line ranges inside the document, screen indexes inside screens).",
+  "type": "object",
+  "required": ["schema", "id", "title", "kind", "published", "summary", "findings"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "qm-review.v1" },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$" },
+    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "kind": { "enum": ["report", "plan", "pr", "email", "screens", "other"] },
+    "project": { "type": "string", "maxLength": 100 },
+    "published": { "type": "string", "format": "date-time" },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 4000, "description": "The overall read." },
+    "working": { "type": "array", "maxItems": 20, "items": { "type": "string", "minLength": 1, "maxLength": 500 }, "description": "What is working." },
+    "document": {
+      "type": "object",
+      "required": ["file"],
+      "additionalProperties": false,
+      "properties": { "file": { "const": "document.md" } }
+    },
+    "screens": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "required": ["file", "title"],
+        "additionalProperties": false,
+        "properties": {
+          "file": { "type": "string", "pattern": "^screens/[A-Za-z0-9._-]+\\.(png|jpg|jpeg|webp|gif)$" },
+          "title": { "type": "string", "minLength": 1, "maxLength": 100 }
+        }
+      }
+    },
+    "findings": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/finding" } },
+    "decisions": { "type": "array", "maxItems": 10, "items": { "$ref": "#/$defs/decision" } }
+  },
+  "$defs": {
+    "finding": {
+      "type": "object",
+      "required": ["id", "severity", "title", "rule"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$" },
+        "severity": { "enum": ["high", "medium", "low"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "detail": { "type": "string", "maxLength": 2000 },
+        "rule": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The principle or requirement the finding rests on." },
+        "location": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["kind", "start", "end"],
+              "additionalProperties": false,
+              "properties": {
+                "kind": { "const": "lines" },
+                "start": { "type": "integer", "minimum": 1 },
+                "end": { "type": "integer", "minimum": 1 }
+              }
+            },
+            {
+              "type": "object",
+              "required": ["kind", "screen", "x", "y"],
+              "additionalProperties": false,
+              "properties": {
+                "kind": { "const": "spot" },
+                "screen": { "type": "integer", "minimum": 0 },
+                "x": { "type": "number", "minimum": 0, "maximum": 1 },
+                "y": { "type": "number", "minimum": 0, "maximum": 1 }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "required": ["task", "question", "options"],
+      "additionalProperties": false,
+      "properties": {
+        "task": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,128}$", "description": "Id of the backlog task held for the captain." },
+        "question": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "required": ["label", "answer"],
+            "additionalProperties": false,
+            "properties": {
+              "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+              "answer": { "type": "string", "minLength": 1, "maxLength": 300, "description": "The captain's words recorded when this button is chosen." },
+              "mode": { "enum": ["done", "release"], "description": "done closes a question; release lifts the hold so held work resumes." }
+            }
+          }
+        }
+      }
+    }
+  }
+}

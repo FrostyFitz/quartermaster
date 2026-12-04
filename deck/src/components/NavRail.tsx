@@ -19,18 +19,25 @@ export interface NavEntry {
   soon?: boolean;
 }
 
-export function navEntries(counts: { waiting: number; workers: number; queue: number; messages: number }): { main: NavEntry[]; soon: NavEntry[] } {
+export interface NavCounts {
+  waiting: number;
+  workers: number;
+  queue: number;
+  messages: number;
+  review: number;
+}
+
+export function navEntries(counts: NavCounts): { main: NavEntry[]; soon: NavEntry[] } {
   return {
     main: [
       { path: deckPaths.waiting, label: 'Waiting on you', icon: BellRing, count: counts.waiting },
       { path: deckPaths.workers, label: 'Workers', icon: Ship, count: counts.workers },
       { path: deckPaths.queue, label: 'Queue', icon: ListOrdered, count: counts.queue },
+      { path: deckPaths.review, label: 'Review', icon: ClipboardCheck, count: counts.review },
       { path: deckPaths.messages, label: 'Messages', icon: MessageSquare, count: counts.messages },
       { path: deckPaths.radar, label: 'Radar', icon: Radar },
     ],
-    soon: [
-      { path: deckPaths.review, label: 'Review', icon: ClipboardCheck, soon: true },
-    ],
+    soon: [],
   };
 }
 
@@ -67,7 +74,7 @@ function NavRow({ entry, active, collapsed, onNavigate }: { entry: NavEntry; act
   );
 }
 
-export function NavRail({ path, collapsed, counts, onNavigate }: { path: string; collapsed: boolean; counts: { waiting: number; workers: number; queue: number; messages: number }; onNavigate?: () => void }) {
+export function NavRail({ path, collapsed, counts, onNavigate }: { path: string; collapsed: boolean; counts: NavCounts; onNavigate?: () => void }) {
   const { main, soon } = navEntries(counts);
   const isActive = (p: string) => (p === deckPaths.waiting ? path === '/' || path === p : path === p || path.startsWith(p + '/'));
   return (
