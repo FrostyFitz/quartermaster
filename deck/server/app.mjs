@@ -152,6 +152,10 @@ export function createHandler({ records, radar, distDir, token = '', getAllowedH
         const body = await readBody(req);
         return json(res, 201, await records.sendNote(body.text, body.requestId));
       }
+      if (url.pathname === '/api/waiting/decision' && req.method === 'POST') {
+        const b = await readBody(req);
+        return json(res, 200, await records.answerDecision(b.task, b.text, b.drop === true));
+      }
       if (url.pathname.startsWith('/api/radar') && radar) {
         const q = url.searchParams;
         if (url.pathname === '/api/radar' && req.method === 'GET') return json(res, 200, await radar.list({ refresh: q.get('refresh') === '1' }));
