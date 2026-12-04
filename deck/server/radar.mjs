@@ -14,6 +14,20 @@ const DISCOVER_TTL_MS = 60_000;
 const SUMMARY_EXCERPT = 1500;
 const PR_URL = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/;
 const KINDS = new Set(['issue', 'pr']);
+/**
+ * Why a pull request cannot be merged from the deck right now, or null when it can be tried.
+ * bin/fm-pr-merge.sh still decides at merge time; this keeps the button honest about what is already known.
+ */
+export function mergeBlocker(d, taskId) {
+  if (d.kind !== 'pr' || d.state !== 'open') return null;
+  if (!taskId) return 'Only a pull request one of this home’s workers opened can be merged here. Merge this one on GitHub or ask Quartermaster.';
+  if (d.draft) return 'This pull request is a draft.';
+  if (d.checks === 'fail') return 'Checks are failing.';
+  if (d.checks === 'pending') return 'Checks are still running.';
+  if (d.mergeable === 'conflicting') return 'It has merge conflicts.';
+  if (d.review === 'changes_requested') return 'A reviewer asked for changes.';
+  return null;
+}
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 export function createRadar({ root, home, records, exec = run, env: extraEnv = {}, provider, stateDir, selfDir = root }) {
@@ -181,7 +195,7 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
     const r = await known(repo);
     const [d, j] = await Promise.all([forge.detail(repo, kind, number), fleetJoin()]);
     const base = annotate({ ...d, kind }, r.project, j);
-    return { ...base, canWrite: cache.get(repo)?.data?.canWrite ?? false, summary: await summaryState(repo, kind, number, d.updatedAt) };
+    return { ...base, mergeBlocked: mergeBlocker(base, base.taskId), canWrite: cache.get(repo)?.data?.canWrite ?? false, summary: await summaryState(repo, kind, number, d.updatedAt) };
   }
 
   // ---- actions ------------------------------------------------------------

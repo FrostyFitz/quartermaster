@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { startServer } from '../server/app.mjs';
 import { createGithub } from '../server/github.mjs';
-import { createRadar } from '../server/radar.mjs';
+import { createRadar, mergeBlocker } from '../server/radar.mjs';
 import { createRecords, run } from '../server/records.mjs';
 import { makeHome, ROOT } from './fixture-home.mjs';
 
@@ -184,6 +184,31 @@ describe('queue for a worker', () => {
     await ctx.records.refresh();
     const { items } = await (await ctx.get('/api/radar')).json();
     assert.equal(items.find((i) => i.repo === 'acme/webapp' && i.number === 12).queued, true);
+  });
+});
+
+describe('the merge control is only offered when a merge could go through', () => {
+  test('the detail says why Merge is unavailable for a red PR no worker opened, a draft, and a running one', async () => {
+    const ctx = await boot();
+    try {
+      const blocked = async (repo, n) => (await (await ctx.item(repo, 'pr', n)).json()).mergeBlocked;
+      assert.match(await blocked('acme/webapp', 44), /one of this home’s workers opened/);
+      assert.match(await blocked('acme/webapp', 45), /one of this home’s workers opened/);
+      assert.equal(await blocked('acme/webapp', 41), null, 'a green, approved PR from a worker can be tried');
+      assert.equal((await (await ctx.item('acme/webapp', 'issue', 12)).json()).mergeBlocked, null, 'an issue has no merge control at all');
+    } finally { await ctx.deck.close(); }
+  });
+
+  test('a worker’s own PR is still blocked while red, running, conflicting, a draft or under requested changes', () => {
+    const pr = (o) => ({ kind: 'pr', state: 'open', draft: false, checks: 'pass', mergeable: 'mergeable', review: 'approved', ...o });
+    assert.equal(mergeBlocker(pr({}), 'dark-mode'), null);
+    assert.match(mergeBlocker(pr({ checks: 'fail' }), 'dark-mode'), /failing/);
+    assert.match(mergeBlocker(pr({ checks: 'pending' }), 'dark-mode'), /still running/);
+    assert.match(mergeBlocker(pr({ mergeable: 'conflicting' }), 'dark-mode'), /conflicts/);
+    assert.match(mergeBlocker(pr({ draft: true }), 'dark-mode'), /draft/);
+    assert.match(mergeBlocker(pr({ review: 'changes_requested' }), 'dark-mode'), /asked for changes/);
+    assert.match(mergeBlocker(pr({}), null), /workers opened/);
+    assert.equal(mergeBlocker(pr({ state: 'merged' }), null), null);
   });
 });
 

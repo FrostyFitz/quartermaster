@@ -245,11 +245,11 @@ export function ItemDetail({ detail: d, error, loading, onBack, onChanged, allLa
             <>
               <Button variant="ghost" className={bar} onClick={() => act('approve', `Approved #${d.number}`)} disabled={!!busy}><ThumbsUp size={14} aria-hidden /> Approve</Button>
               <Button variant="ghost" className={bar} onClick={() => act('rerun', 'Re-running the failed checks.')} disabled={!!busy || d.checks !== 'fail'}><RotateCw size={14} aria-hidden /> Re-run failed checks</Button>
-              <Button className="min-h-10" onClick={() => setDialog('merge')} disabled={!!busy || !d.taskId || d.draft}><GitMerge size={14} aria-hidden /> Merge…</Button>
+              <Button className="min-h-10" aria-describedby={d.mergeBlocked ? 'merge-why' : undefined} onClick={() => setDialog('merge')} disabled={!!busy || !!d.mergeBlocked}><GitMerge size={14} aria-hidden /> Merge…</Button>
             </>
           )}
         </div>
-        {isPr && open && !d.taskId && <p className="mt-2 text-[12px] text-muted">Merge is for pull requests one of this home’s workers opened. Merge this one on GitHub or ask Quartermaster.</p>}
+        {isPr && open && d.mergeBlocked && <p id="merge-why" className="mt-2 text-[12px] text-muted"><strong className="font-medium text-text">Merge is unavailable.</strong> {d.mergeBlocked}</p>}
         <div aria-live="polite" className="mt-2 empty:hidden">
           {notice?.tone === 'error' && <ErrorNotice message={notice.text} />}
           {notice?.tone === 'ok' && <p role="status" className="flex items-center gap-1.5 text-[13px] text-ok-text"><Check size={14} aria-hidden /> {notice.text}</p>}

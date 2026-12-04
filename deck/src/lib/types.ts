@@ -102,6 +102,7 @@ export interface RadarDetail extends RadarItem {
   body: string;
   assignees: string[];
   canWrite: boolean;
+  mergeBlocked: string | null;
   timeline: TimelineEntry[];
   summary: Summary;
   head?: string;
