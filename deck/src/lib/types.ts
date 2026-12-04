@@ -42,9 +42,69 @@ export interface Note {
   body: string;
   acknowledged: boolean;
   reply: { body: string; at: string } | null;
+  request_id?: string | null;
 }
 export interface Inbox {
   generated: string;
   pending: Note[];
   handled: Note[];
+}
+
+export interface RadarRepo {
+  repo: string;
+  project: string;
+  canWrite: boolean;
+  labels: RadarLabel[];
+  error: string | null;
+  fetchedAt: string | null;
+}
+export interface RadarLabel {
+  name: string;
+  color: string | null;
+}
+export interface RadarItem {
+  repo: string;
+  project: string;
+  kind: 'issue' | 'pr';
+  number: number;
+  title: string;
+  url: string;
+  state: 'open' | 'closed' | 'merged';
+  author: string | null;
+  labels: RadarLabel[];
+  comments: number;
+  createdAt: string;
+  updatedAt: string;
+  ready: boolean;
+  queued: boolean;
+  taskId: string | null;
+  draft?: boolean;
+  review?: string | null;
+  mergeable?: string | null;
+  checks?: 'pass' | 'fail' | 'pending' | 'none';
+  branch?: string;
+  base?: string;
+  additions?: number;
+  deletions?: number;
+  files?: number;
+}
+export interface Radar {
+  generated: string;
+  repos: RadarRepo[];
+  items: RadarItem[];
+}
+export type TimelineEntry =
+  | { type: 'comment'; at: string; who: string | null; body: string }
+  | { type: 'review'; at: string; who: string | null; verdict: string; body: string }
+  | { type: 'event'; at: string; who: string | null; text: string };
+export type Summary = { state: 'none' } | { state: 'asked'; requestedAt?: string } | { state: 'ready'; text: string; at: string; outdated: boolean };
+export interface RadarDetail extends RadarItem {
+  body: string;
+  assignees: string[];
+  canWrite: boolean;
+  timeline: TimelineEntry[];
+  summary: Summary;
+  head?: string;
+  checkRuns?: { name: string; result: 'pass' | 'fail' | 'pending'; detail: string; url: string | null }[];
+  threads?: { resolved: boolean; outdated: boolean; path: string; line: number | null; comments: { at: string; who: string | null; body: string }[] }[];
 }

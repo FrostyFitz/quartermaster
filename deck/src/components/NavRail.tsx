@@ -26,9 +26,9 @@ export function navEntries(counts: { waiting: number; workers: number; queue: nu
       { path: deckPaths.workers, label: 'Workers', icon: Ship, count: counts.workers },
       { path: deckPaths.queue, label: 'Queue', icon: ListOrdered, count: counts.queue },
       { path: deckPaths.messages, label: 'Messages', icon: MessageSquare, count: counts.messages },
+      { path: deckPaths.radar, label: 'Radar', icon: Radar },
     ],
     soon: [
-      { path: deckPaths.radar, label: 'Radar', icon: Radar, soon: true },
       { path: deckPaths.review, label: 'Review', icon: ClipboardCheck, soon: true },
     ],
   };

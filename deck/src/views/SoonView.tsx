@@ -1,4 +1,4 @@
-import { ClipboardCheck, Radar, type LucideIcon } from 'lucide-react';
+import { ClipboardCheck, type LucideIcon } from 'lucide-react';
 import { Page } from '../components/Page';
 import { Badge, Card } from '../components/ui';
 
@@ -10,14 +10,7 @@ interface Slot {
   hint: string;
 }
 
-const SLOTS: Record<'radar' | 'review', Slot> = {
-  radar: {
-    title: 'Radar',
-    subtitle: 'Issues and pull requests across every project this home manages.',
-    icon: Radar,
-    headline: 'Radar is not built yet',
-    hint: 'This slot will browse and filter issues and pull requests across all registered repositories.',
-  },
+const SLOTS: Record<'review', Slot> = {
   review: {
     title: 'Review',
     subtitle: 'Plans, reports and write-ups that Quartermaster hands you for a decision.',

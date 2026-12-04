@@ -3,6 +3,7 @@ import { DeckProvider } from './lib/deck';
 import { deckPaths } from './lib/paths';
 import { usePath } from './lib/router';
 import { MessagesView } from './views/MessagesView';
+import { RadarView } from './views/RadarView';
 import { QueueView } from './views/QueueView';
 import { SoonView } from './views/SoonView';
 import { WaitingView } from './views/WaitingView';
@@ -14,7 +15,7 @@ function Routes({ path }: { path: string }) {
     case deckPaths.workers: return <WorkersView />;
     case deckPaths.queue: return <QueueView />;
     case deckPaths.messages: return <MessagesView />;
-    case deckPaths.radar: return <SoonView slot="radar" />;
+    case deckPaths.radar: return <RadarView />;
     case deckPaths.review: return <SoonView slot="review" />;
     default: return <WaitingView />;
   }

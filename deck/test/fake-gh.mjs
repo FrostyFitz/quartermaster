@@ -1,0 +1,92 @@
+#!/usr/bin/env node
+// A stand-in for `gh` so Radar tests and screenshots never touch GitHub.
+// It answers the GraphQL list and detail queries from the fixture below and records
+// every other call (with any stdin body) in $FAKE_GH_LOG for the tests to read.
+import { appendFileSync, readFileSync } from 'node:fs';
+
+const args = process.argv.slice(2);
+const log = process.env.FAKE_GH_LOG;
+const stdin = () => { try { return readFileSync(0, 'utf8'); } catch { return ''; } };
+
+const now = Number(process.env.FAKE_GH_NOW) || Date.now();
+const ago = (days) => new Date(now - days * 86_400_000).toISOString();
+const L = (...names) => ({ nodes: names.map((n) => ({ name: n, color: { bug: 'd73a4a', ui: '1d76db', docs: '0075ca', blocked: 'b60205', 'good first issue': '7057ff' }[n] ?? 'ededed' })) });
+const roll = (state, contexts = []) => ({ state, contexts: { nodes: contexts } });
+const run = (name, conclusion, status = 'COMPLETED') => ({ __typename: 'CheckRun', name, status, conclusion, detailsUrl: `https://github.com/acme/runs/${name}` });
+
+const issue = (number, title, o = {}) => ({
+  number, title, state: o.state ?? 'OPEN', url: `https://github.com/${o.repo}/issues/${number}`, createdAt: ago(o.age ?? 3), updatedAt: ago(o.upd ?? 1),
+  author: { login: o.author ?? 'maria' }, comments: { totalCount: o.comments ?? 0 }, labels: L(...(o.labels ?? [])), body: o.body ?? `Steps to reproduce for ${title}.`,
+});
+const pr = (number, title, o = {}) => ({
+  ...issue(number, title, o), url: `https://github.com/${o.repo}/pull/${number}`, isDraft: !!o.draft, merged: o.state === 'MERGED', reviewDecision: o.review ?? null, mergeable: o.mergeable ?? 'MERGEABLE',
+  headRefName: o.branch ?? `fm/${number}`, baseRefName: 'main', headRefOid: `abc${number}def`, additions: o.add ?? 42, deletions: o.del ?? 7, changedFiles: o.files ?? 3,
+  commits: { nodes: [{ commit: { oid: `abc${number}def`, statusCheckRollup: o.checks === 'none' ? null : roll(o.checks ?? 'SUCCESS', o.runs ?? [run('lint', 'SUCCESS'), run('test', o.checks === 'FAILURE' ? 'FAILURE' : 'SUCCESS')]) } }] },
+});
+
+const webapp = 'acme/webapp';
+const store = 'acme/storefront';
+const self = 'acme/quartermaster';
+export const DATA = {
+  [webapp]: {
+    issues: [
+      issue(12, 'Export button does nothing on Safari', { repo: webapp, labels: ['bug', 'ui'], comments: 2, author: 'maria', upd: 0.2 }),
+      issue(30, 'Document the dark mode tokens', { repo: webapp, labels: ['docs'], author: 'li', age: 20, upd: 9 }),
+      issue(9, 'Typo on the pricing page', { repo: webapp, state: 'CLOSED', labels: ['good first issue'], author: 'sam', age: 40, upd: 25 }),
+      issue(33, 'Session expires while a form is open', { repo: webapp, labels: ['bug', 'blocked'], author: 'li', age: 60, upd: 45 }),
+    ],
+    prs: [
+      pr(41, 'Add dark mode to settings', { repo: webapp, author: 'fitz-bot', review: 'APPROVED', labels: ['ui'], comments: 1, upd: 0.1, branch: 'fm/dark-mode', add: 312, del: 48, files: 9 }),
+      pr(44, 'Retry the export on timeout', { repo: webapp, author: 'maria', checks: 'FAILURE', review: 'CHANGES_REQUESTED', labels: ['bug'], upd: 0.5 }),
+      pr(45, 'WIP: new onboarding flow', { repo: webapp, author: 'li', draft: true, checks: 'PENDING', runs: [run('lint', 'SUCCESS'), run('test', null, 'IN_PROGRESS')], upd: 2 }),
+      pr(38, 'Bump the build tooling', { repo: webapp, author: 'sam', state: 'MERGED', age: 14, upd: 12 }),
+    ],
+  },
+  [store]: {
+    issues: [issue(7, 'Checkout total ignores the coupon', { repo: store, labels: ['bug'], author: 'maria', comments: 1, upd: 0.4 })],
+    prs: [pr(15, 'Stabilize the flaky checkout test', { repo: store, author: 'fitz-bot', checks: 'PENDING', runs: [run('lint', 'SUCCESS'), run('test', null, 'IN_PROGRESS')], upd: 0.3 })],
+  },
+  [self]: { issues: [issue(3, 'Doc: how to run the deck for a team', { repo: self, labels: ['docs'], author: 'sam', upd: 4 })], prs: [] },
+};
+
+const timeline = (n) => ({
+  comments: { nodes: [{ author: { login: 'li' }, createdAt: ago(0.8), body: 'I can reproduce this on Safari 17 as well.\nThe click handler never fires.' }] },
+  timelineItems: { nodes: [{ __typename: 'LabeledEvent', createdAt: ago(0.9), actor: { login: 'maria' }, label: { name: 'bug' } }, ...(n.state === 'CLOSED' ? [{ __typename: 'ClosedEvent', createdAt: ago(1), actor: { login: 'sam' } }] : [])] },
+  assignees: { nodes: [{ login: 'li' }] },
+});
+const prExtras = (n) => ({
+  reviews: { nodes: [{ author: { login: 'li' }, createdAt: ago(0.4), state: n.reviewDecision === 'CHANGES_REQUESTED' ? 'CHANGES_REQUESTED' : 'APPROVED', body: n.reviewDecision === 'CHANGES_REQUESTED' ? 'The retry should back off.' : 'Looks good to me.' }] },
+  reviewThreads: { nodes: [{ isResolved: false, isOutdated: false, path: 'src/export.ts', line: 58, comments: { nodes: [{ author: { login: 'li' }, createdAt: ago(0.4), body: 'Retrying immediately will hammer the server.' }] } }] },
+});
+
+const flag = (name) => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
+const field = (key) => args.find((a) => a.startsWith(`${key}=`))?.slice(key.length + 1);
+const out = (v) => process.stdout.write(typeof v === 'string' ? v : JSON.stringify(v));
+const fail = (msg) => { process.stderr.write(`${msg}\n`); process.exit(1); };
+
+if (args[0] === 'api' && args[1] === 'graphql') {
+  const query = field('query');
+  const repo = `${field('owner')}/${field('name')}`;
+  const d = DATA[repo] ?? { issues: [], prs: [] };
+  const number = Number(field('number'));
+  if (query.includes('issues(first:100')) {
+    out({ data: { repository: { viewerPermission: repo === store ? 'READ' : 'WRITE', labels: L('bug', 'ui', 'docs', 'blocked', 'good first issue'), issues: { nodes: d.issues }, pullRequests: { nodes: d.prs } } } });
+  } else if (query.includes('issue(number')) {
+    const n = d.issues.find((x) => x.number === number);
+    out({ data: { repository: { issue: n ? { ...n, ...timeline(n) } : null } } });
+  } else {
+    const n = d.prs.find((x) => x.number === number);
+    out({ data: { repository: { pullRequest: n ? { ...n, ...timeline(n), ...prExtras(n) } : null } } });
+  }
+  process.exit(0);
+}
+
+const record = { args, stdin: args.includes('-') ? stdin() : undefined };
+if (log) appendFileSync(log, `${JSON.stringify(record)}\n`);
+
+if (args[0] === 'pr' && args[1] === 'review' && flag('-R') === store) fail('failed to create review: GraphQL: Review Can not approve your own pull request (addPullRequestReview)');
+if (args[0] === 'run' && args[1] === 'list') {
+  out(flag('-R') === webapp && args.includes('abc44def') ? [{ databaseId: 9001, status: 'completed', conclusion: 'failure' }, { databaseId: 9002, status: 'completed', conclusion: 'success' }] : []);
+  process.exit(0);
+}
+process.exit(0);

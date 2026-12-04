@@ -22,3 +22,6 @@ export function useDeck(): Deck {
 }
 
 export const waitingCount = (f: Fleet | null) => (f ? f.waiting.decisions.length + f.waiting.questions.length + f.waiting.prs.length : 0);
+
+/** Notes the deck files on its own behalf (Radar summary requests) are not the user's messages. */
+export const isDeckRequest = (n: { request_id?: string | null }) => !!n.request_id?.startsWith('radar-sum-');

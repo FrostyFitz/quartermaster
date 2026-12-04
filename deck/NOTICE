@@ -26,9 +26,24 @@ header comment and state what was modified. They are:
                               router, store, i18n or drag-and-drop)
   src/components/ui.tsx       the empty-state, shimmer-line and list-skeleton
                               patterns (rewritten without i18n)
+  src/views/radar/bits.tsx    the list-card anatomy and checks tally (rewritten
+                              for this deck's tokens and data)
+  src/views/radar/ItemList.tsx
+                              the list column: card layout and the footer with
+                              a refresh control (rewritten, one list for issues
+                              and pull requests)
+  src/views/radar/FilterPanel.tsx
+                              the left-rail arrangement of a repository switcher
+                              and labelled filter groups (rewritten with native
+                              controls)
+  src/views/radar/ItemDetail.tsx
+                              the order of the detail pane: header, actions,
+                              summary card, description, checks, threads and a
+                              timeline with a comment box (rewritten, with the
+                              summary answered through the inbox)
 
 The deck bundles two fonts, Space Grotesk and JetBrains Mono, under the SIL Open
-Font License, Version 1.1 (licenses/OFL-1.1.txt). They are installed unmodified
+Font License, Version 1.1 (licenses/OFL-1.1). They are installed unmodified
 from the npm packages @fontsource-variable/space-grotesk and
 @fontsource-variable/jetbrains-mono and are built into the deck's assets.
 

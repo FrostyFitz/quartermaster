@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, RefreshCw, Sun, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { waitingCount, useDeck } from '../lib/deck';
+import { isDeckRequest, waitingCount, useDeck } from '../lib/deck';
 import { cn } from '../lib/cn';
 import { ago } from '../lib/time';
 import { useTheme, type ThemePref } from '../lib/theme';
@@ -30,7 +30,7 @@ function useCounts() {
     waiting: waitingCount(fleet.data),
     workers: fleet.data?.workers.length ?? 0,
     queue: fleet.data?.queue.length ?? 0,
-    messages: inbox.data?.pending.filter((n) => !n.reply).length ?? 0,
+    messages: inbox.data?.pending.filter((n) => !n.reply && !isDeckRequest(n)).length ?? 0,
   };
 }
 

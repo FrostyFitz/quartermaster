@@ -4,6 +4,7 @@
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './app.mjs';
+import { createRadar } from './radar.mjs';
 import { createRecords } from './records.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -16,8 +17,10 @@ function arg(name) {
 }
 
 try {
+  const records = createRecords({ root, home });
   const deck = await startServer({
-    records: createRecords({ root, home }),
+    records,
+    radar: createRadar({ root, home, records }),
     distDir: join(here, '..', 'dist'),
     host: arg('host') ?? process.env.DECK_HOST ?? '127.0.0.1',
     port: Number(arg('port') ?? process.env.DECK_PORT ?? 4390),

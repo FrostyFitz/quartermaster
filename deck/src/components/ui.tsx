@@ -115,7 +115,7 @@ export function ErrorNotice({ message }: { message: string }) {
   return (
     <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-danger/40 bg-danger-subtle p-3 text-[13px] text-danger-text">
       <AlertTriangle size={16} aria-hidden className="mt-0.5 shrink-0" />
-      <div className="min-w-0 break-words">{message}</div>
+      <div className="min-w-0 whitespace-pre-line break-words">{message}</div>
     </div>
   );
 }
