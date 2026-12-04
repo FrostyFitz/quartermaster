@@ -5,7 +5,8 @@ import { usePath } from './lib/router';
 import { MessagesView } from './views/MessagesView';
 import { RadarView } from './views/RadarView';
 import { QueueView } from './views/QueueView';
-import { SoonView } from './views/SoonView';
+import { ReviewListView } from './views/ReviewListView';
+import { ReviewView } from './views/ReviewView';
 import { WaitingView } from './views/WaitingView';
 import { WorkersView } from './views/WorkersView';
 import { useEffect } from 'react';
@@ -16,8 +17,11 @@ function Routes({ path }: { path: string }) {
     case deckPaths.queue: return <QueueView />;
     case deckPaths.messages: return <MessagesView />;
     case deckPaths.radar: return <RadarView />;
-    case deckPaths.review: return <SoonView slot="review" />;
-    default: return <WaitingView />;
+    case deckPaths.review: return <ReviewListView />;
+    default: {
+      const id = path.startsWith(deckPaths.review + '/') ? decodeURIComponent(path.slice(deckPaths.review.length + 1)) : null;
+      return id ? <ReviewView key={id} id={id} /> : <WaitingView />;
+    }
   }
 }
 

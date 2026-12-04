@@ -77,6 +77,7 @@ Each effective `FM_HOME` contains private operational directories.
 - Captain preferences and optional shared captain preferences.
 - Learnings, backlog, briefs, and scout reports.
 - Explicitly installed content-addressed extension packages under `data/extensions/packages/`.
+- Review items published for the deck's Review page under `data/reviews/<id>/` (`bin/fm-review-publish.sh` writes them; [`reviews.md`](reviews.md) owns the format).
 
 `state/` holds runtime records:
 

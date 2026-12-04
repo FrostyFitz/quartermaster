@@ -3,6 +3,7 @@
 // a second task system: the queue is the backlog, the messages are the inbox.
 import { execFile } from 'node:child_process';
 import { basename, join } from 'node:path';
+import { createReviews } from './reviews.mjs';
 
 const SNAPSHOT_TTL_MS = 15_000; // fm-fleet-snapshot.sh can take several seconds on a busy home
 const INBOX_TTL_MS = 3_000;
@@ -136,17 +137,15 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {} }) {
     return { ...snap, stale: lastError ? lastError.message : null };
   }
 
+  const shapeReceipts = (raw) => ({ generated: raw.generated, pending: raw.pending ?? [], handled: raw.handled ?? [], replies: raw.replies ?? [] });
   let inbox = null;
   let inboxAt = 0;
-  async function receipts({ fresh = false } = {}) {
+  // `fresh` skips the cache; `all` also lifts the default bounds, for a caller that must find a specific older note's reply.
+  async function receipts({ fresh = false, all = false } = {}) {
+    if (all) return shapeReceipts(JSON.parse(await exec(bin('fm-inbox.sh'), ['receipts', '--all-pending', '--all-handled'], { env, timeout: 15_000 })));
     if (!fresh && inbox && Date.now() - inboxAt < INBOX_TTL_MS) return inbox;
     const raw = JSON.parse(await exec(bin('fm-inbox.sh'), ['receipts'], { env, timeout: 15_000 }));
-    inbox = {
-      generated: raw.generated,
-      pending: raw.pending ?? [],
-      handled: raw.handled ?? [],
-      replies: raw.replies ?? [],
-    };
+    inbox = shapeReceipts(raw);
     inboxAt = Date.now();
     return inbox;
   }
@@ -178,5 +177,6 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {} }) {
     return { id: out.id, outcome: out.outcome };
   }
 
-  return { fleet, receipts, sendNote, refresh };
+  const reviews = createReviews({ home, bin, env, exec, sendNote, receipts });
+  return { fleet, receipts, sendNote, refresh, reviews };
 }

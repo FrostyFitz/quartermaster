@@ -109,3 +109,62 @@ export interface RadarDetail extends RadarItem {
   checkRuns?: { name: string; result: 'pass' | 'fail' | 'pending'; detail: string; url: string | null }[];
   threads?: { resolved: boolean; outdated: boolean; path: string; line: number | null; comments: { at: string; who: string | null; body: string }[] }[];
 }
+
+export type Severity = 'high' | 'medium' | 'low';
+export type Anchor =
+  | { kind: 'lines'; start: number; end: number }
+  | { kind: 'finding'; id: string }
+  | { kind: 'section'; name: string }
+  | { kind: 'general' };
+export interface ReviewSummary {
+  id: string;
+  title: string;
+  kind: string;
+  project: string | null;
+  published: string;
+  findings: Record<Severity, number>;
+  decisionsOpen: number;
+  questions: number;
+}
+export interface ReviewList {
+  items: ReviewSummary[];
+  open: number;
+}
+export interface Finding {
+  id: string;
+  n: number;
+  severity: Severity;
+  title: string;
+  detail?: string;
+  rule: string;
+  location?: { kind: 'lines'; start: number; end: number } | { kind: 'spot'; screen: number; x: number; y: number };
+}
+export interface Decision {
+  task: string;
+  question: string;
+  options: { label: string; answer: string; mode: 'done' | 'release' }[];
+  state: 'open' | 'closed' | 'gone' | 'unknown';
+  chosen: { label: string; at: string } | null;
+}
+export interface Thread {
+  id: string;
+  at: string;
+  anchor: Anchor;
+  quote: string;
+  question: string;
+  reply: { body: string; at: string } | null;
+}
+export interface ReviewItem {
+  id: string;
+  title: string;
+  kind: string;
+  project: string | null;
+  published: string;
+  summary: string;
+  working: string[];
+  document: string | null;
+  screens: { title: string; url: string }[];
+  findings: Finding[];
+  decisions: Decision[];
+  threads: Thread[];
+}

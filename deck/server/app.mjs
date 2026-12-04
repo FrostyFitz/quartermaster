@@ -162,6 +162,20 @@ export function createHandler({ records, radar, distDir, token = '', getAllowedH
         }
         if (url.pathname === '/api/radar/action' && req.method === 'POST') return json(res, 200, await radar.act(await readBody(req)));
       }
+      const review = /^\/api\/reviews(?:\/([^/]+)(?:\/(ask|answer)|\/screens\/([^/]+))?)?$/.exec(url.pathname);
+      if (review) {
+        const [, id, action, screenNo] = review;
+        if (!id && req.method === 'GET') return json(res, 200, await records.reviews.list());
+        if (id && !action && !screenNo && req.method === 'GET') return json(res, 200, await records.reviews.get(id));
+        if (screenNo && req.method === 'GET') {
+          const img = await records.reviews.screen(id, screenNo);
+          res.writeHead(200, { 'content-type': img.type, 'cache-control': 'no-cache' });
+          return res.end(img.body);
+        }
+        if (action === 'ask' && req.method === 'POST') return json(res, 201, await records.reviews.ask(id, await readBody(req)));
+        if (action === 'answer' && req.method === 'POST') return json(res, 200, await records.reviews.answer(id, await readBody(req)));
+        throw new HttpError(405, 'method not allowed');
+      }
       if (url.pathname.startsWith('/api/')) throw new HttpError(404, 'not found');
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'method not allowed');
       return await serveStatic(req, res, url.pathname);

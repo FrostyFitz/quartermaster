@@ -157,6 +157,10 @@
       "audience": "agent-runtime"
     },
     {
+      "path": ".agents/skills/review-publishing/SKILL.md",
+      "audience": "agent-runtime"
+    },
+    {
       "path": ".agents/skills/secondmate-provisioning/SKILL.md",
       "audience": "agent-runtime"
     },
@@ -194,6 +198,10 @@
     },
     {
       "path": "deck/README.md",
+      "audience": "operator-current"
+    },
+    {
+      "path": "deck/licenses/OFL-1.1.txt",
       "audience": "operator-current"
     },
     {
@@ -291,6 +299,10 @@
     {
       "path": "docs/secondmate-parent-channel.md",
       "audience": "maintainer-architecture"
+    },
+    {
+      "path": "docs/reviews.md",
+      "audience": "operator-current"
     },
     {
       "path": "docs/scripts.md",
