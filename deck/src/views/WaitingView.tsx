@@ -1,11 +1,17 @@
 import { BellRing, GitPullRequest, HelpCircle, MessageCircleQuestion } from 'lucide-react';
 import { Page } from '../components/Page';
 import { Badge, Card, EmptyState, ErrorNotice, ListSkeleton, Meta, SectionTitle, StatRow, UrlLink } from '../components/ui';
+import { useResource } from '../lib/api';
 import { useDeck, waitingCount } from '../lib/deck';
+import { radarHref } from '../lib/radarLink';
+import { Link } from '../lib/router';
+import type { Radar } from '../lib/types';
 
 export function WaitingView() {
   const { fleet } = useDeck();
   const f = fleet.data;
+  const radar = useResource<Radar>('/api/radar', 60_000);
+  const repos = radar.data?.repos.map((r) => r.repo) ?? [];
   const total = waitingCount(f);
   return (
     <Page title="Waiting on you" subtitle="Pull requests ready for review and decisions that only you can make.">
@@ -37,7 +43,10 @@ export function WaitingView() {
                     <GitPullRequest size={18} aria-hidden className="mt-0.5 shrink-0 text-ok-text" />
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="font-medium text-text-strong">{pr.title}</div>
-                      <UrlLink url={pr.url} />
+                      {(() => {
+                        const to = radarHref(pr.url, repos);
+                        return to ? <Link to={to} className="block w-fit max-w-full break-all font-mono text-[12.5px] text-accent underline-offset-2 hover:underline">{pr.url}</Link> : <UrlLink url={pr.url} />;
+                      })()}
                       {pr.repo && <Meta>{pr.repo}</Meta>}
                     </div>
                     <Badge tone="ok">Checks green</Badge>
