@@ -3,7 +3,7 @@ import { useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'r
 import { Page } from '../components/Page';
 import { Badge, Button, Card, EmptyState, ErrorNotice, Meta, SectionTitle } from '../components/ui';
 import { postJson } from '../lib/api';
-import { useDeck } from '../lib/deck';
+import { isDeckRequest, useDeck } from '../lib/deck';
 import { ago } from '../lib/time';
 
 const MAX = 4000;
@@ -91,7 +91,7 @@ export function MessagesView() {
   const { inbox, fleet } = useDeck();
   const entries = useMemo<Entry[]>(() => {
     const out: Entry[] = [];
-    for (const n of [...(inbox.data?.pending ?? []), ...(inbox.data?.handled ?? [])]) {
+    for (const n of [...(inbox.data?.pending ?? []), ...(inbox.data?.handled ?? [])].filter((x) => !isDeckRequest(x))) {
       out.push({
         key: `n-${n.id}`,
         at: n.at,

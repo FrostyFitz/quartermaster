@@ -22,7 +22,7 @@ export function run(cmd, args, { env = {}, input = '', timeout = 30_000 } = {}) 
       args,
       { env: { ...process.env, ...env }, timeout, maxBuffer: 16 * 1024 * 1024 },
       (err, stdout, stderr) => {
-        if (err) return reject(Object.assign(new Error((stderr || err.message).trim().slice(0, 500)), { code: err.code, stdout }));
+        if (err) return reject(Object.assign(new Error((stderr || err.message).trim().slice(0, 2000)), { code: err.code, stdout }));
         resolve(stdout);
       },
     );
@@ -138,8 +138,8 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {} }) {
 
   let inbox = null;
   let inboxAt = 0;
-  async function receipts() {
-    if (inbox && Date.now() - inboxAt < INBOX_TTL_MS) return inbox;
+  async function receipts({ fresh = false } = {}) {
+    if (!fresh && inbox && Date.now() - inboxAt < INBOX_TTL_MS) return inbox;
     const raw = JSON.parse(await exec(bin('fm-inbox.sh'), ['receipts'], { env, timeout: 15_000 }));
     inbox = {
       generated: raw.generated,

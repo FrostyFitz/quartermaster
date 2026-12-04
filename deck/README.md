@@ -6,7 +6,8 @@ It reads the home's own records through the existing `bin/` tools and never keep
 
 ## Run it
 
-You need Node 22.12 or newer and npm, and nothing else.
+You need Node 22.12 or newer and npm.
+Radar also needs the GitHub CLI (`gh`) signed in as you; the deck stores no token.
 
 ```sh
 bin/fm-deck.sh start      # installs and builds on first use, then prints the address
@@ -27,10 +28,30 @@ Nothing installs a service or starts it for you.
 | Workers | Every worker's state, last report and pull request, read-only | `bin/fm-fleet-snapshot.sh --json` |
 | Queue | The queued backlog in backlog order, with blockers, read-only | `bin/fm-fleet-snapshot.sh --json` |
 | Messages | A message box and an activity feed of your notes, Quartermaster's replies and worker reports | `bin/fm-inbox.sh note`, `receipts` |
-| Radar, Review | Empty slots for the next releases | - |
+| Radar | Issues and pull requests across every remote-backed project in the home, plus this Quartermaster's own repository | your own `gh` login |
+| Review | An empty slot for the next release | - |
+
+### Radar
+
+A three-column workbench: filters (repository, kind, state, label, author, last activity, search), the list, and a detail pane with the description, checks, review threads and timeline.
+The filters and the open item live in the address, so a view can be linked.
+A pull request that Quartermaster recorded as ready for you carries a "Ready for you" flag.
+On a phone the columns become one: the list, then the item full width.
+
+Radar lists the projects in `projects/` that have a GitHub remote (a `local-only` project has none) and this Quartermaster's own repository, newest 100 issues and 100 pull requests each.
+It acts only on those repositories.
+
+| Action | How |
+| --- | --- |
+| Label, close, reopen, comment, approve, re-run failed checks | `gh`, as you; GitHub's own refusal text is shown as is |
+| Queue for a worker | `bin/fm-tasks-axi.sh add` with the issue URL; it files a backlog item and never starts a worker |
+| Merge | `bin/fm-pr-merge.sh`, only for a pull request one of this home's workers opened, after you type its `owner/repo#number`; the script's refusal (red or unreported check, held task) is shown |
+| Summary | A request in the inbox that Quartermaster answers with `bin/fm-inbox.sh reply`; the reply is cached under `state/deck/summaries/`. Every view works without it |
+
+The GitHub calls are in `server/github.mjs` behind a small provider shape (`parseRemote`, `list`, `detail`, `act`), so another forge is one more file.
 
 The top bar names the home by the agent name in `config/agent.md`, or by the home's folder name when none is set.
-The only thing the deck writes is an inbox note, through `bin/fm-inbox.sh note`; it never merges, spawns, stops or types into workers.
+Outside Radar, the only thing the deck writes is an inbox note, through `bin/fm-inbox.sh note`; it never spawns, stops or types into workers, and merges only through Radar's guarded action.
 Each message carries a request id, so a retried send never creates a second note.
 
 Left out on purpose: reordering the queue (the backlog tool has no ordering command), a suggestions tray and a parallel-worker dial (no record in a home backs them), and live worker output.
@@ -53,6 +74,8 @@ npm run build        # writes dist/, which the server serves
 ```
 
 `npm test` builds fixture homes through the real `bin/` tools and never touches a real home.
+Radar tests use a stand-in `gh` (`test/fake-gh.mjs`), so nothing reaches GitHub.
+`node test/serve-fixture.mjs` serves the built UI over such a fixture for looking at it and taking screenshots.
 `npm run dev` serves the UI with hot reload and proxies the API to a deck already running on port 4390.
 `tests/fm-deck.test.sh` covers `bin/fm-deck.sh`.
 
@@ -60,4 +83,4 @@ npm run build        # writes dist/, which the server serves
 
 The layout, tokens and several components are adapted from the Kiro Crew dashboard under the Apache License 2.0.
 [`NOTICE`](NOTICE) lists the derived files and [`licenses/Apache-2.0`](licenses/Apache-2.0) holds the license text.
-The Space Grotesk and JetBrains Mono fonts are bundled under the SIL Open Font License ([`licenses/OFL-1.1.txt`](licenses/OFL-1.1.txt)).
+The Space Grotesk and JetBrains Mono fonts are bundled under the SIL Open Font License ([`licenses/OFL-1.1`](licenses/OFL-1.1)).

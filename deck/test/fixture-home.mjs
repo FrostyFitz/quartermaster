@@ -24,9 +24,25 @@ esac
 exit 0
 `);
   chmodSync(join(fakebin, 'tmux'), 0o755);
-  const env = { ...process.env, FM_HOME: home, PATH: `${fakebin}:${process.env.PATH}` };
+  // A stand-in `gh` serves Radar from fixture data and logs every other call.
+  const ghLog = join(home, 'gh.log');
+  writeFileSync(join(fakebin, 'gh'), `#!/usr/bin/env bash\nexec node ${JSON.stringify(join(dirname(fileURLToPath(import.meta.url)), 'fake-gh.mjs'))} "$@"\n`);
+  chmodSync(join(fakebin, 'gh'), 0o755);
+  const env = { ...process.env, FM_HOME: home, FAKE_GH_LOG: ghLog, FAKE_GH_NOW: String(Date.now()), PATH: `${fakebin}:${process.env.PATH}` };
+  // Clones the registry knows: two remote-backed projects, one local-only, and this repo's own checkout.
+  const clone = (dir, origin) => {
+    mkdirSync(dir, { recursive: true });
+    execFileSync('git', ['-C', dir, 'init', '-q']);
+    if (origin) execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', origin]);
+  };
+  const selfDir = join(home, '.self');
+  clone(selfDir, 'git@github.com:acme/quartermaster.git');
   const tasks = (...args) => execFileSync(join(ROOT, 'bin', 'fm-tasks-axi.sh'), args, { env, stdio: 'pipe' });
-  if (!populated) return { home, env };
+  if (!populated) return { home, env, selfDir, ghLog };
+  clone(join(home, 'projects', 'webapp'), 'https://github.com/acme/webapp.git');
+  clone(join(home, 'projects', 'storefront'), 'git@github.com:acme/storefront.git');
+  clone(join(home, 'projects', 'notes'), '');
+  writeFileSync(join(home, 'data', 'projects.md'), '- webapp - the web app (added 2026-11-01)\n- storefront - the shop (added 2026-11-01)\n- notes [local-only] - private notes (added 2026-11-01)\n');
 
   const now = Math.floor(Date.now() / 1000);
   const worker = (id, title, repo, status, { pr } = {}) => {
@@ -53,7 +69,7 @@ exit 0
   tasks('add', 'invoice-pdf', 'Render invoices as PDF', '--kind', 'ship', '--repo', 'storefront');
   tasks('add', 'invoice-email', 'Email invoices after checkout', '--kind', 'ship', '--repo', 'storefront');
   tasks('block', 'invoice-email', '--by', 'invoice-pdf');
-  return { home, env };
+  return { home, env, selfDir, ghLog };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

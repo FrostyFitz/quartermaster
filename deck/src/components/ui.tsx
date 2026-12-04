@@ -40,12 +40,20 @@ export function StatePill({ state }: { state: string }) {
   );
 }
 
-export function Button({ variant = 'primary', className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'ghost' }) {
+/**
+ * A disabled button never keeps its accent colour: it falls back to a flat, muted
+ * surface with a dashed border, so it reads as unavailable in both themes (a faded
+ * bright green still looks active on a dark background). `aria-disabled` is set
+ * with `disabled` so assistive tech announces it consistently.
+ */
+export function Button({ variant = 'primary', className, disabled, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'ghost' }) {
   return (
     <button
       {...rest}
+      disabled={disabled}
+      aria-disabled={disabled || undefined}
       className={cn(
-        'inline-flex min-h-9 items-center justify-center gap-2 rounded-md px-3.5 text-sm font-medium transition-colors disabled:cursor-default disabled:opacity-50',
+        'inline-flex min-h-9 items-center justify-center gap-2 rounded-md px-3.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:border disabled:border-dashed disabled:border-border-strong disabled:bg-transparent disabled:text-muted disabled:opacity-70 disabled:hover:bg-transparent disabled:hover:text-muted',
         variant === 'primary' ? 'bg-accent text-accent-fg hover:bg-accent-hover' : 'text-muted hover:bg-bg-hover hover:text-text',
         className,
       )}
@@ -115,7 +123,7 @@ export function ErrorNotice({ message }: { message: string }) {
   return (
     <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-danger/40 bg-danger-subtle p-3 text-[13px] text-danger-text">
       <AlertTriangle size={16} aria-hidden className="mt-0.5 shrink-0" />
-      <div className="min-w-0 break-words">{message}</div>
+      <div className="min-w-0 whitespace-pre-line break-words">{message}</div>
     </div>
   );
 }

@@ -75,7 +75,7 @@ async function readBody(req) {
  * Build the request handler. `getAllowedHosts` returns the Host header values that
  * are accepted (it depends on the port the server ended up on).
  */
-export function createHandler({ records, distDir, token = '', getAllowedHosts }) {
+export function createHandler({ records, radar, distDir, token = '', getAllowedHosts }) {
   async function serveStatic(req, res, pathname) {
     let decoded;
     try {
@@ -152,6 +152,16 @@ export function createHandler({ records, distDir, token = '', getAllowedHosts })
         const body = await readBody(req);
         return json(res, 201, await records.sendNote(body.text, body.requestId));
       }
+      if (url.pathname.startsWith('/api/radar') && radar) {
+        const q = url.searchParams;
+        if (url.pathname === '/api/radar' && req.method === 'GET') return json(res, 200, await radar.list({ refresh: q.get('refresh') === '1' }));
+        if (url.pathname === '/api/radar/item' && req.method === 'GET') return json(res, 200, await radar.detail(q.get('repo') ?? '', q.get('kind') ?? '', Number(q.get('number'))));
+        if (url.pathname === '/api/radar/summary' && req.method === 'POST') {
+          const b = await readBody(req);
+          return json(res, 202, await radar.requestSummary(b.repo, b.kind, b.number));
+        }
+        if (url.pathname === '/api/radar/action' && req.method === 'POST') return json(res, 200, await radar.act(await readBody(req)));
+      }
       if (url.pathname.startsWith('/api/')) throw new HttpError(404, 'not found');
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'method not allowed');
       return await serveStatic(req, res, url.pathname);
@@ -163,7 +173,7 @@ export function createHandler({ records, distDir, token = '', getAllowedHosts })
 }
 
 /** Start listening; resolves to { server, url, close }. Port 0 picks a free port. */
-export async function startServer({ records, distDir, host, port, token }) {
+export async function startServer({ records, radar, distDir, host, port, token }) {
   const bind = resolveBind({ host, port, token });
   let boundPort = bind.port;
   const shown = bind.host.includes(':') ? `[${bind.host}]` : bind.host;
@@ -172,7 +182,7 @@ export async function startServer({ records, distDir, host, port, token }) {
     if (isLoopback(bind.host)) for (const h of ['127.0.0.1', 'localhost', '[::1]']) hosts.add(`${h}:${boundPort}`);
     return hosts;
   };
-  const server = createServer(createHandler({ records, distDir, token: bind.token, getAllowedHosts }));
+  const server = createServer(createHandler({ records, radar, distDir, token: bind.token, getAllowedHosts }));
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(bind.port, bind.host, resolve);

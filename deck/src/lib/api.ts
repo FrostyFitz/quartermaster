@@ -8,13 +8,14 @@ export interface Resource<T> {
 }
 
 /** Fetch JSON now and then every `intervalMs` while the tab is visible. */
-export function useResource<T>(path: string, intervalMs = 10_000): Resource<T> {
+export function useResource<T>(path: string | null, intervalMs = 10_000): Resource<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const alive = useRef(true);
 
   const load = useCallback(async () => {
+    if (!path) return;
     try {
       const res = await fetch(path, { headers: { accept: 'application/json' } });
       const body = await res.json().catch(() => ({}));
@@ -33,6 +34,9 @@ export function useResource<T>(path: string, intervalMs = 10_000): Resource<T> {
 
   useEffect(() => {
     alive.current = true;
+    setData(null);
+    setError(null);
+    setLoading(!!path);
     void load();
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') void load();
