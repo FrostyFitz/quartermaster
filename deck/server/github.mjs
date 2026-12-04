@@ -1,7 +1,7 @@
 // GitHub provider for Radar: every call goes through the user's own `gh` session,
 // so the deck stores no token. This file is the whole provider seam: radar.mjs
 // only uses the methods exported by `createGithub` (parseRemote, list, detail,
-// act), so another forge is one more file with the same shape.
+// act, createIssue), so another forge is one more file with the same shape.
 import { HttpError } from './records.mjs';
 
 const LIST_QUERY = `query($owner:String!,$name:String!){
@@ -220,6 +220,23 @@ export function createGithub({ exec, env = {}, gh = 'gh' }) {
           })),
         }),
       };
+    },
+
+    /** A new issue; gh prints its URL. gh's own refusal (no write access, unknown label) is surfaced untouched. */
+    async createIssue(repo, { title, body = '', labels = [] }) {
+      target(repo);
+      if (typeof title !== 'string' || !title.trim() || title.length > 256) throw new HttpError(400, 'an issue needs a title of 1-256 characters');
+      if (typeof body !== 'string' || body.length > 65_000) throw new HttpError(400, 'the description must be text of at most 65000 characters');
+      if (!Array.isArray(labels) || !labels.every((l) => typeof l === 'string' && LABEL_OK.test(l))) throw new HttpError(400, 'labels must be a list of label names');
+      let out;
+      try {
+        out = await run(['issue', 'create', '-R', repo, '--title', title.trim(), '--body-file', '-', ...labels.flatMap((l) => ['--label', l])], { input: body });
+      } catch (e) {
+        throw ghFail(e);
+      }
+      const m = /https:\/\/github\.com\/[^\s/]+\/[^\s/]+\/issues\/(\d+)/.exec(out);
+      if (!m) throw new HttpError(502, `GitHub did not report the new issue's address: ${String(out).trim().slice(0, 200)}`);
+      return { ok: true, repo, kind: 'issue', number: Number(m[1]), url: m[0] };
     },
 
     /** One triage or PR action. gh's own error text is surfaced untouched. */

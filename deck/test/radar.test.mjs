@@ -165,6 +165,47 @@ describe('radar actions', () => {
   });
 });
 
+describe('new issue', () => {
+  let ctx;
+  before(async () => { ctx = await boot(); });
+  after(() => ctx.deck.close());
+  const create = (b, h) => ctx.post('/api/radar/issue', b, h);
+  const created = () => ctx.ghCalls().filter((c) => c.args[0] === 'issue' && c.args[1] === 'create');
+
+  test('a repository Radar does not list is refused and runs nothing', async () => {
+    assert.equal((await create({ repo: 'evil/repo', title: 'x' })).status, 404);
+    assert.equal((await create({ title: 'x' })).status, 400);
+    assert.deepEqual(created(), []);
+  });
+
+  test('a missing or blank title is refused and runs nothing', async () => {
+    assert.equal((await create({ repo: 'acme/webapp' })).status, 400);
+    assert.equal((await create({ repo: 'acme/webapp', title: '   ' })).status, 400);
+    assert.equal((await create({ repo: 'acme/webapp', title: 'x', labels: 'bug' })).status, 400);
+    assert.deepEqual(created(), []);
+  });
+
+  test('another origin is refused', async () => {
+    assert.equal((await create({ repo: 'acme/webapp', title: 'x' }, { origin: 'http://evil.example' })).status, 403);
+    assert.deepEqual(created(), []);
+  });
+
+  test('a valid request calls gh with the title, the body on stdin and each label, and returns the new issue', async () => {
+    const res = await create({ repo: 'acme/webapp', title: '  Dark mode flickers ', body: 'Seen on **Firefox**.', labels: ['bug', 'ui'] });
+    assert.equal(res.status, 201);
+    assert.deepEqual(await res.json(), { ok: true, repo: 'acme/webapp', kind: 'issue', number: 99, url: 'https://github.com/acme/webapp/issues/99' });
+    const [call] = created();
+    assert.deepEqual(call.args, ['issue', 'create', '-R', 'acme/webapp', '--title', 'Dark mode flickers', '--body-file', '-', '--label', 'bug', '--label', 'ui']);
+    assert.equal(call.stdin, 'Seen on **Firefox**.');
+  });
+
+  test('gh’s own refusal is shown as is', async () => {
+    const res = await create({ repo: 'acme/storefront', title: 'Nope' });
+    assert.equal(res.status, 502);
+    assert.match((await res.json()).error, /does not have the correct permissions/);
+  });
+});
+
 describe('queue for a worker', () => {
   let ctx;
   before(async () => { ctx = await boot(); });

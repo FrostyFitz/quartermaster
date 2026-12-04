@@ -40,15 +40,16 @@ On a phone the columns become one: the list, then the item full width.
 
 Radar lists the projects in `projects/` that have a GitHub remote (a `local-only` project has none) and this Quartermaster's own repository, newest 100 issues and 100 pull requests each.
 It acts only on those repositories.
+"New issue" opens a form (repository, title, markdown description, labels that repository already has) and creates the issue through `gh issue create`; the new issue is then selected in the list with its URL.
 
 | Action | How |
 | --- | --- |
-| Label, close, reopen, comment, approve, re-run failed checks | `gh`, as you; GitHub's own refusal text is shown as is |
+| New issue, label, close, reopen, comment, approve, re-run failed checks | `gh`, as you; GitHub's own refusal text is shown as is |
 | Queue for a worker | `bin/fm-tasks-axi.sh add` with the issue URL; it files a backlog item and never starts a worker |
 | Merge | `bin/fm-pr-merge.sh`, only for a pull request one of this home's workers opened, after you type its `owner/repo#number`; the script's refusal (red or unreported check, held task) is shown |
 | Summary | A request in the inbox that Quartermaster answers with `bin/fm-inbox.sh reply`; the reply is cached under `state/deck/summaries/`. Every view works without it |
 
-The GitHub calls are in `server/github.mjs` behind a small provider shape (`parseRemote`, `list`, `detail`, `act`), so another forge is one more file.
+The GitHub calls are in `server/github.mjs` behind a small provider shape (`parseRemote`, `list`, `detail`, `act`, `createIssue`), so another forge is one more file.
 
 The top bar names the home by the agent name in `config/agent.md`, or by the home's folder name when none is set.
 Outside Radar, the deck writes only an inbox note, through `bin/fm-inbox.sh note`, a keyed answer to a decision you click on a review item, through `bin/fm-captain-hold.sh answers`, and the item's own `responses.json`; it never spawns, stops or types into workers, and merges only through Radar's guarded action.

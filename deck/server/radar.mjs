@@ -236,5 +236,14 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
     return result;
   }
 
-  return { repos, list, detail, act, requestSummary, queueId };
+  /** A new issue in one of this home's repositories; the list is re-read so it shows at once. */
+  async function createIssue(body) {
+    if (typeof body?.repo !== 'string') throw new HttpError(400, 'repo is required');
+    await known(body.repo);
+    const result = await forge.createIssue(body.repo, { title: body.title, body: body.body, labels: body.labels });
+    await load(body.repo, true);
+    return result;
+  }
+
+  return { repos, list, detail, act, createIssue, requestSummary, queueId };
 }

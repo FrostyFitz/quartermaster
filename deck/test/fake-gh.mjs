@@ -85,6 +85,11 @@ const record = { args, stdin: args.includes('-') ? stdin() : undefined };
 if (log) appendFileSync(log, `${JSON.stringify(record)}\n`);
 
 if (args[0] === 'pr' && args[1] === 'review' && flag('-R') === store) fail('failed to create review: GraphQL: Review Can not approve your own pull request (addPullRequestReview)');
+if (args[0] === 'issue' && args[1] === 'create') {
+  if (flag('-R') === store) fail('GraphQL: acme does not have the correct permissions to create an issue (createIssue)');
+  out(`https://github.com/${flag('-R')}/issues/99\n`);
+  process.exit(0);
+}
 if (args[0] === 'run' && args[1] === 'list') {
   out(flag('-R') === webapp && args.includes('abc44def') ? [{ databaseId: 9001, status: 'completed', conclusion: 'failure' }, { databaseId: 9002, status: 'completed', conclusion: 'success' }] : []);
   process.exit(0);
