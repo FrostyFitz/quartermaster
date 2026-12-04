@@ -254,17 +254,14 @@ describe('the merge control is only offered when a merge could go through', () =
 });
 
 describe('merge', () => {
-  test('needs the PR named, and only a worker’s PR can be merged', async () => {
+  test('only a worker’s PR can be merged', async () => {
     const ctx = await boot();
     try {
-      const merge = (number, confirm) => ctx.post('/api/radar/action', { repo: 'acme/webapp', kind: 'pr', number, action: 'merge', confirm });
-      assert.equal((await merge(41, 'merge')).status, 400);
-      assert.equal((await merge(41, 'acme/webapp#44')).status, 400);
-      const other = await merge(44, 'acme/webapp#44');
+      const other = await ctx.post('/api/radar/action', { repo: 'acme/webapp', kind: 'pr', number: 44, action: 'merge' });
       assert.equal(other.status, 409);
       assert.match((await other.json()).error, /one of this home’s workers opened/);
       assert.deepEqual(ctx.mergeCalls, []);
-      assert.equal((await ctx.post('/api/radar/action', { repo: 'acme/webapp', kind: 'issue', number: 12, action: 'merge', confirm: 'acme/webapp#12' })).status, 400);
+      assert.equal((await ctx.post('/api/radar/action', { repo: 'acme/webapp', kind: 'issue', number: 12, action: 'merge' })).status, 400);
     } finally { await ctx.deck.close(); }
   });
 
@@ -272,17 +269,17 @@ describe('merge', () => {
     const refusal = 'refusing to merge: check test is red at the current head';
     const ctx = await boot({ merge: async () => { throw new Error(`WATCHER DOWN - unrelated banner\nerror: ${refusal}\nerror: required check lint has not reported`); } });
     try {
-      const res = await ctx.post('/api/radar/action', { repo: 'acme/webapp', kind: 'pr', number: 41, action: 'merge', confirm: 'acme/webapp#41' });
+      const res = await ctx.post('/api/radar/action', { repo: 'acme/webapp', kind: 'pr', number: 41, action: 'merge' });
       assert.equal(res.status, 409);
       assert.equal((await res.json()).error, `${refusal}\nerror: required check lint has not reported`.replace('\nerror: ', '\n'));
       assert.deepEqual(ctx.mergeCalls, [['dark-mode', 'https://github.com/acme/webapp/pull/41']]);
     } finally { await ctx.deck.close(); }
   });
 
-  test('a confirmed merge that the script accepts is reported done', async () => {
+  test('a merge that the script accepts is reported done', async () => {
     const ctx = await boot();
     try {
-      const res = await ctx.post('/api/radar/action', { repo: 'acme/webapp', kind: 'pr', number: 41, action: 'merge', confirm: 'acme/webapp#41' });
+      const res = await ctx.post('/api/radar/action', { repo: 'acme/webapp', kind: 'pr', number: 41, action: 'merge' });
       assert.equal(res.status, 200);
       assert.equal(ctx.mergeCalls.length, 1);
     } finally { await ctx.deck.close(); }

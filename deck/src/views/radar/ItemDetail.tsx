@@ -8,12 +8,12 @@
  * ../../../licenses/Apache-2.0 and ../../../NOTICE).
  * Modified: written for this deck's data. The summary is requested from
  * Quartermaster through the inbox rather than from a model, text is rendered as
- * markdown, and merging goes through a confirmation naming the pull request.
+ * markdown, and merging goes through a Cancel/Merge confirmation showing the pull request.
  */
 import { Markdown } from '../../components/Markdown';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowLeft, BellRing, Check, CircleCheck, CircleX, GitMerge, ListChecks, Loader2, MessageSquare, RotateCw, Sparkles, Tag, ThumbsUp, X } from 'lucide-react';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Badge, Button, EmptyState, ErrorNotice, Meta, SectionTitle, UrlLink } from '../../components/ui';
 import { postJson } from '../../lib/api';
 import { cn } from '../../lib/cn';
@@ -107,15 +107,13 @@ function LabelsDialog({ d, all, onClose, onSave }: { d: RadarDetail; all: RadarL
 
 function MergeDialog({ d, onClose, onMerged }: { d: RadarDetail; onClose: () => void; onMerged: () => void }) {
   const name = `${d.repo}#${d.number}`;
-  const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const go = async (e: FormEvent) => {
-    e.preventDefault();
+  const go = async () => {
     setBusy(true);
     setRefusal(null);
     try {
-      await postJson('/api/radar/action', { repo: d.repo, kind: d.kind, number: d.number, action: 'merge', confirm: typed.trim() });
+      await postJson('/api/radar/action', { repo: d.repo, kind: d.kind, number: d.number, action: 'merge' });
       onMerged();
     } catch (err) {
       setRefusal(err instanceof Error ? err.message : String(err));
@@ -132,17 +130,13 @@ function MergeDialog({ d, onClose, onMerged }: { d: RadarDetail; onClose: () => 
           <p id="merge-desc" className="mb-3 break-words text-[13px] text-muted">{d.title}</p>
           <div className="mb-3 flex flex-wrap items-center gap-2">{d.checks && <ChecksTally checks={d.checks} withText />}{d.review && REVIEW_TEXT[d.review] && <Badge>{REVIEW_TEXT[d.review]}</Badge>}</div>
           <p className="mb-3 text-[12.5px] text-muted">Quartermaster’s merge command checks that every check is green and has reported, and refuses otherwise. Its reason is shown here.</p>
-          <form onSubmit={go} className="space-y-3">
-            <label className="block text-[13px] text-text">
-              Type <span className="font-mono text-text-strong">{name}</span> to confirm
-              <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} className="mt-1.5 min-h-10 w-full rounded-md border border-border bg-card px-2.5 font-mono text-[13px] focus:border-accent" />
-            </label>
+          <div className="space-y-3">
             {refusal && <ErrorNotice message={refusal} />}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
-              <Button type="submit" disabled={busy || typed.trim() !== name}>{busy ? <Loader2 size={14} aria-hidden className="animate-spin" /> : <GitMerge size={14} aria-hidden />} Merge</Button>
+              <Button type="button" onClick={go} disabled={busy}>{busy ? <Loader2 size={14} aria-hidden className="animate-spin" /> : <GitMerge size={14} aria-hidden />} Merge</Button>
             </div>
-          </form>
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
