@@ -26,6 +26,10 @@ Send the same worker one exact decision naming the decision key, step, action, a
 Require the matching `resolved` event, forbid `--yes`, and require the worker to process every synchronous return until completion or a genuinely new escalation.
 Resume fleet supervision immediately after the decision lands.
 
+A worker stops after the fix-round cap in `bin/fm-dod-lib.sh` (`FM_VALIDATION_FIX_ROUND_CAP`) and reports `needs-decision` with the findings still open.
+Treat it as a decision, never as a stall: send `ask-user-authority`'s call on each remaining finding, and prefer accepting the run's remaining low-severity findings or aborting to a narrower task over granting another open-ended round.
+Another round is authorized only by an explicit reply, and never by a bare retry.
+
 Judge validation by the resolved state line from [`bin/fm-crew-state.sh`](../../../bin/fm-crew-state.sh), whose header owns outcome mappings and CI-monitor/daemon exceptions, never by shell liveness, the last status event, or a raw run record.
 Workers parked at approval or fix-review must follow the active gate help.
 A worker hand-editing, committing, aborting, or restarting during an active validation run duplicates pipeline ownership outside the supersession sequence above; steer it back to the gate response flow.
