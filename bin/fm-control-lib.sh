@@ -301,6 +301,19 @@ fm_control_backend_state_verified() {  # <backend>
   return 1
 }
 
+# fm_control_boot_epoch: the host's boot time as epoch seconds, or nothing when
+# it cannot be read. Linux reads `btime` from /proc/stat (FM_PROC_STAT
+# overrides the path so tests can inject a boot time); macOS falls back to
+# `sysctl kern.boottime`.
+fm_control_boot_epoch() {
+  local b
+  b=$(awk '$1 == "btime" { print $2; exit }' "${FM_PROC_STAT:-/proc/stat}" 2>/dev/null)
+  if [ -z "$b" ] && [ -z "${FM_PROC_STAT:-}" ]; then
+    b=$(sysctl -n kern.boottime 2>/dev/null | sed -n 's/.*sec = \([0-9][0-9]*\).*/\1/p')
+  fi
+  printf '%s' "$b"
+}
+
 # fm_control_endpoint_absence_verdict: the ONE owner of the per-backend proof
 # that an endpoint reading `missing` is actually GONE rather than merely
 # unreachable from this seat. Call it only for a `missing` raw state.
@@ -331,23 +344,38 @@ fm_control_backend_state_verified() {  # <backend>
 #     passes `--session <session>`, so the recheck starts and reads the session
 #     the RECORD names, through that session's own socket. The answer is about
 #     the task's endpoint and nothing else.
-#   tmux CANNOT. `list-windows -a` describes only the server the CURRENT
-#     process addresses (its TMUX_TMPDIR/socket), and a task's record does not
-#     carry the endpoint's socket identity - so a different but running server
-#     would answer "not anywhere" about a window it was never able to see.
-#     There is no read available here that closes that gap, so tmux always
-#     returns `unproven` and both verbs refuse. tmux is left exactly as
-#     deadlocked as it was before this change - no worse - but deliberately.
+#   tmux CANNOT prove it from the socket. `list-windows -a` describes only the
+#     server the CURRENT process addresses (its TMUX_TMPDIR/socket), and a
+#     task's record does not carry the endpoint's socket identity - so a
+#     different but running server would answer "not anywhere" about a window
+#     it was never able to see. The one proof the record DOES support is a
+#     reboot: a host that booted strictly after the task's recorded spawn
+#     (spawn_gen=s<epoch>...) killed every tmux server that existed at spawn,
+#     so the endpoint is gone. Without that - no recorded spawn time, no
+#     readable boot time, or a boot that predates the spawn - tmux returns
+#     `unproven` and both verbs refuse, as they always did.
 #
 # Both control-plane callers share this one implementation so the proof cannot
 # drift into two answers for the same endpoint.
-fm_control_endpoint_absence_verdict() {  # <backend> <target>
-  local backend=${1-} target=${2-}
+fm_control_endpoint_absence_verdict() {  # <backend> <target> [<spawn_gen>]
+  local backend=${1-} target=${2-} spawn_gen=${3-} spawned boot
   fm_backend_source "$backend" \
     || { printf 'unproven\tbackend %s could not be loaded to prove anything about that endpoint' "'$backend'"; return 0; }
   case "$backend" in
     tmux)
-      printf 'unproven\ttmux absence cannot be proven from a task record: the record does not carry the endpoint'"'"'s socket identity, and a server-wide window inventory only describes the tmux server this process addresses, so a window absent from it may still be alive on another'
+      spawned=${spawn_gen#s}
+      spawned=${spawned%%.*}
+      boot=$(fm_control_boot_epoch)
+      case "$spawned$boot" in
+        ''|*[!0-9]*) ;;
+        *)
+          if [ -n "$spawned" ] && [ -n "$boot" ] && [ "$boot" -gt "$spawned" ]; then
+            printf 'gone\t'
+            return 0
+          fi
+          ;;
+      esac
+      printf 'unproven\ttmux absence cannot be proven from a task record: the record does not carry the endpoint'"'"'s socket identity, a server-wide window inventory only describes the tmux server this process addresses, and the host did not provably reboot after the task was spawned, so a window absent from it may still be alive on another'
       ;;
     herdr)
       # Start the RECORDED session's server (only the server - nothing is
