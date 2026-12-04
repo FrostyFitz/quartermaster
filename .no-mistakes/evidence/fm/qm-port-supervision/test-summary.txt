@@ -1,0 +1,10 @@
+fm-session-lock-ps-denied exit=0
+fm-watch-beacon-progress exit=0
+fm-watch-recovery-loop exit=0
+fm-claude-stop-autoarm exit=0
+fm-turnend-guard exit=0
+fm-session-lock-ancestry exit=0
+fm-watcher-lock exit=0
+fm-wake-queue exit=0
+fm-watch-arm exit=0
+fm-supervision-host exit=124
