@@ -166,8 +166,11 @@ case "${1:-}" in
         *) shift ;;
       esac
     done
+    # A new window means a live server, so a staged dead server comes back up.
+    rm -f "$D/server-dead"
     printf '%s\n' "$name" >> "$D/windows"
     printf '%s\n' "$name" >> "$D/created-windows"
+    printf '@9\n' >> "$D/windows"
     printf '@9\n'
     exit 0 ;;
 esac
@@ -1913,6 +1916,70 @@ test_tmux_refuses_when_the_server_is_gone() {
   pass "tmux: a dead server on this socket refuses both verbs rather than proving absence"
 }
 
+# A reboot after the recorded spawn is the one proof of tmux absence a task
+# record supports. FM_PROC_STAT injects the boot time (the /proc/stat format).
+stage_reboot() {  # <case-dir> <id> <spawn-epoch> <boot-line>
+  printf 'spawn_gen=s%s.123.456\n' "$3" >> "$1/home/state/$2.meta"
+  printf 'cpu 1 2 3\n%s\n' "$4" > "$1/proc-stat"
+  strand_endpoint "$1" "$2"
+  : > "$1/fake/server-dead"
+}
+
+test_tmux_reclaims_after_a_reboot_following_the_spawn() {
+  local dir out rc
+  dir=$(new_case tmux-reboot rl70)
+  add_ship_task "$dir" rl70 claude
+  stage_reboot "$dir" rl70 1000 'btime 2000'
+
+  out=$(FM_PROC_STAT="$dir/proc-stat" run_control "$dir" rl70 exit); rc=$?
+  expect_code 0 "$rc" "exit must report a rebooted-away tmux endpoint gone"$'\n'"$out"
+  assert_contains "$out" "endpoint-gone" "exit must say the endpoint is gone"
+
+  out=$(FM_PROC_STAT="$dir/proc-stat" run_control "$dir" rl70 relaunch --note "back after reboot"); rc=$?
+  expect_code 0 "$rc" "relaunch must re-create a tmux window the reboot destroyed"$'\n'"$out"
+  grep -qx 'fm-rl70' "$dir/fake/created-windows" || fail "relaunch must create the task's window"
+  [ "$(meta_field "$dir" rl70 worktree)" = "$dir/wt" ] || fail "the recorded worktree must be reused"
+  pass "tmux: a boot after the recorded spawn proves absence, and relaunch re-creates the window"
+}
+
+test_tmux_still_refuses_when_the_boot_predates_the_spawn() {
+  local dir
+  dir=$(new_case tmux-oldboot rl71)
+  add_ship_task "$dir" rl71 claude
+  stage_reboot "$dir" rl71 3000 'btime 2000'
+  FM_PROC_STAT="$dir/proc-stat" assert_tmux_missing_refuses "$dir" rl71 "boot predates the spawn"
+  pass "tmux: a boot before the spawn proves nothing and still refuses"
+}
+
+test_tmux_still_refuses_without_a_usable_boot_time() {
+  local dir
+  dir=$(new_case tmux-noboot rl72)
+  add_ship_task "$dir" rl72 claude
+  stage_reboot "$dir" rl72 1000 'btime not-a-number'
+  FM_PROC_STAT="$dir/proc-stat" assert_tmux_missing_refuses "$dir" rl72 "garbled boot time"
+  stage_reboot "$dir" rl72 1000 'processes 7'
+  FM_PROC_STAT="$dir/proc-stat" assert_tmux_missing_refuses "$dir" rl72 "no boot time line"
+  FM_PROC_STAT="$dir/nonexistent" assert_tmux_missing_refuses "$dir" rl72 "unreadable boot time source"
+  pass "tmux: a missing or garbled boot time keeps the refusal"
+}
+
+test_tmux_boot_id_decides_the_reboot_proof() {
+  local dir out rc
+  dir=$(new_case tmux-bootid rl73)
+  add_ship_task "$dir" rl73 claude
+  # btime says "rebooted" but must be ignored when the record has a boot id.
+  stage_reboot "$dir" rl73 1000 'btime 2000'
+  printf 'boot_id=aaaa-1111\n' >> "$dir/home/state/rl73.meta"
+  printf 'aaaa-1111\n' > "$dir/boot-id"
+  FM_BOOT_ID_FILE="$dir/boot-id" FM_PROC_STAT="$dir/proc-stat" assert_tmux_missing_refuses "$dir" rl73 "same boot id"
+  printf 'bbbb-2222\n' > "$dir/boot-id"
+  out=$(FM_BOOT_ID_FILE="$dir/boot-id" FM_PROC_STAT="$dir/proc-stat" run_control "$dir" rl73 exit); rc=$?
+  expect_code 0 "$rc" "exit must accept a differing boot id"$'\n'"$out"
+  out=$(FM_BOOT_ID_FILE="$dir/boot-id" FM_PROC_STAT="$dir/proc-stat" run_control "$dir" rl73 relaunch --note "after reboot"); rc=$?
+  expect_code 0 "$rc" "relaunch must accept a differing boot id"$'\n'"$out"
+  pass "tmux: a recorded boot id differing proves absence; the same one refuses regardless of btime"
+}
+
 test_reclaim_refuses_an_unreadable_endpoint() {
   local dir out rc
   dir=$(new_case gone-unreadable rl63)
@@ -2501,6 +2568,10 @@ test_spawn_relaunch_refuses_a_pane_outside_the_worktree
 test_tmux_refuses_a_window_missing_from_its_session
 test_tmux_refuses_a_session_that_cannot_be_found
 test_tmux_refuses_when_the_server_is_gone
+test_tmux_reclaims_after_a_reboot_following_the_spawn
+test_tmux_still_refuses_when_the_boot_predates_the_spawn
+test_tmux_still_refuses_without_a_usable_boot_time
+test_tmux_boot_id_decides_the_reboot_proof
 test_reclaim_refuses_an_unreadable_endpoint
 test_herdr_relaunch_resumes_only_the_registered_pi_session
 test_herdr_reclaim_adopts_a_pane_that_outlived_its_server
