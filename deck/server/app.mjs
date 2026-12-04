@@ -24,14 +24,20 @@ const MAX_BODY = 16 * 1024;
 export const isLoopback = (host) => LOOPBACK.has(host) || /^127\./.test(host);
 
 /** Validate the bind. Throws a message the CLI prints verbatim. */
-export function resolveBind({ host = '127.0.0.1', port = 4390, token = '' } = {}) {
+const isTailscale = (h) => {
+  const m = /^100\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(h);
+  if (m) return Number(m[1]) >= 64 && Number(m[1]) <= 127;
+  return /^fd7a:115c:a1e0:/i.test(h.replace(/^\[|\]$/g, ''));
+};
+
+export function resolveBind({ host = '127.0.0.1', port = 4390, token = '', noToken = false } = {}) {
   host = String(host).trim();
   if (WILDCARD.has(host)) {
     throw new Error(`refusing to bind ${host}: name one specific interface address instead of a wildcard`);
   }
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`invalid port: ${port}`);
-  if (!isLoopback(host) && !token) {
-    throw new Error(`refusing to bind ${host}: a non-loopback bind needs a token (set DECK_TOKEN)`);
+  if (!isLoopback(host) && !token && !(noToken && isTailscale(host))) {
+    throw new Error(`refusing to bind ${host}: a non-loopback bind needs a token (set DECK_TOKEN), or pass --no-token on a Tailscale address to let anyone on the tailnet use the deck`);
   }
   return { host, port, token };
 }
@@ -192,8 +198,8 @@ export function createHandler({ records, radar, distDir, token = '', getAllowedH
 }
 
 /** Start listening; resolves to { server, url, close }. Port 0 picks a free port. */
-export async function startServer({ records, radar, distDir, host, port, token }) {
-  const bind = resolveBind({ host, port, token });
+export async function startServer({ records, radar, distDir, host, port, token, noToken }) {
+  const bind = resolveBind({ host, port, token, noToken });
   let boundPort = bind.port;
   const shown = bind.host.includes(':') ? `[${bind.host}]` : bind.host;
   const getAllowedHosts = () => {

@@ -1,4 +1,4 @@
-// CLI entry: node server/main.mjs [--port N] [--host ADDR]
+// CLI entry: node server/main.mjs [--port N] [--host ADDR] [--no-token]
 // Environment: FM_HOME (which home to read), DECK_PORT, DECK_HOST, DECK_TOKEN.
 // The token is environment-only so it never shows up in a process listing.
 import { dirname, join, resolve } from 'node:path';
@@ -25,6 +25,7 @@ try {
     host: arg('host') ?? process.env.DECK_HOST ?? '127.0.0.1',
     port: Number(arg('port') ?? process.env.DECK_PORT ?? 4390),
     token: process.env.DECK_TOKEN ?? '',
+    noToken: process.argv.includes('--no-token'),
   });
   console.log(`quartermaster deck listening on ${deck.url}`);
   const stop = () => deck.close().then(() => process.exit(0));

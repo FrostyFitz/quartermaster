@@ -63,6 +63,9 @@ The deck is local by default.
 It binds loopback only, answers only to loopback `Host` names, and refuses a `POST` whose `Origin` is not its own page.
 To share it on a network, pass a specific non-loopback `--host` and set `DECK_TOKEN` in the environment; without a token the server refuses to start, and wildcard addresses are always refused.
 Open the printed URL once with `?token=<token>` and the browser keeps it in a cookie.
+On a tailnet only you use, `fm-deck.sh start --host <tailscale-address> --no-token` skips the token.
+It works only for a Tailscale address (`100.64.0.0/10` or `fd7a:115c:a1e0::/48`), and it means anyone on the tailnet can use the deck.
+The `Host` allow-list and the same-origin `POST` check still apply.
 
 ## Develop
 

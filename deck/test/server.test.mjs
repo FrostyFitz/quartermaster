@@ -134,6 +134,20 @@ describe('local-only access', () => {
     assert.equal(resolveBind({}).host, '127.0.0.1');
   });
 
+  test('--no-token allows a tokenless bind only on a Tailscale address', () => {
+    assert.equal(resolveBind({ host: '100.121.177.106', noToken: true }).host, '100.121.177.106');
+    assert.equal(resolveBind({ host: 'fd7a:115c:a1e0::1', noToken: true }).host, 'fd7a:115c:a1e0::1');
+    assert.throws(() => resolveBind({ host: '100.121.177.106' }), /--no-token/);
+    assert.throws(() => resolveBind({ host: '192.168.1.5', noToken: true }), /needs a token/);
+    assert.throws(() => resolveBind({ host: '100.200.1.1', noToken: true }), /needs a token/);
+    assert.throws(() => resolveBind({ host: '0.0.0.0', noToken: true }), /wildcard/);
+  });
+
+  test('a tokenless server needs no auth on requests', async () => {
+    const ctx = await boot();
+    try { assert.equal((await ctx.get('/api/fleet')).status, 200); } finally { await ctx.deck.close(); }
+  });
+
   test('with a token set, requests without it are refused and ?token= sets a cookie', async () => {
     const ctx = await boot({ token: 'sekret-token' });
     try {
