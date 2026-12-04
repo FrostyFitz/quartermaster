@@ -256,6 +256,8 @@ tests/fm-crew-state.test.sh
 
 ## No-mistakes run ledger and terminal run fields
 
+> Ported upstream firstmate evidence: the measurements, dates, PR links and run ids in this section were taken by upstream firstmate (kunchenguid/firstmate) before quartermaster was seeded. Quartermaster has not re-measured them.
+
 The terminal-reading precedence rules in `bin/fm-crew-state.sh`, which bound both failed and done readings, read the run ledger's rows and a terminal run's `pr` field, so both were confirmed against the installed CLI on 2026-09-04 with no-mistakes v1.60.2 (eb4e379).
 
 Column layout and newest-first ordering:
