@@ -180,7 +180,18 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {} }) {
   }
 
   const holds = createHolds({ bin, env, exec });
-  const reviews = createReviews({ home, env, sendNote, receipts, holds });
+
+  // Tell Quartermaster an owner's decision was recorded, so it starts the work; the deck never spawns workers.
+  // The request id is per task, so a retry replays the same note; a failed note leaves the recorded answer standing.
+  async function notifyDecision({ task, label, answer, from }) {
+    const text = [
+      `The owner answered the decision held on backlog item ${task} from ${from}, and the answer is recorded; act on it (start the work it unblocks).`,
+      `Option or reply: ${label}`,
+      `Recorded answer: ${answer}`,
+    ].join('\n');
+    return sendNote(text, `decision-${task}`.slice(0, 80)).then(() => ({}), () => ({ notified: false, warning: 'Your answer is recorded, but Quartermaster could not be notified; ask it to act on it.' }));
+  }
+  const reviews = createReviews({ home, env, sendNote, receipts, holds, notifyDecision });
 
   // Reply to a decision held for the owner, or drop it: either way the words close the held task.
   async function answerDecision(task, text, drop) {
@@ -189,8 +200,9 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {} }) {
     const answer = drop ? 'Drop this; no longer needed.' : typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
     if (!answer || answer.length > MAX_ANSWER_CHARS) throw new HttpError(400, `the reply must be 1-${MAX_ANSWER_CHARS} characters`);
     await holds.record({ task, answer, label: drop ? 'Dropped' : 'Replied', source: 'the Quartermaster deck, Waiting on you' });
+    const note = await notifyDecision({ task, label: drop ? 'Dropped' : 'Replied', answer, from: 'the deck\'s Waiting on you page' });
     await refresh().catch(() => {}); // so the page's next read no longer lists the closed decision
-    return { ok: true, answer };
+    return { ok: true, answer, ...note };
   }
   return { fleet, receipts, sendNote, refresh, reviews, answerDecision };
 }
