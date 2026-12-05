@@ -15,6 +15,7 @@ describe('answering from Waiting on you', () => {
   let deck;
   let origin;
   let fixture;
+  let records;
   const post = (p, body, headers = { origin }) => fetch(origin + p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
   const get = (p) => fetch(origin + p);
   const bin = (name, args) => execFileSync(join(ROOT, 'bin', name), args, { env: fixture.env, stdio: 'pipe' }).toString();
@@ -24,7 +25,8 @@ describe('answering from Waiting on you', () => {
     fixture = makeHome();
     bin('fm-tasks-axi.sh', ['add', 'drop-me', 'Retire the old exporter', '--kind', 'captain']);
     bin('fm-tasks-axi.sh', ['hold', 'drop-me', '--reason', 'Keep the old exporter?', '--kind', 'captain']);
-    deck = await startServer({ records: createRecords({ root: ROOT, home: fixture.home, env: fixture.env }), distDir: dist, host: '127.0.0.1', port: 0 });
+    records = createRecords({ root: ROOT, home: fixture.home, env: fixture.env });
+    deck = await startServer({ records, distDir: dist, host: '127.0.0.1', port: 0 });
     origin = `http://127.0.0.1:${deck.port}`;
   });
   after(() => deck.close());
@@ -43,6 +45,23 @@ describe('answering from Waiting on you', () => {
     assert.match(pending[0].body, /Use ClickHouse, but only for reports/);
     assert.match(pending[0].body, /Waiting on you/);
     assert.equal((await post('/api/waiting/decision', { task: 'pick-db', text: 'again' })).status, 409, 'a closed decision cannot be answered twice');
+  });
+
+  test('a hold with options shows them in the snapshot and a click answers with the stored words', async () => {
+    bin('fm-captain-hold.sh', ['hold', 'balance-pass', '--title', 'Balance pass', '--reason', 'Start the balance pass?', '--repo', 'sample', '--option', 'Yes=Yes, start the balance pass.', '--option', 'Not yet=Not yet.']);
+    await records.refresh();
+    const d = (await waiting()).decisions;
+    assert.equal(d[0].id, 'balance-pass', 'newest decision first');
+    assert.deepEqual(d[0].holdOptions, [{ label: 'Yes', answer: 'Yes, start the balance pass.' }, { label: 'Not yet', answer: 'Not yet.' }]);
+    assert.deepEqual(d.find((x) => x.id !== 'balance-pass').holdOptions, []);
+    assert.equal((await post('/api/waiting/decision', { task: 'balance-pass', option: 'Nope' })).status, 400, 'an option the hold does not carry is refused');
+    const res = await post('/api/waiting/decision', { task: 'balance-pass', option: 'Yes', text: 'ignored words' });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).answer, 'Yes, start the balance pass.');
+    assert.throws(() => bin('fm-captain-hold.sh', ['open', 'balance-pass']), (e) => e.status === 1);
+    const notes = (await (await get('/api/inbox')).json()).pending.filter((n) => n.body.includes('balance-pass'));
+    assert.equal(notes.length, 1, 'one note tells Quartermaster');
+    assert.match(notes[0].body, /Yes, start the balance pass\./);
   });
 
   test('drop records a fixed answer and closes the decision', async () => {

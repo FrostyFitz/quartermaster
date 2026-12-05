@@ -497,6 +497,7 @@ backlog_json() {  # [<backlog-path>] - defaults to this home's $BACKLOG
              hold_kind:metadata($rest; "hold-kind"),
              hold_until:metadata($rest; "hold-until"),
              hold_set:null,
+             hold_options:[],
              blocked_by:cap($rest; ".*blocked-by:[[:space:]]*(?<v>[^[:space:])]+).*"),
              blocked_by_ids:blocked_by_ids($rest),
              blocked_reason:blocked_reason($rest),
@@ -539,7 +540,9 @@ backlog_json() {  # [<backlog-path>] - defaults to this home's $BACKLOG
                   then null
                   else cap(.body_lines[-1]; "^(?<v>local main)$")
                   end))
-          | .body_excerpt = ((.body_lines | join(" "))[:240])
+          | .hold_options = ([.body_lines[] | select(startswith("Captain hold options: "))][0]
+              | if . == null then [] else (ltrimstr("Captain hold options: ") | (try fromjson catch []) | if type == "array" then map(select(type == "object" and (.label | type) == "string" and (.answer | type) == "string") | {label, answer}) else [] end) end)
+          | .body_excerpt = ((.body_lines | map(select(startswith("Captain hold options: ") | not)) | join(" "))[:240])
         else . end)
     | .records as $records
     | (reduce ($records[] | select(.structured)) as $record ({};

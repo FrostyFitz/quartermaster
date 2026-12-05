@@ -802,6 +802,34 @@ EOF
 # exact retry is idempotent, a drifted retry is rejected, dependent work routed
 # behind the answered task is released by the close, and the completion gate is
 # satisfied only by a recorded answer.
+snap_of() {  # <home>
+  PATH="$1/fakebin:$PATH" FM_HOME="$1" FM_STATE_OVERRIDE="$1/state" FM_DATA_OVERRIDE="$1/data" \
+    FM_CONFIG_OVERRIDE="$1/config" FM_PROJECTS_OVERRIDE="$1/projects" "$ROOT/bin/fm-fleet-snapshot.sh" --json
+}
+
+test_hold_options_are_stored_exposed_and_cleared_on_answer() {
+  local home show snap
+  home=$(make_home hold-options)
+  run_captain "$home" hold opt-call --title "Start the balance pass?" --reason "quick question" --repo sample \
+    --option "Yes=Yes, start it." --option "Not yet=Not yet; ask me next week." >/dev/null \
+    || fail "could not hold with options"
+  if run_captain "$home" hold opt-bad --title "Bad" --reason "r" --repo sample --option "no equals sign" >/dev/null 2>&1; then
+    fail "an --option without label=answer was accepted"
+  fi
+  snap=$(snap_of "$home") || fail "fleet snapshot failed"
+  printf '%s' "$snap" | jq -e '.backlog.records[] | select(.id == "opt-call")
+    | (.hold_options | length) == 2 and .hold_options[0] == {label:"Yes",answer:"Yes, start it."}
+      and (.body_excerpt | contains("options") | not)' >/dev/null || fail "snapshot did not expose the options: $snap"
+  run_captain "$home" hold opt-plain --title "Plain" --reason "no options" --repo sample >/dev/null || fail "plain hold failed"
+  printf '%s' "$(snap_of "$home")" | jq -e '.backlog.records[] | select(.id == "opt-plain") | .hold_options == []' >/dev/null \
+    || fail "a hold without options did not report an empty list"
+  printf 'Yes, start it.\n' > "$home/opt.txt"
+  run_captain "$home" answer opt-call --decision-file "$home/opt.txt" >/dev/null || fail "could not answer"
+  show=$(tasks_in "$home" show opt-call --full)
+  case "$show" in *"Captain hold options:"*) fail "answered hold kept its options line" ;; esac
+  pass "hold options are stored, exposed in the snapshot, and cleared on answer"
+}
+
 test_answer_records_and_closes() {
   local home id json show
   home=$(make_home answer-close)
@@ -4087,3 +4115,4 @@ test_verify_names_the_unresolvable_legacy_id_once
 test_verify_resolves_a_pre_collapse_key_through_its_derived_marker
 test_captain_hold_mutations_address_the_beads_backend
 test_hold_creates_a_captain_row_when_beads_requires_due_without_custom_type
+test_hold_options_are_stored_exposed_and_cleared_on_answer
