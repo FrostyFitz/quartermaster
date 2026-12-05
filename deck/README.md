@@ -31,6 +31,11 @@ Nothing installs a service or starts it for you.
 | Radar | Issues and pull requests across every remote-backed project in the home, plus this Quartermaster's own repository | your own `gh` login |
 | Review | Reports, plans and write-ups Quartermaster publishes for you: an overall read, what is working, findings ranked by severity and pinned to the lines or screenshot spot they describe, questions you ask about any selected text with Quartermaster's reply under it, and answer buttons for an open decision | `data/reviews/` ([`docs/reviews.md`](../docs/reviews.md)), `bin/fm-inbox.sh note`, `receipts`, `bin/fm-captain-hold.sh` |
 
+The side bar also shows your Claude plan usage: each window (for example the 5-hour and 7-day windows, and any per-model window) as percent used with its reset time.
+It comes from the installed `quota-axi` CLI (`quota-axi --provider claude --json --max-age 5m`), which owns the credentials; the deck never reads them.
+The server keeps one reading for five minutes, so page loads and open tabs share a single read, and the panel says "Usage unavailable" when `quota-axi` is missing or fails.
+Tests point `quota-axi` at a fixture with `QUOTA_AXI_SNAPSHOT`.
+
 ### Radar
 
 A three-column workbench: filters (repository, kind, state, label, author, milestone, last activity, search), the list, and a detail pane with the description, checks, review threads and timeline; issue and pull request text renders as GitHub-flavored markdown, with raw HTML shown as text.

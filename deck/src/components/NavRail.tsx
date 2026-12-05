@@ -10,6 +10,7 @@ import { Anchor, BellRing, ClipboardCheck, ListOrdered, MessageSquare, Radar, Sh
 import { deckPaths } from '../lib/paths';
 import { Link } from '../lib/router';
 import { cn } from '../lib/cn';
+import { QuotaPanel } from './QuotaPanel';
 
 export interface NavEntry {
   path: string;
@@ -97,6 +98,7 @@ export function NavRail({ path, collapsed, counts, onNavigate }: { path: string;
       {soon.map((e) => (
         <NavRow key={e.path} entry={e} active={isActive(e.path)} collapsed={collapsed} onNavigate={onNavigate} />
       ))}
+      {!collapsed && <div className="mt-auto pt-4 -mx-2.5"><QuotaPanel /></div>}
     </nav>
   );
 }
