@@ -37,6 +37,11 @@ describe('answering from Waiting on you', () => {
     assert.throws(() => bin('fm-captain-hold.sh', ['open', 'pick-db']), (e) => e.status === 1);
     assert.match(bin('fm-tasks-axi.sh', ['show', 'pick-db']), /Use ClickHouse, but only for reports/);
     assert.deepEqual((await waiting()).decisions.map((d) => d.id), ['drop-me']);
+    const pending = (await (await get('/api/inbox')).json()).pending.filter((n) => n.body.includes('pick-db'));
+    assert.equal(pending.length, 1, 'one note tells Quartermaster');
+    assert.match(pending[0].body, /pick-db/);
+    assert.match(pending[0].body, /Use ClickHouse, but only for reports/);
+    assert.match(pending[0].body, /Waiting on you/);
     assert.equal((await post('/api/waiting/decision', { task: 'pick-db', text: 'again' })).status, 409, 'a closed decision cannot be answered twice');
   });
 
@@ -63,7 +68,7 @@ describe('answering from Waiting on you', () => {
     assert.equal(first.status, 201);
     assert.equal((await (await post('/api/messages', body)).json()).id, (await first.json()).id, 'a retry replays the same note');
     const inbox = await (await get('/api/inbox')).json();
-    assert.equal(inbox.pending.length, 1);
-    assert.equal(inbox.pending[0].body, text);
+    const mine = inbox.pending.filter((n) => n.body === text);
+    assert.equal(mine.length, 1);
   });
 });

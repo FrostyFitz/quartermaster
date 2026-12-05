@@ -19,7 +19,7 @@ const MAX_QUESTION = 1500;
 
 const readJson = async (file) => JSON.parse(await readFile(file, 'utf8'));
 
-export function createReviews({ home, env, sendNote, receipts, holds }) {
+export function createReviews({ home, env, sendNote, receipts, holds, notifyDecision }) {
   const dataDir = env.FM_DATA_OVERRIDE ?? process.env.FM_DATA_OVERRIDE ?? join(home, 'data');
   const root = join(dataDir, 'reviews');
 
@@ -217,7 +217,7 @@ export function createReviews({ home, env, sendNote, receipts, holds }) {
     await updateResponses(id, (r) => {
       r.answers[task] = { label: chosen.label, at: new Date().toISOString() };
     });
-    return { ok: true };
+    return { ok: true, ...(await notifyDecision({ task, label: chosen.label, answer: chosen.answer, from: `the deck's review ${id}` })) };
   }
 
   return { list, get, screen, ask, answer };

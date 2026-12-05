@@ -129,5 +129,10 @@ describe('review items', () => {
     assert.equal(r.decisions[0].state, 'closed');
     assert.equal(r.decisions[0].chosen.label, 'Postgres');
     assert.equal((await ctx.post('/api/reviews/plan-a/answer', { task: 'pick-db', option: 1 })).status, 409);
+    const notes = (await (await ctx.get('/api/inbox')).json()).pending.filter((n) => n.body.includes('pick-db'));
+    assert.equal(notes.length, 1, 'one note, and the refused retry sent none');
+    assert.match(notes[0].body, /Postgres/);
+    assert.match(notes[0].body, /Use Postgres/);
+    assert.match(notes[0].body, /review plan-a/);
   });
 });
