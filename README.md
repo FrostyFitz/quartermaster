@@ -103,6 +103,33 @@ claude plugin install ponytail@ponytail --scope user
 > alright merge it
 ```
 
+### Use it with the deck
+
+The deck is an optional browser UI for the same home you run `claude` in.
+It needs Node 22.12 or newer and npm, and Radar needs `gh` signed in.
+Start it from the clone, next to a running Quartermaster session:
+
+```sh
+bin/fm-deck.sh start     # first start installs and builds, then prints the URL
+bin/fm-deck.sh status
+bin/fm-deck.sh stop
+```
+
+By default it listens on loopback only, port 4390 (`--port N` to change it).
+To reach it from another device, pass `--host <address>` and set `DECK_TOKEN` in the environment, then open the printed URL once with `?token=<token>`.
+On a tailnet only you use, `bin/fm-deck.sh start --host <tailscale-address> --no-token` skips the token; anyone on that tailnet can then use the deck.
+
+Each page is a view over the home's own records, so the deck and the chat stay in step:
+
+- **Waiting on you** lists ready pull requests, decisions held for you, and worker questions; merge, reply or drop from there.
+- **Workers** and **Queue** show who is doing what and what is queued, read-only.
+- **Messages** sends a note to Quartermaster, which picks it up through its inbox, and shows its replies.
+- **Radar** browses issues and pull requests across your projects; create an issue, queue one for a worker, or merge a pull request a worker opened.
+- **Review** holds reports and plans Quartermaster publishes for you, where you pin questions to text and answer open decisions.
+
+The deck never starts or types into workers; anything that needs action reaches Quartermaster as a note.
+See [deck/README.md](deck/README.md) for every page, action and the access rules.
+
 ### More backends
 
 Setup guides for tmux (the default) and the experimental cmux backend are linked in [Documentation](#documentation) below.
