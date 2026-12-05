@@ -207,6 +207,7 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
     if (action === 'queue') {
       const d = await forge.detail(repo, kind, number);
       const id = queueId(r.project, kind, number);
+      const label = kind === 'pr' ? 'pull request' : 'issue';
       const title = `${kind === 'pr' ? 'Pull request' : 'Issue'} #${number}: ${d.title}`.replace(/\s+/g, ' ').slice(0, 140);
       const out = await exec(bin('fm-tasks-axi.sh'), ['add', id, title, '--kind', 'ship', '--repo', r.project, '--body', `${d.url}\nQueued from the deck's Radar.`], { env, timeout: 30_000 }).catch((e) => {
         throw new HttpError(502, `could not add it to the queue: ${e.message}`);

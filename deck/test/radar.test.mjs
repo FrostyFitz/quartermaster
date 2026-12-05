@@ -218,7 +218,7 @@ describe('queue for a worker', () => {
     assert.equal(first.already, false);
     const pending = async () => (await (await ctx.get('/api/inbox')).json()).pending;
     assert.equal((await pending()).length, 1, 'queueing sends exactly one note');
-    assert.match((await pending())[0].body, /acme\/webapp#12.*radar-webapp-issue-12.*wants a worker started/s);
+    assert.match((await pending())[0].body, /radar-webapp-issue-12.*wants a worker started.*\nhttps:\/\/github\.com\/acme\/webapp\/issues\/12/s);
     assert.equal((await (await ctx.post('/api/radar/action', body)).json()).already, true);
     const backlog = readFileSync(join(ctx.fixture.home, 'data', 'backlog.md'), 'utf8');
     assert.match(backlog, /radar-webapp-issue-12 - Issue #12: Export button does nothing on Safari \(repo: webapp\)/);
@@ -229,6 +229,16 @@ describe('queue for a worker', () => {
     await ctx.records.refresh();
     const { items } = await (await ctx.get('/api/radar')).json();
     assert.equal(items.find((i) => i.repo === 'acme/webapp' && i.number === 12).queued, true);
+  });
+
+  test('a pull request queued from Radar notes Quartermaster with its backlog id and URL', async () => {
+    const body = { repo: 'acme/webapp', kind: 'pr', number: 44, action: 'queue' };
+    const out = await (await ctx.post('/api/radar/action', body)).json();
+    assert.equal(out.id, 'radar-webapp-pr-44');
+    assert.equal(out.notified, undefined, 'a sent note reports no notification failure');
+    const pending = (await (await ctx.get('/api/inbox')).json()).pending;
+    const note = pending.find((n) => n.body.includes('radar-webapp-pr-44'));
+    assert.match(note.body, /queued pull request ".*" from Radar as backlog item radar-webapp-pr-44 and wants a worker started on it\.\nhttps:\/\/github\.com\/acme\/webapp\/pull\/44/s);
   });
 });
 
