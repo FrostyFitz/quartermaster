@@ -12,7 +12,7 @@ import { useId, useState } from 'react';
 import { cn } from '../../lib/cn';
 import type { Radar } from '../../lib/types';
 import { LabelChip } from './bits';
-import { activeCount, DEFAULTS, type Filters } from './filters';
+import { activeCount, DEFAULTS, NO_MILESTONE, type Filters } from './filters';
 
 const control = 'min-h-10 w-full rounded-md border border-border bg-card px-2.5 text-[13px] text-text focus:border-accent';
 
@@ -44,6 +44,7 @@ export function FilterPanel({ radar, filters, onChange }: { radar: Radar; filter
   const scoped = radar.items.filter((i) => !filters.repo || i.repo === filters.repo);
   const labels = [...new Map(scoped.flatMap((i) => i.labels).map((l) => [l.name, l])).values()].sort((a, b) => a.name.localeCompare(b.name));
   const authors = [...new Set(scoped.map((i) => i.author).filter((a): a is string => !!a))].sort();
+  const milestones = [...new Set(scoped.map((i) => i.milestone).filter((m): m is string => !!m))].sort();
   const count = activeCount(filters);
   const openCount = (repo: string) => radar.items.filter((i) => i.repo === repo && i.state === 'open').length;
 
@@ -59,7 +60,7 @@ export function FilterPanel({ radar, filters, onChange }: { radar: Radar; filter
           <ul className="space-y-0.5">
             {[{ repo: '', label: 'All repositories', n: radar.items.filter((i) => i.state === 'open').length }, ...radar.repos.map((r) => ({ repo: r.repo, label: r.repo, n: openCount(r.repo) }))].map((r) => (
               <li key={r.repo || 'all'}>
-                <button type="button" aria-pressed={filters.repo === r.repo} onClick={() => set({ repo: r.repo, labels: [], author: '' })} className={cn('flex min-h-10 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] transition-colors', filters.repo === r.repo ? 'bg-accent-subtle font-medium text-accent' : 'text-text hover:bg-bg-hover/60')}>
+                <button type="button" aria-pressed={filters.repo === r.repo} onClick={() => set({ repo: r.repo, labels: [], author: '', milestone: '' })} className={cn('flex min-h-10 w-full items-center gap-2 rounded-md px-2.5 text-left text-[13px] transition-colors', filters.repo === r.repo ? 'bg-accent-subtle font-medium text-accent' : 'text-text hover:bg-bg-hover/60')}>
                   <span className="min-w-0 flex-1 truncate">{r.label}</span>
                   <span className="shrink-0 text-[12px] text-muted"><span className="sr-only">open: </span>{r.n}</span>
                 </button>
@@ -79,6 +80,13 @@ export function FilterPanel({ radar, filters, onChange }: { radar: Radar; filter
           <select aria-label="Author" value={filters.author} onChange={(e) => set({ author: e.target.value })} className={control}>
             <option value="">Anyone</option>
             {authors.map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
+        </Group>
+        <Group label="Milestone">
+          <select aria-label="Milestone" value={filters.milestone} onChange={(e) => set({ milestone: e.target.value })} className={control}>
+            <option value="">Any milestone</option>
+            <option value={NO_MILESTONE}>No milestone</option>
+            {milestones.map((m) => <option key={m} value={m}>{m}</option>)}
           </select>
         </Group>
         <Group label="Last activity">

@@ -16,7 +16,7 @@ const run = (name, conclusion, status = 'COMPLETED') => ({ __typename: 'CheckRun
 
 const issue = (number, title, o = {}) => ({
   number, title, state: o.state ?? 'OPEN', url: `https://github.com/${o.repo}/issues/${number}`, createdAt: ago(o.age ?? 3), updatedAt: ago(o.upd ?? 1),
-  author: { login: o.author ?? 'maria' }, comments: { totalCount: o.comments ?? 0 }, labels: L(...(o.labels ?? [])), body: o.body ?? `Steps to reproduce for ${title}.`,
+  author: { login: o.author ?? 'maria' }, comments: { totalCount: o.comments ?? 0 }, labels: L(...(o.labels ?? [])), milestone: o.milestone ? { title: o.milestone } : null, body: o.body ?? `Steps to reproduce for ${title}.`,
 });
 const pr = (number, title, o = {}) => ({
   ...issue(number, title, o), url: `https://github.com/${o.repo}/pull/${number}`, isDraft: !!o.draft, merged: o.state === 'MERGED', reviewDecision: o.review ?? null, mergeable: o.mergeable ?? 'MERGEABLE',
@@ -30,13 +30,13 @@ const self = 'acme/quartermaster';
 export const DATA = {
   [webapp]: {
     issues: [
-      issue(12, 'Export button does nothing on Safari', { repo: webapp, labels: ['bug', 'ui'], comments: 2, author: 'maria', upd: 0.2 }),
+      issue(12, 'Export button does nothing on Safari', { repo: webapp, milestone: 'v2.0', labels: ['bug', 'ui'], comments: 2, author: 'maria', upd: 0.2 }),
       issue(30, 'Document the dark mode tokens', { repo: webapp, labels: ['docs'], author: 'li', age: 20, upd: 9 }),
       issue(9, 'Typo on the pricing page', { repo: webapp, state: 'CLOSED', labels: ['good first issue'], author: 'sam', age: 40, upd: 25 }),
       issue(33, 'Session expires while a form is open', { repo: webapp, labels: ['bug', 'blocked'], author: 'li', age: 60, upd: 45 }),
     ],
     prs: [
-      pr(41, 'Add dark mode to settings', { repo: webapp, author: 'fitz-bot', review: 'APPROVED', labels: ['ui'], comments: 1, upd: 0.1, branch: 'fm/dark-mode', add: 312, del: 48, files: 9 }),
+      pr(41, 'Add dark mode to settings', { repo: webapp, milestone: 'v2.0', author: 'fitz-bot', review: 'APPROVED', labels: ['ui'], comments: 1, upd: 0.1, branch: 'fm/dark-mode', add: 312, del: 48, files: 9 }),
       pr(44, 'Retry the export on timeout', { repo: webapp, author: 'maria', checks: 'FAILURE', review: 'CHANGES_REQUESTED', labels: ['bug'], upd: 0.5 }),
       pr(45, 'WIP: new onboarding flow', { repo: webapp, author: 'li', draft: true, checks: 'PENDING', runs: [run('lint', 'SUCCESS'), run('test', null, 'IN_PROGRESS')], upd: 2 }),
       pr(38, 'Bump the build tooling', { repo: webapp, author: 'sam', state: 'MERGED', age: 14, upd: 12 }),

@@ -7,12 +7,12 @@
  * Modified: one list for issues and pull requests, plain links so a card can be
  * opened in a new tab, and this deck's states.
  */
-import { BellRing, FilterX, ListChecks, RefreshCw, Search } from 'lucide-react';
+import { BellRing, FilterX, ListChecks, Milestone, RefreshCw, Search } from 'lucide-react';
 import { Badge, EmptyState, ErrorNotice, ListSkeleton } from '../../components/ui';
 import { cn } from '../../lib/cn';
 import type { Radar, RadarItem } from '../../lib/types';
 import { ago } from '../../lib/time';
-import { ChecksTally, ItemIcon, LabelChip, REVIEW_TEXT } from './bits';
+import { ChecksTally, ItemIcon, LabelChip, REVIEW_TEXT, TaskBadge } from './bits';
 import { itemKey } from './filters';
 
 function Card({ item, selected, href, onOpen }: { item: RadarItem; selected: boolean; href: string; onOpen: () => void }) {
@@ -39,7 +39,8 @@ function Card({ item, selected, href, onOpen }: { item: RadarItem; selected: boo
       <div className="line-clamp-2 break-words text-[14px] leading-snug text-text-strong">{item.title}</div>
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
         {item.ready && <Badge tone="accent"><BellRing size={11} aria-hidden /> Ready for you</Badge>}
-        {item.queued && <Badge tone="info"><ListChecks size={11} aria-hidden /> Queued</Badge>}
+        {(item.task || item.queued) && <TaskBadge item={item} />}
+        {item.milestone && <Badge><Milestone size={11} aria-hidden /> {item.milestone}</Badge>}
         {item.draft && <Badge>Draft</Badge>}
         {item.labels.slice(0, 3).map((l) => <LabelChip key={l.name} label={l} />)}
         {item.labels.length > 3 && <span className="text-[11.5px] text-muted">+{item.labels.length - 3}</span>}

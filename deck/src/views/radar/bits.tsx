@@ -8,7 +8,8 @@
  * Modified: written for this deck's tokens and data, with a text label next to
  * every colour.
  */
-import { CircleCheck, CircleDot, CircleX, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Loader2, MinusCircle } from 'lucide-react';
+import { ListChecks, CircleCheck, CircleDot, CircleX, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Loader2, MinusCircle } from 'lucide-react';
+import { Badge } from '../../components/ui';
 import { cn } from '../../lib/cn';
 import type { RadarItem, RadarLabel } from '../../lib/types';
 
@@ -51,3 +52,15 @@ export function ChecksTally({ checks, withText = false }: { checks: NonNullable<
 }
 
 export const REVIEW_TEXT: Record<string, string> = { approved: 'Approved', changes_requested: 'Changes requested', review_required: 'Review needed' };
+
+const TASK_TEXT = { queued: 'Queued', working: 'In progress', ready: 'Ready' } as const;
+/** Where this home's work stands on an item, naming the task that refers to it. */
+export function TaskBadge({ item }: { item: Pick<RadarItem, 'task'> }) {
+  const t = item.task;
+  return (
+    <Badge tone={t?.state === 'working' ? 'accent' : 'info'} className="max-w-full">
+      <ListChecks size={11} aria-hidden className="shrink-0" />
+      <span className="truncate">{t ? `${TASK_TEXT[t.state]} · ${t.id}` : 'Queued'}</span>
+    </Badge>
+  );
+}

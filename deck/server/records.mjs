@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { basename, join } from 'node:path';
 import { createHolds } from './holds.mjs';
 import { createReviews } from './reviews.mjs';
+import { workerUsage } from './usage.mjs';
 
 const SNAPSHOT_TTL_MS = 15_000; // fm-fleet-snapshot.sh can take several seconds on a busy home
 const INBOX_TTL_MS = 3_000;
@@ -34,6 +35,13 @@ export function run(cmd, args, { env = {}, input = '', timeout = 30_000 } = {}) 
   });
 }
 
+const GH_REF = /https:\/\/github\.com\/[^\s/]+\/[^\s/]+\/(?:issues|pull)\/\d+/gi;
+/** Lower-cased GitHub issue and pull request URLs a backlog record or worker mentions in its title, body or links. */
+export function refsOf(r, extra = []) {
+  const text = [r?.title, ...(r?.links ?? []), ...(r?.body_lines ?? []), ...extra].filter(Boolean).join('\n');
+  return [...new Set((text.match(GH_REF) ?? []).map((u) => u.toLowerCase()))];
+}
+
 const str = (v) => (typeof v === 'string' && v !== '' ? v : null);
 
 /** Project the snapshot onto the few fields the pages need; never forward paths. */
@@ -51,6 +59,7 @@ export function projectFleet(snap) {
     holdUntil: str(r.hold_until),
     holdAgeDays: Number.isFinite(r.hold_age_days) ? r.hold_age_days : null,
     excerpt: str(r.body_excerpt),
+    refs: refsOf(r),
   });
 
   const queued = records.filter((r) => r.structured && r.state === 'queued');
@@ -71,6 +80,7 @@ export function projectFleet(snap) {
       state: t.current_state?.state ?? 'unknown',
       detail: str(t.current_state?.detail),
       pr: str(t.pr?.url),
+      refs: refsOf(t.backlog, [t.pr?.url]),
       lastEvent: last ? { state: str(last.state), note: str(last.note), at: age === null ? null : new Date(generatedMs - age * 1000).toISOString() } : null,
       questions: (t.hints?.open_decisions ?? []).map((d) => ({ key: d.key ?? null, summary: d.summary ?? '' })),
     };
@@ -91,7 +101,7 @@ export function projectFleet(snap) {
   };
 }
 
-export function createRecords({ root, home, exec = run, env: extraEnv = {} }) {
+export function createRecords({ root, home, exec = run, env: extraEnv = {}, claudeProjects }) {
   const bin = (name) => join(root, 'bin', name);
   const env = { ...extraEnv, FM_HOME: home };
 
@@ -117,7 +127,13 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {} }) {
   function refresh() {
     inflight ??= exec(bin('fm-fleet-snapshot.sh'), ['--json'], { env, timeout: 60_000 })
       .then(async (out) => {
-        const next = projectFleet(JSON.parse(out));
+        const raw = JSON.parse(out);
+        const next = projectFleet(raw);
+        // Only a worker whose recorded harness is claude has a Claude Code transcript to read.
+        await Promise.all(next.workers.map(async (w, i) => {
+          const t = raw.tasks?.[i];
+          w.usage = t?.harness === 'claude' ? await workerUsage(t.paths?.worktree?.path, claudeProjects) : null;
+        }));
         next.home = await displayName(next.home);
         snap = next;
         snapAt = Date.now();

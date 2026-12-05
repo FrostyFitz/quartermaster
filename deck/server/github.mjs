@@ -9,10 +9,10 @@ const LIST_QUERY = `query($owner:String!,$name:String!){
     viewerPermission
     labels(first:100){nodes{name color}}
     issues(first:100,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{
-      number title state url createdAt updatedAt author{login} comments{totalCount}
+      number title state url createdAt updatedAt author{login} comments{totalCount} milestone{title}
       labels(first:10){nodes{name color}}}}
     pullRequests(first:100,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{
-      number title state url createdAt updatedAt isDraft reviewDecision mergeable headRefName baseRefName
+      number title state url createdAt updatedAt milestone{title} isDraft reviewDecision mergeable headRefName baseRefName
       additions deletions changedFiles author{login} comments{totalCount}
       labels(first:10){nodes{name color}}
       commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}
@@ -27,7 +27,7 @@ const CHECKS = `commits(last:1){nodes{commit{oid statusCheckRollup{state context
 const ACTORS = 'author{login} createdAt';
 const DETAIL_ISSUE = `query($owner:String!,$name:String!,$number:Int!){
   repository(owner:$owner,name:$name){ issue(number:$number){
-    number title state url body ${ACTORS} updatedAt labels(first:20){nodes{name color}}
+    number title state url body ${ACTORS} updatedAt milestone{title} labels(first:20){nodes{name color}}
     assignees(first:10){nodes{login}}
     comments(first:100){nodes{${ACTORS} body}}
     timelineItems(first:100,itemTypes:[LABELED_EVENT,UNLABELED_EVENT,CLOSED_EVENT,REOPENED_EVENT,ASSIGNED_EVENT,CROSS_REFERENCED_EVENT]){nodes{
@@ -42,7 +42,7 @@ const DETAIL_ISSUE = `query($owner:String!,$name:String!,$number:Int!){
 }`;
 const DETAIL_PR = `query($owner:String!,$name:String!,$number:Int!){
   repository(owner:$owner,name:$name){ pullRequest(number:$number){
-    number title state url body ${ACTORS} updatedAt isDraft merged mergeable reviewDecision
+    number title state url body ${ACTORS} updatedAt milestone{title} isDraft merged mergeable reviewDecision
     headRefName baseRefName headRefOid additions deletions changedFiles
     labels(first:20){nodes{name color}}
     assignees(first:10){nodes{login}}
@@ -95,6 +95,7 @@ function listItem(repo, kind, n) {
     author: login(n.author),
     labels: labels(n.labels),
     comments: n.comments?.totalCount ?? 0,
+    milestone: n.milestone?.title ?? null,
     createdAt: n.createdAt,
     updatedAt: n.updatedAt,
     ...(pr && {
@@ -196,6 +197,7 @@ export function createGithub({ exec, env = {}, gh = 'gh' }) {
         body: n.body ?? '',
         labels: labels(n.labels),
         assignees: nodes(n.assignees).map((a) => a.login),
+        milestone: n.milestone?.title ?? null,
         createdAt: n.createdAt,
         updatedAt: n.updatedAt,
         timeline: timeline(n, kind),

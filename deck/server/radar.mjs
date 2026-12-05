@@ -88,15 +88,25 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
   }
 
   async function fleetJoin() {
-    const out = { ready: new Set(), tasks: new Map(), queued: new Set() };
+    const out = { ready: new Set(), tasks: new Map(), queued: new Set(), refs: new Map() };
+    // A task refers to an issue or PR by URL in its backlog title, body or links, or by its recorded PR; the strongest state wins.
+    const rank = { queued: 0, working: 1, ready: 2 };
+    const refer = (urls, id, state) => {
+      for (const u of urls) if (!out.refs.has(u) || rank[state] > rank[out.refs.get(u).state]) out.refs.set(u, { id, state });
+    };
     try {
       const f = await records.fleet();
       for (const p of f.waiting.prs) out.ready.add(p.url);
+      const readyIds = new Set(f.waiting.prs.map((p) => p.id));
       for (const w of f.workers) {
         if (w.pr) out.tasks.set(w.pr, w.id);
         out.queued.add(w.id);
+        refer(w.refs ?? [], w.id, readyIds.has(w.id) ? 'ready' : 'working');
       }
-      for (const q of [...f.queue, ...f.waiting.decisions]) out.queued.add(q.id);
+      for (const q of [...f.queue, ...f.waiting.decisions]) {
+        out.queued.add(q.id);
+        refer(q.refs ?? [], q.id, 'queued');
+      }
     } catch { /* the fleet read failing only drops the flags below */ }
     return out;
   }
@@ -105,12 +115,14 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
 
   function annotate(item, project, ctx) {
     const taskId = item.kind === 'pr' ? (ctx.tasks.get(item.url) ?? null) : null;
+    const task = ctx.refs.get(item.url.toLowerCase()) ?? null;
     return {
       ...item,
       project,
-      ready: item.kind === 'pr' && item.state === 'open' && ctx.ready.has(item.url),
+      ready: item.kind === 'pr' && item.state === 'open' && (ctx.ready.has(item.url) || task?.state === 'ready'),
       taskId,
-      queued: ctx.queued.has(queueId(project, item.kind, item.number)),
+      task,
+      queued: !!task || ctx.queued.has(queueId(project, item.kind, item.number)),
     };
   }
 
