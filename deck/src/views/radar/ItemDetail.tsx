@@ -12,14 +12,14 @@
  */
 import { Markdown } from '../../components/Markdown';
 import * as Dialog from '@radix-ui/react-dialog';
-import { ArrowLeft, BellRing, Check, CircleCheck, CircleX, GitMerge, ListChecks, Loader2, MessageSquare, RotateCw, Sparkles, Tag, ThumbsUp, X } from 'lucide-react';
+import { ArrowLeft, BellRing, Check, CircleCheck, CircleX, GitMerge, ListChecks, Loader2, Milestone, MessageSquare, RotateCw, Sparkles, Tag, ThumbsUp, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Badge, Button, EmptyState, ErrorNotice, Meta, SectionTitle, UrlLink } from '../../components/ui';
 import { postJson } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import { ago } from '../../lib/time';
 import type { RadarDetail, RadarLabel, TimelineEntry } from '../../lib/types';
-import { ChecksTally, ItemIcon, LabelChip, REVIEW_TEXT } from './bits';
+import { ChecksTally, ItemIcon, LabelChip, REVIEW_TEXT, TaskBadge } from './bits';
 
 type Notice = { tone: 'ok' | 'error'; text: string } | null;
 const STATE_TEXT = { open: 'Open', closed: 'Closed', merged: 'Merged' } as const;
@@ -219,7 +219,8 @@ export function ItemDetail({ detail: d, error, loading, onBack, onChanged, allLa
           <ItemIcon item={d} />
           <Badge tone={STATE_TONE[d.state]}>{d.draft ? 'Draft' : STATE_TEXT[d.state]}</Badge>
           {d.ready && <Badge tone="accent"><BellRing size={11} aria-hidden /> Ready for you</Badge>}
-          {d.queued && <Badge tone="info"><ListChecks size={11} aria-hidden /> Queued</Badge>}
+          {(d.task || d.queued) && <TaskBadge item={d} />}
+          {d.milestone && <Badge><Milestone size={11} aria-hidden /> {d.milestone}</Badge>}
           {isPr && d.review && REVIEW_TEXT[d.review] && <Badge tone={d.review === 'approved' ? 'ok' : 'warn'}>{REVIEW_TEXT[d.review]}</Badge>}
           {isPr && d.checks && <ChecksTally checks={d.checks} withText />}
           {!d.canWrite && <Badge>Read-only access</Badge>}

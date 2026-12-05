@@ -11,6 +11,15 @@ export interface QueueItem {
   holdAgeDays: number | null;
   excerpt: string | null;
 }
+export interface WorkerUsage {
+  context: number;
+  total: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  turns: number;
+}
 export interface Worker {
   id: string;
   title: string;
@@ -20,6 +29,7 @@ export interface Worker {
   state: string;
   detail: string | null;
   pr: string | null;
+  usage: WorkerUsage | null;
   lastEvent: { state: string | null; note: string | null; at: string | null } | null;
   questions: { key: string | null; summary: string }[];
 }
@@ -78,6 +88,8 @@ export interface RadarItem {
   ready: boolean;
   queued: boolean;
   taskId: string | null;
+  task: { id: string; state: 'queued' | 'working' | 'ready' } | null;
+  milestone: string | null;
   draft?: boolean;
   review?: string | null;
   mergeable?: string | null;

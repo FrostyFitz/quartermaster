@@ -4,6 +4,9 @@ import { Badge, Card, EmptyState, ErrorNotice, ListSkeleton, Meta, StatePill, St
 import { useDeck } from '../lib/deck';
 import { ago } from '../lib/time';
 
+/** 1234 -> 1.2k, 4_500_000 -> 4.5M. */
+const tokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e5 ? 0 : 1)}k` : String(n));
+
 export function WorkersView() {
   const { fleet } = useDeck();
   const f = fleet.data;
@@ -40,6 +43,11 @@ export function WorkersView() {
                   {w.kind && <Meta>{w.kind}</Meta>}
                   {w.harness && <Meta>· {w.harness}</Meta>}
                 </div>
+                {w.usage && (
+                  <p className="text-[12px] tabular-nums text-muted" title={`${w.usage.input.toLocaleString()} input, ${w.usage.output.toLocaleString()} output, ${w.usage.cacheRead.toLocaleString()} cache read, ${w.usage.cacheWrite.toLocaleString()} cache write, over ${w.usage.turns} turns`}>
+                    Context {tokens(w.usage.context)} · {tokens(w.usage.total)} tokens used
+                  </p>
+                )}
                 {w.state === 'unknown' && w.detail && <p className="text-[12.5px] text-muted">{w.detail}</p>}
                 {w.lastEvent?.note && (
                   <p className="rounded-md bg-bg-accent px-2.5 py-2 text-[12.5px] text-text">

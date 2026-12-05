@@ -25,17 +25,24 @@ Nothing installs a service or starts it for you.
 | Page | Shows | Read through |
 | --- | --- | --- |
 | Waiting on you | Ready pull requests with their full URLs, decisions held for you, and questions workers have raised. A pull request has a Merge button (a Cancel or Merge confirmation, through Radar's guarded merge) and a Dismiss that hides it in this browser only. A decision has a reply box and a Drop it button, and your words close the held task. A worker question has a reply box that sends a note to Quartermaster, which relays it | `bin/fm-fleet-snapshot.sh --json`, `bin/fm-captain-hold.sh answers`, `bin/fm-inbox.sh note` |
-| Workers | Every worker's state, last report and pull request, read-only | `bin/fm-fleet-snapshot.sh --json` |
+| Workers | Every worker's state, last report and pull request, read-only. For a worker whose harness is `claude`, its current context size (tokens in its latest turn) and total tokens used, read from that worker's own Claude Code transcript under `~/.claude/projects` (`CLAUDE_CONFIG_DIR` is honored); nothing is shown when the transcript cannot be read, and no spend is shown because the deck applies no prices | `bin/fm-fleet-snapshot.sh --json`, the worker's Claude Code transcript |
 | Queue | The queued backlog in backlog order, with blockers, read-only | `bin/fm-fleet-snapshot.sh --json` |
 | Messages | A message box and an activity feed of your notes, Quartermaster's replies and worker reports | `bin/fm-inbox.sh note`, `receipts` |
 | Radar | Issues and pull requests across every remote-backed project in the home, plus this Quartermaster's own repository | your own `gh` login |
 | Review | Reports, plans and write-ups Quartermaster publishes for you: an overall read, what is working, findings ranked by severity and pinned to the lines or screenshot spot they describe, questions you ask about any selected text with Quartermaster's reply under it, and answer buttons for an open decision | `data/reviews/` ([`docs/reviews.md`](../docs/reviews.md)), `bin/fm-inbox.sh note`, `receipts`, `bin/fm-captain-hold.sh` |
 
+The side bar also shows your Claude plan usage: each window (for example the 5-hour and 7-day windows, and any per-model window) as percent used with its reset time.
+It comes from the installed `quota-axi` CLI (`quota-axi --provider claude --json --max-age 5m`), which owns the credentials; the deck never reads them.
+The server keeps one reading for five minutes, so page loads and open tabs share a single read, and the panel says "Usage unavailable" when `quota-axi` is missing or fails.
+Tests point `quota-axi` at a fixture with `QUOTA_AXI_SNAPSHOT`.
+
 ### Radar
 
-A three-column workbench: filters (repository, kind, state, label, author, last activity, search), the list, and a detail pane with the description, checks, review threads and timeline; issue and pull request text renders as GitHub-flavored markdown, with raw HTML shown as text.
+A three-column workbench: filters (repository, kind, state, label, author, milestone, last activity, search), the list, and a detail pane with the description, checks, review threads and timeline; issue and pull request text renders as GitHub-flavored markdown, with raw HTML shown as text.
 The filters and the open item live in the address, so a view can be linked.
 A pull request that Quartermaster recorded as ready for you carries a "Ready for you" flag.
+An item's milestone shows on its card and detail; the Milestone filter picks one milestone or "No milestone".
+An issue or pull request shows as Queued, In progress or Ready, naming the task, whenever any backlog item or worker mentions its GitHub URL in its title, body or links (or a worker recorded the pull request), however the work was started; the Queue for a worker button creates a task with the same effect.
 On a phone the columns become one: the list, then the item full width.
 
 Radar lists the projects in `projects/` that have a GitHub remote (a `local-only` project has none) and this Quartermaster's own repository, newest 100 issues and 100 pull requests each.
