@@ -58,12 +58,15 @@ export function projectFleet(snap) {
     holdReason: str(r.hold_reason),
     holdUntil: str(r.hold_until),
     holdAgeDays: Number.isFinite(r.hold_age_days) ? r.hold_age_days : null,
+    holdOptions: (Array.isArray(r.hold_options) ? r.hold_options : []).filter((o) => str(o?.label) && str(o?.answer)).map((o) => ({ label: o.label, answer: o.answer })),
     excerpt: str(r.body_excerpt),
     refs: refsOf(r),
   });
 
   const queued = records.filter((r) => r.structured && r.state === 'queued');
-  const decisions = queued.filter((r) => r.captain_actionable).map(card);
+  // Newest first, by when the hold was set (falling back to when the task was added).
+  const heldAt = (r) => str(r.hold_set) ?? str(r.since) ?? '';
+  const decisions = queued.filter((r) => r.captain_actionable).sort((a, b) => heldAt(b).localeCompare(heldAt(a))).map(card);
   const deferred = queued.filter((r) => r.hold_reason && !r.captain_actionable).length;
   const queue = queued.filter((r) => !r.hold_reason).map(card);
 
@@ -210,13 +213,19 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {}, clau
   const reviews = createReviews({ home, env, sendNote, receipts, holds, notifyDecision });
 
   // Reply to a decision held for the owner, or drop it: either way the words close the held task.
-  async function answerDecision(task, text, drop) {
+  async function answerDecision(task, text, drop, option) {
     if (typeof task !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(task)) throw new HttpError(400, 'unknown decision');
     // The intake keeps one line of up to 512 characters, so say so rather than cut the words short.
-    const answer = drop ? 'Drop this; no longer needed.' : typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
+    let chosen = null;
+    if (typeof option === 'string' && !drop) {
+      // The answer words come from the hold's own stored options, never from the browser.
+      chosen = (await fleet()).waiting.decisions.find((d) => d.id === task)?.holdOptions.find((o) => o.label === option);
+      if (!chosen) throw new HttpError(400, 'unknown option for this decision');
+    }
+    const answer = drop ? 'Drop this; no longer needed.' : chosen ? chosen.answer : typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
     if (!answer || answer.length > MAX_ANSWER_CHARS) throw new HttpError(400, `the reply must be 1-${MAX_ANSWER_CHARS} characters`);
-    await holds.record({ task, answer, label: drop ? 'Dropped' : 'Replied', source: 'the Quartermaster deck, Waiting on you' });
-    const note = await notifyDecision({ task, label: drop ? 'Dropped' : 'Replied', answer, from: 'the deck\'s Waiting on you page' });
+    await holds.record({ task, answer, label: drop ? 'Dropped' : chosen ? `Chose “${chosen.label}”` : 'Replied', source: 'the Quartermaster deck, Waiting on you' });
+    const note = await notifyDecision({ task, label: drop ? 'Dropped' : chosen ? `Chose “${chosen.label}”` : 'Replied', answer, from: 'the deck\'s Waiting on you page' });
     await refresh().catch(() => {}); // so the page's next read no longer lists the closed decision
     return { ok: true, answer, ...note };
   }

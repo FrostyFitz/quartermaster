@@ -161,7 +161,7 @@ export function createHandler({ records, radar, quota, distDir, token = '', getA
       }
       if (url.pathname === '/api/waiting/decision' && req.method === 'POST') {
         const b = await readBody(req);
-        return json(res, 200, await records.answerDecision(b.task, b.text, b.drop === true));
+        return json(res, 200, await records.answerDecision(b.task, b.text, b.drop === true, b.option));
       }
       if (url.pathname.startsWith('/api/radar') && radar) {
         const q = url.searchParams;

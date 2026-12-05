@@ -21,7 +21,8 @@
 #
 # Usage:
 #   fm-captain-hold.sh hold <task-id> --reason <reason> \
-#     [--title <title>] [--repo <repo>] [--origin <origin-id>] [--until YYYY-MM-DD]
+#     [--title <title>] [--repo <repo>] [--origin <origin-id>] [--until YYYY-MM-DD] \
+#     [--option "<label>=<answer words>"]...
 #   fm-captain-hold.sh answer <task-id> --decision-file <path> [--release]
 #   fm-captain-hold.sh answers [<legacy-origin> | --any-origin] --source <provenance>   (keyed answers on stdin)
 #   fm-captain-hold.sh reconcile-requests --source-id <source-id> --source <provenance>   (task ids on stdin)
@@ -52,6 +53,13 @@
 # `--until` records the captain's own deferral date through `tasks-axi hold
 # --until`, so a "revisit later" answer is stored as a date instead of a live
 # card.
+#
+# `--option` (repeatable, at most 6) stores one-click answers with the hold, as
+# a `Captain hold options:` JSON line right under the hold-set stamp; the fleet
+# snapshot exposes them as hold_options and the deck shows one button each. The
+# label is at most 40 characters and the answer words at most 500, one line
+# each. Holding without --option leaves any stored options alone; `answer`
+# removes the line, so a closed or released hold carries none.
 #
 # `answer` records the captain's exact words and resolves the call in the same
 # act. It requires a non-empty captain decision file of at most 8192 bytes and
@@ -760,6 +768,45 @@ body_hold_set_timestamp() {  # <decoded-task-body>
     | head -1
 }
 
+OPTIONS_PREFIX='Captain hold options: '
+
+build_options_json() {  # "<label>=<answer>"...; prints a JSON array
+  local opt label answer lines=''
+  for opt in "$@"; do
+    validate_one_line option "$opt"
+    case "$opt" in *$'\t'*) fail "--option must not contain tabs" ;; esac
+    case "$opt" in *=*) : ;; *) fail "--option must be <label>=<answer words>: $opt" ;; esac
+    label=${opt%%=*}; answer=${opt#*=}
+    label=$(printf '%s' "$label" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+    answer=$(printf '%s' "$answer" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+    [ -n "$label" ] && [ -n "$answer" ] || fail "--option needs a label and answer words: $opt"
+    [ "${#label}" -le 40 ] || fail "--option label must be at most 40 characters: $label"
+    [ "${#answer}" -le 500 ] || fail "--option answer words must be at most 500 characters"
+    lines+=$(printf '%s\t%s' "$label" "$answer")$'\n'
+  done
+  printf '%s' "$lines" | jq -R -s -c 'split("\n") | map(select(. != "") | split("\t") | {label: .[0], answer: .[1]})'
+}
+
+# Store the options line right under the stamp, replacing any earlier one.
+write_hold_options() {  # <task-id> <shown-body> <options-json>
+  local id=$1 body=$2 json=$3 first rest tmp
+  body=$(decode_shown_value "$body") || fail "could not decode the existing body for $id"
+  body=$(strip_options_line "$body")
+  first=$(body_hold_set_timestamp "$body")
+  [ -n "$first" ] || fail "task $id has no hold-set stamp to anchor its options"
+  rest=${body#"Captain hold set: $first"}
+  rest=${rest#$'\n'}; rest=${rest#$'\n'}
+  tmp=$(umask 077; mktemp "${TMPDIR:-/tmp}/fm-captain-hold-options.XXXXXX") || fail "cannot stage the hold options"
+  { printf 'Captain hold set: %s\n%s%s\n' "$first" "$OPTIONS_PREFIX" "$json"
+    [ -z "$rest" ] || printf '\n%s\n' "$rest"; } > "$tmp"
+  tasks_axi update "$id" --body-file "$tmp" >/dev/null || { rm -f -- "$tmp"; fail "could not record the hold options on $id"; }
+  rm -f -- "$tmp"
+}
+
+strip_options_line() {  # <decoded-body>
+  printf '%s\n' "$1" | grep -v "^$OPTIONS_PREFIX" || true
+}
+
 write_hold_set_stamp() {  # <task-id> <shown-body> <timestamp> <preserve-existing-0-or-1>
   local id=$1 body=$2 hold_set=$3 preserve=$4 existing new_body tmp
   body=$(decode_shown_value "$body") \
@@ -812,7 +859,7 @@ verify_entry_durable() {  # <origin-or-empty> <entry>; prints "<id> <how>"
 
 command_hold() {
   local id=${1:-} title='' reason='' repo='' origin='' until='' show state existing_title body='' hold_kind hold_set occurrence
-  local existing_hold_kind='' existing_held='' preserve_hold_set=0
+  local existing_hold_kind='' existing_held='' preserve_hold_set=0 options=() options_json=''
   [ "$#" -ge 1 ] || { usage >&2; exit 2; }
   shift
   while [ "$#" -gt 0 ]; do
@@ -822,6 +869,7 @@ command_hold() {
       --repo) shift; repo=${1:-} ;;
       --origin) shift; origin=${1:-} ;;
       --until) shift; until=${1:-} ;;
+      --option) shift; options+=("${1:-}") ;;
       *) usage >&2; exit 2 ;;
     esac
     shift
@@ -831,6 +879,10 @@ command_hold() {
   case "$reason" in *'('*|*')'*) fail "reason must not contain parentheses (tasks-axi hold contract)" ;; esac
   if [ -n "$origin" ]; then
     validate_slug origin-id "$origin"
+  fi
+  if [ "${#options[@]}" -gt 0 ]; then
+    [ "${#options[@]}" -le 6 ] || fail "at most 6 --option values are allowed"
+    options_json=$(build_options_json "${options[@]}") || exit 1
   fi
   if [ -n "$until" ]; then
     case "$until" in
@@ -889,6 +941,10 @@ command_hold() {
   task_show_or_fail "$id" "task $id disappeared while recording its hold-set stamp"
   [ -n "$(body_hold_set_timestamp "$(show_field_value "$show" body)")" ] \
     || fail "task $id did not retain its hold-set stamp"
+  if [ -n "$options_json" ]; then
+    task_show_or_fail "$id" "task $id disappeared before recording its hold options"
+    write_hold_options "$id" "$(show_field "$show" body)" "$options_json"
+  fi
   if [ -n "$until" ]; then
     tasks_axi hold "$id" --reason "$reason" --kind captain --until "$until" >/dev/null \
       || fail "could not hold task $id for the captain"
@@ -916,6 +972,7 @@ write_resolution_record() {  # <task-id> <mode> <shown-body>
   body=$(decode_shown_value "$body") \
     || fail "could not decode the existing body for $id"
   hold_set=$(body_hold_set_timestamp "$body")
+  body=$(strip_options_line "$body")
   if [ -n "$hold_set" ]; then
     body=${body#"Captain hold set: $hold_set"}
     case "$body" in

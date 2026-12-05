@@ -69,16 +69,16 @@ function ReplyBox({ id, label, placeholder, onSend, extra }: { id: string; label
   );
 }
 
-function DecisionActions({ id, onRecorded }: { id: string; onRecorded: (answer: string) => void }) {
+function DecisionActions({ id, options, onRecorded }: { id: string; options: { label: string; answer: string }[]; onRecorded: (answer: string) => void }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const record = (body: { text?: string; drop?: boolean }) => postJson<{ answer: string }>('/api/waiting/decision', { task: id, ...body }).then((r) => onRecorded(r.answer));
-  const drop = async () => {
+  const record = (body: { text?: string; drop?: boolean; option?: string }) => postJson<{ answer: string }>('/api/waiting/decision', { task: id, ...body }).then((r) => onRecorded(r.answer));
+  const submit = (body: { drop?: boolean; option?: string } = { drop: true }) => async () => {
     setBusy(true);
     setError(null);
     try {
-      await record({ drop: true });
+      await record(body);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
@@ -86,6 +86,13 @@ function DecisionActions({ id, onRecorded }: { id: string; onRecorded: (answer: 
   };
   return (
     <>
+      {options.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Quick answers">
+          {options.map((o) => (
+            <Button key={o.label} type="button" title={o.answer} disabled={busy} onClick={submit({ option: o.label })}>{o.label}</Button>
+          ))}
+        </div>
+      )}
       <ReplyBox
         id={`reply-${id}`}
         label="Your reply"
@@ -96,7 +103,7 @@ function DecisionActions({ id, onRecorded }: { id: string; onRecorded: (answer: 
             <span className="ml-auto flex items-center gap-2 text-[12.5px] text-muted">
               Close this decision as no longer needed?
               <Button type="button" variant="ghost" onClick={() => setConfirming(false)} disabled={busy} className="border border-border">Cancel</Button>
-              <Button type="button" onClick={drop} disabled={busy}>{busy && <Loader2 size={14} aria-hidden className="animate-spin" />} Confirm drop</Button>
+              <Button type="button" onClick={submit()} disabled={busy}>{busy && <Loader2 size={14} aria-hidden className="animate-spin" />} Confirm drop</Button>
             </span>
           ) : (
             <Button type="button" variant="ghost" onClick={() => setConfirming(true)} className="ml-auto border border-border">Drop it</Button>
@@ -272,7 +279,7 @@ export function WaitingView() {
                         {d.repo ? `${d.repo} · ` : ''}
                         {d.holdAgeDays === null ? 'waiting' : d.holdAgeDays === 0 ? 'raised today' : `waiting ${d.holdAgeDays} day${d.holdAgeDays === 1 ? '' : 's'}`}
                       </Meta>
-                      <DecisionActions id={d.id} onRecorded={(answer) => { setAnswered((a) => ({ ...a, [d.id]: { title: d.title, answer } })); fleet.refresh(); }} />
+                      <DecisionActions id={d.id} options={d.holdOptions} onRecorded={(answer) => { setAnswered((a) => ({ ...a, [d.id]: { title: d.title, answer } })); fleet.refresh(); }} />
                     </div>
                   </div>
                 </Card>

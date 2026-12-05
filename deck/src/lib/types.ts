@@ -9,6 +9,7 @@ export interface QueueItem {
   holdReason: string | null;
   holdUntil: string | null;
   holdAgeDays: number | null;
+  holdOptions: { label: string; answer: string }[];
   excerpt: string | null;
 }
 export interface WorkerUsage {
