@@ -6,7 +6,7 @@ export function Card({ className, id, children }: { className?: string; id?: str
   return <div id={id} className={cn('rounded-xl border border-border bg-card p-4', className)}>{children}</div>;
 }
 
-type Tone = 'neutral' | 'ok' | 'warn' | 'danger' | 'info' | 'accent';
+export type Tone = 'neutral' | 'ok' | 'warn' | 'danger' | 'info' | 'accent';
 const TONES: Record<Tone, string> = {
   neutral: 'bg-bg-hover text-muted',
   ok: 'bg-ok-subtle text-ok-text',

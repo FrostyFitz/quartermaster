@@ -31,6 +31,7 @@ export interface Worker {
   detail: string | null;
   pr: string | null;
   usage: WorkerUsage | null;
+  summary: { why: string | null; happened: string[]; next: string; badge: string; tone: string };
   lastEvent: { state: string | null; note: string | null; at: string | null } | null;
   questions: { key: string | null; summary: string }[];
 }
