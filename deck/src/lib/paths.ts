@@ -8,4 +8,5 @@ export const deckPaths = {
   deliverables: '/deliverables',
   posts: '/posts',
   builds: '/builds',
+  notifications: '/notifications',
 } as const;

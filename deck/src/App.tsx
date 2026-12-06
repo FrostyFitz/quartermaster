@@ -4,6 +4,7 @@ import { deckPaths } from './lib/paths';
 import { usePath } from './lib/router';
 import { DeliverablesView } from './views/DeliverablesView';
 import { BuildsView } from './views/BuildsView';
+import { NotificationsView } from './views/NotificationsView';
 import { MessagesView } from './views/MessagesView';
 import { RadarView } from './views/RadarView';
 import { PostsView } from './views/PostsView';
@@ -23,6 +24,7 @@ function Routes({ path }: { path: string }) {
     case deckPaths.deliverables: return <DeliverablesView />;
     case deckPaths.posts: return <PostsView />;
     case deckPaths.builds: return <BuildsView />;
+    case deckPaths.notifications: return <NotificationsView />;
     case deckPaths.review: return <ReviewListView />;
     default: {
       const id = path.startsWith(deckPaths.review + '/') ? decodeURIComponent(path.slice(deckPaths.review.length + 1)) : null;
