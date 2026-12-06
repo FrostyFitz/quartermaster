@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './app.mjs';
 import { createRadar } from './radar.mjs';
+import { createPosts } from './posts.mjs';
 import { createQuota } from './quota.mjs';
 import { createRecords } from './records.mjs';
 
@@ -23,6 +24,7 @@ try {
     records,
     radar: createRadar({ root, home, records }),
     quota: createQuota(),
+    posts: createPosts(),
     distDir: join(here, '..', 'dist'),
     host: arg('host') ?? process.env.DECK_HOST ?? '127.0.0.1',
     port: Number(arg('port') ?? process.env.DECK_PORT ?? 4390),
