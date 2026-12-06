@@ -52,9 +52,9 @@ test_settles_an_inactive_outcome_only_for_an_already_presented_pr() {
   append_wake "$dir/state" check inactive-outcome:aaaa \
     "inactive terminal outcome awaiting captain presentation: child=t1 state=done pr=$pr"
   settle "$dir" --check && fail "an outcome never presented must reach main"
-  presented_receipt "$dir" bbbb t1 done "https://github.com/o/r/pull/8"
+  presented_receipt "$dir" bbbb t1 "done" "https://github.com/o/r/pull/8"
   settle "$dir" --check && fail "a presented receipt for a different PR must not settle it"
-  presented_receipt "$dir" cccc t1 done "$pr"
+  presented_receipt "$dir" cccc t1 "done" "$pr"
   settle "$dir" >/dev/null || fail "a repeat for an already presented PR must settle"
   [ "$(queued "$dir")" -eq 0 ] || fail "the settled inactive-outcome row stayed queued"
   pass "settle: an inactive-outcome repeat settles only for an already presented PR"
