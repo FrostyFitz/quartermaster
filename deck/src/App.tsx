@@ -2,6 +2,7 @@ import { AppShell } from './components/AppShell';
 import { DeckProvider } from './lib/deck';
 import { deckPaths } from './lib/paths';
 import { usePath } from './lib/router';
+import { DeliverablesView } from './views/DeliverablesView';
 import { MessagesView } from './views/MessagesView';
 import { RadarView } from './views/RadarView';
 import { QueueView } from './views/QueueView';
@@ -17,6 +18,7 @@ function Routes({ path }: { path: string }) {
     case deckPaths.queue: return <QueueView />;
     case deckPaths.messages: return <MessagesView />;
     case deckPaths.radar: return <RadarView />;
+    case deckPaths.deliverables: return <DeliverablesView />;
     case deckPaths.review: return <ReviewListView />;
     default: {
       const id = path.startsWith(deckPaths.review + '/') ? decodeURIComponent(path.slice(deckPaths.review.length + 1)) : null;

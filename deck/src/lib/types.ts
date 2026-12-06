@@ -181,3 +181,14 @@ export interface ReviewItem {
   decisions: Decision[];
   threads: Thread[];
 }
+
+export interface Deliverable {
+  id: string;
+  title: string;
+  project: string;
+  name: string;
+  size: number;
+  registered: number;
+  missing: boolean;
+  preview: 'image' | 'pdf' | 'markdown' | null;
+}

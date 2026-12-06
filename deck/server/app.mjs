@@ -188,6 +188,19 @@ export function createHandler({ records, radar, quota, distDir, token = '', getA
         if (action === 'answer' && req.method === 'POST') return json(res, 200, await records.reviews.answer(id, await readBody(req)));
         throw new HttpError(405, 'method not allowed');
       }
+      const deliv = /^\/api\/deliverables(?:\/([^/]+)\/file)?$/.exec(url.pathname);
+      if (deliv && req.method === 'GET') {
+        if (!deliv[1]) return json(res, 200, await records.deliverables.list());
+        const f = await records.deliverables.file(deliv[1], { inline: url.searchParams.get('inline') === '1' });
+        const headers = { 'content-type': f.type, 'content-length': f.size, 'content-disposition': f.disposition, 'cache-control': 'no-cache' };
+        // Only a PDF preview is framed by the deck's own page; everything else keeps the global frame ban.
+        if (f.pdf) {
+          res.setHeader('x-frame-options', 'SAMEORIGIN');
+          res.setHeader('content-security-policy', "default-src 'none'; frame-ancestors 'self'");
+        }
+        res.writeHead(200, headers);
+        return f.stream().on('error', () => res.destroy()).pipe(res);
+      }
       if (url.pathname.startsWith('/api/')) throw new HttpError(404, 'not found');
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'method not allowed');
       return await serveStatic(req, res, url.pathname);

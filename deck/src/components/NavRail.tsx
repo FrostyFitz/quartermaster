@@ -6,7 +6,7 @@
  * affiliates, Apache License 2.0; see ../../licenses/Apache-2.0 and ../../NOTICE).
  * Modified: no router, store, i18n or drag-and-drop; rows are plain links.
  */
-import { Anchor, BellRing, ClipboardCheck, ListOrdered, MessageSquare, Radar, Ship, type LucideIcon } from 'lucide-react';
+import { Anchor, BellRing, ClipboardCheck, PackageOpen, ListOrdered, MessageSquare, Radar, Ship, type LucideIcon } from 'lucide-react';
 import { deckPaths } from '../lib/paths';
 import { Link } from '../lib/router';
 import { cn } from '../lib/cn';
@@ -37,6 +37,7 @@ export function navEntries(counts: NavCounts): { main: NavEntry[]; soon: NavEntr
       { path: deckPaths.review, label: 'Review', icon: ClipboardCheck, count: counts.review },
       { path: deckPaths.messages, label: 'Messages', icon: MessageSquare, count: counts.messages },
       { path: deckPaths.radar, label: 'Radar', icon: Radar },
+      { path: deckPaths.deliverables, label: 'Deliverables', icon: PackageOpen },
     ],
     soon: [],
   };

@@ -4,6 +4,7 @@
 import { execFile } from 'node:child_process';
 import { basename, join } from 'node:path';
 import { createHolds } from './holds.mjs';
+import { createDeliverables } from './deliverables.mjs';
 import { createReviews } from './reviews.mjs';
 import { workerUsage } from './usage.mjs';
 
@@ -229,5 +230,6 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {}, clau
     await refresh().catch(() => {}); // so the page's next read no longer lists the closed decision
     return { ok: true, answer, ...note };
   }
-  return { fleet, receipts, sendNote, refresh, reviews, answerDecision };
+  const deliverables = createDeliverables({ home, env });
+  return { fleet, receipts, sendNote, refresh, reviews, deliverables, answerDecision };
 }
