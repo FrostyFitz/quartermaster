@@ -7,4 +7,5 @@ export const deckPaths = {
   review: '/review',
   deliverables: '/deliverables',
   posts: '/posts',
+  builds: '/builds',
 } as const;

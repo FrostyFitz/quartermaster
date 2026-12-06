@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { startServer } from './app.mjs';
 import { createRadar } from './radar.mjs';
 import { createPosts } from './posts.mjs';
+import { createBuilds } from './builds.mjs';
 import { createQuota } from './quota.mjs';
 import { createRecords } from './records.mjs';
 
@@ -20,9 +21,11 @@ function arg(name) {
 
 try {
   const records = createRecords({ root, home });
+  const radar = createRadar({ root, home, records });
   const deck = await startServer({
     records,
-    radar: createRadar({ root, home, records }),
+    radar,
+    builds: createBuilds({ home, radar, selfDir: root }),
     quota: createQuota(),
     posts: createPosts(),
     distDir: join(here, '..', 'dist'),

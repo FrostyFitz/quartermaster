@@ -30,6 +30,7 @@ Nothing installs a service or starts it for you.
 | Messages | A message box and an activity feed of your notes, Quartermaster's replies and worker reports | `bin/fm-inbox.sh note`, `receipts` |
 | Posts | The scheduled social posts as a month grid (a day list on a phone): each day's thumbnail, title, Reel or Image, and where it stands on Facebook (scheduled, posted with link, not scheduled) and Instagram (timer armed, posted with link, failed with the error, not scheduled). A day with no post inside the plan, or with two posts, is flagged; picking a day shows its caption. Read-only | post folders under `~/Videos/Reels/<YYYY-MM-DD> <Title>/` (`caption.txt`, `cover.jpg` or the first image), `systemctl --user list-timers` and the journal for the `social-publisher-ig-*` units, and the Facebook Graph API with the Page token in `~/.config/social-publisher/env` |
 | Radar | Issues and pull requests across every remote-backed project in the home, plus this Quartermaster's own repository | your own `gh` login |
+| Builds | One row per watched release pipeline (a GitHub Actions workflow): passing, failing or running, the latest run's title, time, trigger, branch and who started it, and a link to the run. A failing row adds the failing job and step, the runner's own failure message (for example "The self-hosted runner lost communication with the server") and the first error lines from the failed step's log. Read-only | your own `gh` login, through Radar's repository list |
 | Review | Reports, plans and write-ups Quartermaster publishes for you: an overall read, what is working, findings ranked by severity and pinned to the lines or screenshot spot they describe, questions you ask about any selected text with Quartermaster's reply under it, and answer buttons for an open decision | `data/reviews/` ([`docs/reviews.md`](../docs/reviews.md)), `bin/fm-inbox.sh note`, `receipts`, `bin/fm-captain-hold.sh` |
 | Deliverables | Every file Quartermaster has sent you (builds such as an Android .aab, icons, videos, reports), newest first, with a project filter, a Download button, and an inline preview for images, PDFs and markdown. An entry whose file was moved or deleted is marked and offers no download | `data/deliverables.jsonl`, written by `bin/fm-deliver.sh` |
 
@@ -48,6 +49,20 @@ The Facebook Page token is read from `~/.config/social-publisher/env` by the ser
 Graph answers are kept for five minutes (one minute after a failure), so page loads share one read; when Facebook cannot be read the page says so and shows Facebook as unknown while Instagram still shows.
 Days are matched to posts by their New York calendar day, and a thumbnail is served only for a folder that appears in the listing.
 Tests inject the folders, `systemctl`, `journalctl` and `fetch`, so nothing reaches Meta or a real timer.
+### Builds
+
+Watched pipelines are listed in `config/deck-builds.json` in the home (the `config/` folder is private and gitignored):
+
+```json
+{ "workflows": [{ "repo": "owner/name", "workflow": "android-release-build.yml" }] }
+```
+
+Without that file, the deck watches every workflow file whose name contains `release`, `deploy`, `publish` or `build` in the clones of Radar's repositories, and the page lists the other workflow files under "Not watched".
+With the file, exactly its list is watched.
+A malformed file is reported on the page rather than ignored.
+The deck asks GitHub for the five newest runs of each workflow, shows the latest, and for a run still in progress also shows the result of the last finished run.
+The board is cached for a minute (the Refresh button re-reads), and the details of a failed run are kept because a finished run never changes.
+Re-running jobs is not offered.
 
 ### Radar
 
