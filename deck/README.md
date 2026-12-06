@@ -33,6 +33,7 @@ Nothing installs a service or starts it for you.
 | Builds | One row per watched release pipeline (a GitHub Actions workflow): passing, failing or running, the latest run's title, time, trigger, branch and who started it, and a link to the run. A failing row adds the failing job and step, the runner's own failure message (for example "The self-hosted runner lost communication with the server") and the first error lines from the failed step's log. Read-only | your own `gh` login, through Radar's repository list |
 | Review | Reports, plans and write-ups Quartermaster publishes for you: an overall read, what is working, findings ranked by severity and pinned to the lines or screenshot spot they describe, questions you ask about any selected text with Quartermaster's reply under it, and answer buttons for an open decision | `data/reviews/` ([`docs/reviews.md`](../docs/reviews.md)), `bin/fm-inbox.sh note`, `receipts`, `bin/fm-captain-hold.sh` |
 | Deliverables | Every file Quartermaster has sent you (builds such as an Android .aab, icons, videos, reports), newest first, with a project filter, a Download button, and an inline preview for images, PDFs and markdown. An entry whose file was moved or deleted is marked and offers no download | `data/deliverables.jsonl`, written by `bin/fm-deliver.sh` |
+| Notifications | Turns phone push on or off for this device, sends a test, and says how many devices are subscribed | `/api/push` |
 
 Quartermaster registers each file it sends you with `bin/fm-deliver.sh <path> --title "<title>" [--project <name>]` (`--help` has the details).
 The deck serves a file only by the id of a registered entry, never by a path in the request, and re-resolves the stored real path on every read, so a file that was moved, deleted or swapped for a link elsewhere is shown as missing and never served.
@@ -101,6 +102,38 @@ Open the printed URL once with `?token=<token>` and the browser keeps it in a co
 On a tailnet only you use, `fm-deck.sh start --host <tailscale-address> --no-token` skips the token.
 It works only for a Tailscale address (`100.64.0.0/10` or `fd7a:115c:a1e0::/48`), and it means anyone on the tailnet can use the deck.
 The `Host` allow-list and the same-origin `POST` check still apply.
+
+## Phone push
+
+The deck can push a short notification to your phone when something needs you, even with the deck closed.
+It sends one for a new decision or worker question waiting for you, a pull request ready for review, and a worker that failed or is blocked.
+Tapping it opens the right page.
+Payloads hold only a short title, a short body and a page path, never a token or a link.
+Each item is announced once while it stays true, and an item that clears and comes back is announced again.
+
+Browsers send push only from an HTTPS page, so serve the deck through Tailscale on the machine's own name:
+
+```sh
+export DECK_TOKEN=<a long random string>
+bin/fm-deck.sh start --public-host <machine>.<tailnet>.ts.net
+tailscale serve --bg 4390
+```
+
+`--public-host` also accepts that name as the `Host`, and it needs `DECK_TOKEN` (or `--no-token`, for a `.ts.net` name only, which lets anyone on the tailnet use the deck).
+The deck still binds loopback, so `--port`, `--host` and the other start options work as before, and plain `http://127.0.0.1:4390` keeps working for everything except push.
+Open `https://<machine>.<tailnet>.ts.net/?token=<token>` once on the phone.
+On iPhone, tap Share, then Add to Home Screen, and open the deck from that icon; iOS allows push only for an installed web app.
+On Android, install the deck from the browser menu or use it in the browser.
+Then open Notifications and tap Turn on notifications, and Send a test to check it.
+
+The deck makes its VAPID key pair on first use and keeps it, the subscribed devices and the list of what it already announced in the home's `state/deck/` (mode 600), never in the repository.
+Turning notifications on for the first device is quiet about what already waits.
+A server scan runs every minute while at least one device is subscribed.
+A device the push service reports gone is dropped.
+The push service sees a contact URL in the VAPID claim; set `DECK_PUSH_SUBJECT` to a `mailto:` or `https:` address you prefer.
+
+Other deck features announce their own events through one call, `push.notify({ key, title, body, path })` from `server/push.mjs` (for example a failed social post: `key: 'post:<id>'`, `path` the page to open).
+The same `key` is announced at most once every ten minutes.
 
 ## Develop
 

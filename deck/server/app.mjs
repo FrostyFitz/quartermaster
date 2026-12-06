@@ -13,6 +13,8 @@ const TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
 };
@@ -30,7 +32,15 @@ const isTailscale = (h) => {
   return /^fd7a:115c:a1e0:/i.test(h.replace(/^\[|\]$/g, ''));
 };
 
-export function resolveBind({ host = '127.0.0.1', port = 4390, token = '', noToken = false } = {}) {
+/** A name the deck is also reached by through `tailscale serve` (HTTPS on 443, proxied to the loopback bind). */
+const HOSTNAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
+
+export function resolveBind({ host = '127.0.0.1', port = 4390, token = '', noToken = false, publicHost = '' } = {}) {
+  publicHost = String(publicHost).trim().toLowerCase();
+  if (publicHost && !HOSTNAME.test(publicHost)) throw new Error(`invalid --public-host: ${publicHost} (give the machine's DNS name, for example box.tailnet.ts.net)`);
+  if (publicHost && !token && !(noToken && publicHost.endsWith('.ts.net'))) {
+    throw new Error(`refusing --public-host ${publicHost}: it needs a token (set DECK_TOKEN), or pass --no-token for a .ts.net name to let anyone on the tailnet use the deck`);
+  }
   host = String(host).trim();
   if (WILDCARD.has(host)) {
     throw new Error(`refusing to bind ${host}: name one specific interface address instead of a wildcard`);
@@ -39,7 +49,7 @@ export function resolveBind({ host = '127.0.0.1', port = 4390, token = '', noTok
   if (!isLoopback(host) && !token && !(noToken && isTailscale(host))) {
     throw new Error(`refusing to bind ${host}: a non-loopback bind needs a token (set DECK_TOKEN), or pass --no-token on a Tailscale address to let anyone on the tailnet use the deck`);
   }
-  return { host, port, token };
+  return { host, port, token, publicHost };
 }
 
 function safeEqual(a, b) {
@@ -81,7 +91,7 @@ async function readBody(req) {
  * Build the request handler. `getAllowedHosts` returns the Host header values that
  * are accepted (it depends on the port the server ended up on).
  */
-export function createHandler({ records, radar, quota, posts, builds, distDir, token = '', getAllowedHosts }) {
+export function createHandler({ records, radar, quota, posts, builds, push, distDir, token = '', getAllowedHosts }) {
   async function serveStatic(req, res, pathname) {
     let decoded;
     try {
@@ -162,6 +172,13 @@ export function createHandler({ records, radar, quota, posts, builds, distDir, t
         return res.end(img.body);
       }
       if (url.pathname === '/api/builds' && req.method === 'GET' && builds) return json(res, 200, await builds.get({ refresh: url.searchParams.get('refresh') === '1' }));
+      if (url.pathname.startsWith('/api/push') && push) {
+        if (url.pathname === '/api/push' && req.method === 'GET') return json(res, 200, await push.status());
+        if (url.pathname === '/api/push/subscribe' && req.method === 'POST') return json(res, 200, await push.subscribe(await readBody(req)));
+        if (url.pathname === '/api/push/unsubscribe' && req.method === 'POST') return json(res, 200, await push.unsubscribe((await readBody(req)).endpoint));
+        if (url.pathname === '/api/push/test' && req.method === 'POST') return json(res, 200, { sent: await push.test() });
+        throw new HttpError(404, 'not found');
+      }
       if (url.pathname === '/api/inbox' && req.method === 'GET') return json(res, 200, await records.receipts());
       if (url.pathname === '/api/messages' && req.method === 'POST') {
         const body = await readBody(req);
@@ -220,16 +237,17 @@ export function createHandler({ records, radar, quota, posts, builds, distDir, t
 }
 
 /** Start listening; resolves to { server, url, close }. Port 0 picks a free port. */
-export async function startServer({ records, radar, quota, posts, builds, distDir, host, port, token, noToken }) {
-  const bind = resolveBind({ host, port, token, noToken });
+export async function startServer({ records, radar, quota, posts, builds, push, distDir, host, port, token, noToken, publicHost }) {
+  const bind = resolveBind({ host, port, token, noToken, publicHost });
   let boundPort = bind.port;
   const shown = bind.host.includes(':') ? `[${bind.host}]` : bind.host;
   const getAllowedHosts = () => {
     const hosts = new Set([`${shown}:${boundPort}`]);
     if (isLoopback(bind.host)) for (const h of ['127.0.0.1', 'localhost', '[::1]']) hosts.add(`${h}:${boundPort}`);
+    if (bind.publicHost) hosts.add(bind.publicHost);
     return hosts;
   };
-  const server = createServer(createHandler({ records, radar, quota, posts, builds, distDir, token: bind.token, getAllowedHosts }));
+  const server = createServer(createHandler({ records, radar, quota, posts, builds, push, distDir, token: bind.token, getAllowedHosts }));
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(bind.port, bind.host, resolve);
@@ -239,6 +257,6 @@ export async function startServer({ records, radar, quota, posts, builds, distDi
     server,
     port: boundPort,
     url: `http://${shown}:${boundPort}/`,
-    close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections?.(); }),
+    close: () => new Promise((resolve) => { push?.stop?.(); server.close(resolve); server.closeAllConnections?.(); }),
   };
 }

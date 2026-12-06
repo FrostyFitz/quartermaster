@@ -1,5 +1,5 @@
-// CLI entry: node server/main.mjs [--port N] [--host ADDR] [--no-token]
-// Environment: FM_HOME (which home to read), DECK_PORT, DECK_HOST, DECK_TOKEN.
+// CLI entry: node server/main.mjs [--port N] [--host ADDR] [--no-token] [--public-host NAME]
+// Environment: FM_HOME (which home to read), DECK_PORT, DECK_HOST, DECK_PUBLIC_HOST, DECK_TOKEN.
 // The token is environment-only so it never shows up in a process listing.
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,7 @@ import { createRadar } from './radar.mjs';
 import { createPosts } from './posts.mjs';
 import { createBuilds } from './builds.mjs';
 import { createQuota } from './quota.mjs';
+import { createPush } from './push.mjs';
 import { createRecords } from './records.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -21,9 +22,11 @@ function arg(name) {
 
 try {
   const records = createRecords({ root, home });
+  const push = createPush({ home, records });
   const radar = createRadar({ root, home, records });
   const deck = await startServer({
     records,
+    push,
     radar,
     builds: createBuilds({ home, radar, selfDir: root }),
     quota: createQuota(),
@@ -33,7 +36,9 @@ try {
     port: Number(arg('port') ?? process.env.DECK_PORT ?? 4390),
     token: process.env.DECK_TOKEN ?? '',
     noToken: process.argv.includes('--no-token'),
+    publicHost: arg('public-host') ?? process.env.DECK_PUBLIC_HOST ?? '',
   });
+  push.start();
   console.log(`quartermaster deck listening on ${deck.url}`);
   const stop = () => deck.close().then(() => process.exit(0));
   process.on('SIGTERM', stop);
