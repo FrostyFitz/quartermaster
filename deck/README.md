@@ -28,6 +28,7 @@ Nothing installs a service or starts it for you.
 | Workers | Every worker's state and pull request, read-only, with three plain lines on each card: Why (the first sentence of its instructions' Captain's intent, else its title), What happened (its last few status reports in plain words) and Next (from its current state: waiting on you, pull request ready, still working). Built from `data/<task>/brief.md` and `state/<task>.status` with no model calls; the task id shows only on hover. For a worker whose harness is `claude`, its current context size (tokens in its latest turn) and total tokens used, read from that worker's own Claude Code transcript under `~/.claude/projects` (`CLAUDE_CONFIG_DIR` is honored); nothing is shown when the transcript cannot be read, and no spend is shown because the deck applies no prices | `bin/fm-fleet-snapshot.sh --json`, the worker's Claude Code transcript |
 | Queue | The queued backlog in backlog order, with blockers, read-only | `bin/fm-fleet-snapshot.sh --json` |
 | Messages | A message box and an activity feed of your notes, Quartermaster's replies and worker reports | `bin/fm-inbox.sh note`, `receipts` |
+| Posts | The scheduled social posts as a month grid (a day list on a phone): each day's thumbnail, title, Reel or Image, and where it stands on Facebook (scheduled, posted with link, not scheduled) and Instagram (timer armed, posted with link, failed with the error, not scheduled). A day with no post inside the plan, or with two posts, is flagged; picking a day shows its caption. Read-only | post folders under `~/Videos/Reels/<YYYY-MM-DD> <Title>/` (`caption.txt`, `cover.jpg` or the first image), `systemctl --user list-timers` and the journal for the `social-publisher-ig-*` units, and the Facebook Graph API with the Page token in `~/.config/social-publisher/env` |
 | Radar | Issues and pull requests across every remote-backed project in the home, plus this Quartermaster's own repository | your own `gh` login |
 | Review | Reports, plans and write-ups Quartermaster publishes for you: an overall read, what is working, findings ranked by severity and pinned to the lines or screenshot spot they describe, questions you ask about any selected text with Quartermaster's reply under it, and answer buttons for an open decision | `data/reviews/` ([`docs/reviews.md`](../docs/reviews.md)), `bin/fm-inbox.sh note`, `receipts`, `bin/fm-captain-hold.sh` |
 | Deliverables | Every file Quartermaster has sent you (builds such as an Android .aab, icons, videos, reports), newest first, with a project filter, a Download button, and an inline preview for images, PDFs and markdown. An entry whose file was moved or deleted is marked and offers no download | `data/deliverables.jsonl`, written by `bin/fm-deliver.sh` |
@@ -39,6 +40,14 @@ The side bar also shows your Claude plan usage: each window (for example the 5-h
 It comes from the installed `quota-axi` CLI (`quota-axi --provider claude --json --max-age 5m`), which owns the credentials; the deck never reads them.
 The server keeps one reading for five minutes, so page loads and open tabs share a single read, and the panel says "Usage unavailable" when `quota-axi` is missing or fails.
 Tests point `quota-axi` at a fixture with `QUOTA_AXI_SNAPSHOT`.
+
+### Posts
+
+Posts reads the social publisher's records and never writes them.
+The Facebook Page token is read from `~/.config/social-publisher/env` by the server only; it travels in a request header to Meta and is never sent to the browser, logged or put in an error message.
+Graph answers are kept for five minutes (one minute after a failure), so page loads share one read; when Facebook cannot be read the page says so and shows Facebook as unknown while Instagram still shows.
+Days are matched to posts by their New York calendar day, and a thumbnail is served only for a folder that appears in the listing.
+Tests inject the folders, `systemctl`, `journalctl` and `fetch`, so nothing reaches Meta or a real timer.
 
 ### Radar
 
