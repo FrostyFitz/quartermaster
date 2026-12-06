@@ -176,6 +176,9 @@ export FM_SUPERVISION_HOST_PRIMARY=claude
 export FM_POLL=1 FM_SIGNAL_GRACE=0 FM_CHECK_INTERVAL=999999 FM_HEARTBEAT=999999
 # Keep the real engine watchdog/reaping path, but not its production grace in fixtures.
 export FM_SUPERVISION_ENGINE_GRACE=1
+# Each case below expects its captain outcome relayed at once; the debounce
+# cases set their own window.
+export FM_SUPERVISION_HOST_RELAY_DEBOUNCE=0
 export FM_ARM_CONFIRM_TIMEOUT=30
 unset FM_SUPERVISION_ACTOR FM_BRANCH_REPORT_TURN FM_LEASE_HOLDER_PID PI_CODING_AGENT
 
@@ -1002,6 +1005,117 @@ test_attended_captain_outcome_reaches_main_through_branch_outcomes() {
   drained=$(FM_HOME="$home" "$FAKE_CLAUDE" -c '"$0" 2>&1' "$ROOT/bin/fm-wake-drain.sh")
   assert_not_contains "$drained" "BRANCH OUTCOMES" "an acknowledged captain outcome must not be presented again"
   pass "host: an attended captain outcome wakes main once and stays in its drain until main acknowledges it"
+}
+
+# Captain outcomes recorded inside one debounce window arrive as one wake, and
+# only the rows main has not processed by then.
+test_captain_outcomes_inside_the_debounce_window_relay_once() {
+  local home
+  home=$(make_home relay-once attended)
+  echo captain > "$home/stub-mode"
+  FM_SUPERVISION_HOST_RELAY_DEBOUNCE=8 start_host "$home"
+  wait_until 150 watcher_live "$home" || fail "debounce: the host never started a watcher cycle"
+  append_status "$home" 'ready for review A'
+  wait_until 250 handled_at_least "$home" 1 || fail "debounce: the first outcome was not handled: $(cat "$home/state/.supervision-host.log")"
+  host_exited "$home" && fail "debounce: the first outcome woke main at once instead of waiting out the window"
+  append_status "$home" 'ready for review B'
+  wait_until 250 handled_at_least "$home" 2 || fail "debounce: the second outcome was not handled: $(cat "$home/state/.supervision-host.log")"
+  wait_until 250 host_exited "$home" || fail "debounce: the window never relayed: $(cat "$home/state/.supervision-host.log")"
+  expect_code 0 "$(cat "$home/host.rc")" "a relay exit must exit 0 for the owner to deliver"
+  [ "$(grep -c '^supervision-host: branch-outcome:' "$home/host.out")" -eq 1 ] || fail "debounce: main was woken more than once"
+  assert_re '^supervision-host: branch-outcome: .*\(store rows 1, 2\); run bin/fm-wake-drain.sh' "$home/host.out" \
+    "the one relay must name both outcomes' store rows"
+  [ ! -e "$home/state/.supervision-host-relay" ] || fail "debounce: the relay record outlived its relay"
+  pass "host: captain outcomes inside the debounce window reach main as one wake naming every row"
+}
+
+# An outcome main processes before its window ends needs no wake at all.
+test_debounced_outcome_main_already_processed_is_dropped() {
+  local home
+  home=$(make_home relay-drop attended)
+  echo captain > "$home/stub-mode"
+  FM_SUPERVISION_HOST_RELAY_DEBOUNCE=3 start_host "$home"
+  wait_until 150 watcher_live "$home" || fail "drop: the host never started a watcher cycle"
+  append_status "$home" 'ready for review'
+  wait_until 250 handled_at_least "$home" 1 || fail "drop: the outcome was not handled"
+  # Main reads and processes it (its own drain, then its acknowledgement) first.
+  FM_HOME="$home" "$FAKE_CLAUDE" -c '"$0" >/dev/null 2>&1' "$ROOT/bin/fm-wake-drain.sh"
+  FM_HOME="$home" "$ROOT/bin/fm-branch-outcome.sh" mark-processed --through 1 >/dev/null || fail "drop: main's acknowledgement was refused"
+  sleep 5
+  host_exited "$home" && fail "drop: an already processed outcome still woke main: $(cat "$home/host.out")"
+  watcher_live "$home" || fail "drop: the host stopped parking after dropping the relay"
+  [ ! -e "$home/state/.supervision-host-relay" ] || fail "drop: the dropped relay's record stayed"
+  stop_home_processes "$home"
+  pass "host: a debounced outcome main processed inside the window is dropped without waking it"
+}
+
+# The pending relay survives the host: its successor fires it once overdue.
+test_restarted_host_fires_an_overdue_relay() {
+  local home
+  home=$(make_home relay-restart attended)
+  echo captain > "$home/stub-mode"
+  FM_SUPERVISION_HOST_RELAY_DEBOUNCE=600 start_host "$home"
+  wait_until 150 watcher_live "$home" || fail "restart: the host never started a watcher cycle"
+  append_status "$home" 'ready for review'
+  wait_until 250 handled_at_least "$home" 1 || fail "restart: the outcome was not handled"
+  [ -s "$home/state/.supervision-host-relay" ] || fail "restart: the pending relay was not recorded"
+  stop_home_processes "$home"
+  rm -f "$home/host.rc"
+  # The record's first epoch is long past the new host's window.
+  printf '%s\n%s\n' 1 "$(sed -n '2p' "$home/state/.supervision-host-relay")" > "$home/state/.supervision-host-relay"
+  FM_SUPERVISION_HOST_RELAY_DEBOUNCE=5 start_host "$home"
+  wait_until 250 host_exited "$home" || fail "restart: the overdue relay was lost: $(cat "$home/state/.supervision-host.log")"
+  assert_re '^supervision-host: branch-outcome: .*\(store rows 1\); run bin/fm-wake-drain.sh' "$home/host.out" \
+    "the restarted host must relay the pending outcome"
+  pass "host: a restarted host relays an overdue pending outcome instead of losing the wake"
+}
+
+# Anything that reaches main another way carries the pending outcomes in its own drain.
+test_main_only_close_clears_a_pending_relay() {
+  local home
+  home=$(make_home relay-main-only attended)
+  echo captain > "$home/stub-mode"
+  FM_SUPERVISION_HOST_RELAY_DEBOUNCE=600 start_host "$home"
+  wait_until 150 watcher_live "$home" || fail "main-only: the host never started a watcher cycle"
+  append_status "$home" 'ready for review'
+  wait_until 250 handled_at_least "$home" 1 || fail "main-only: the outcome was not handled"
+  [ -s "$home/state/.supervision-host-relay" ] || fail "main-only: the pending relay was not recorded"
+  append_status "$home" 'which export format?' needs-decision
+  wait_until 250 host_exited "$home" || fail "main-only: the decision close did not reach main"
+  [ ! -e "$home/state/.supervision-host-relay" ] || fail "main-only: a close that woke main left a pending relay to wake it again"
+  pass "host: a close that wakes main for another reason absorbs the pending relay"
+}
+
+# A rearm-resurface close whose only queued rows are settled (a merge for a task
+# already torn down) is acknowledged by the host: main is never woken for it.
+test_settled_rearm_resurface_never_wakes_main() {
+  local home
+  home=$(make_home settle-quiet attended)
+  append_wake "$home/state" check merged-gone-u 'check: merge landed: gone https://github.com/o/r/pull/1'
+  start_host "$home"
+  wait_until 250 grep -q '	settled	' "$home/state/.supervision-host.log" \
+    || fail "settle: the host never settled the close: $(cat "$home/state/.supervision-host.log")"
+  host_exited "$home" && fail "settle: a settled close woke main: $(cat "$home/host.out")"
+  [ ! -s "$home/state/.wake-queue" ] || fail "settle: the settled row stayed queued"
+  [ "$(engine_calls "$home")" -eq 0 ] || fail "settle: a settled close cost an engine turn"
+  watcher_live "$home" || fail "settle: the host stopped parking after settling"
+  stop_home_processes "$home"
+  pass "host: a rearm-resurface close holding only settled rows is acknowledged without waking main"
+}
+
+# The same close beside a captain inbox note reaches main exactly once, untouched.
+test_rearm_resurface_with_an_inbox_note_still_wakes_main() {
+  local home
+  home=$(make_home settle-note attended)
+  append_wake "$home/state" check merged-gone-u 'check: merge landed: gone https://github.com/o/r/pull/1'
+  append_wake "$home/state" check inbox:note1 'check: inbox note 1796000000-abc from the captain'
+  start_host "$home"
+  wait_until 250 host_exited "$home" || fail "settle: the inbox note never reached main: $(cat "$home/state/.supervision-host.log")"
+  assert_re '^check: rearm-resurface' "$home/host.out" "the close must reach main as the arm printed it"
+  [ "$(grep -c 'check: inbox note' "$home/state/.wake-queue")" -eq 1 ] || fail "settle: the inbox note row was consumed"
+  [ "$(grep -c 'merge landed' "$home/state/.wake-queue")" -eq 1 ] || fail "settle: a refused settle consumed a row beside the note"
+  assert_no_grep '	settled	' "$home/state/.supervision-host.log" "a queue holding a note must not settle"
+  pass "host: a rearm-resurface close beside an inbox note wakes main with every row untouched"
 }
 
 # The live failure this guards (2026-10-04): a turn's handling handoff
@@ -3321,6 +3435,12 @@ test_attended_routine_wake_is_handled_on_the_engine_and_stays_off_main
 test_engine_in_another_time_zone_handles_its_granted_rows
 test_host_stopped_right_after_a_handled_wake_exits_and_frees_the_queue
 test_attended_captain_outcome_reaches_main_through_branch_outcomes
+test_captain_outcomes_inside_the_debounce_window_relay_once
+test_debounced_outcome_main_already_processed_is_dropped
+test_restarted_host_fires_an_overdue_relay
+test_main_only_close_clears_a_pending_relay
+test_settled_rearm_resurface_never_wakes_main
+test_rearm_resurface_with_an_inbox_note_still_wakes_main
 test_captain_outcome_after_a_handling_handoff_restores_downtime
 test_recovery_marker_restore_downtime_restores_its_own_handling_token
 test_recovery_marker_restore_downtime_leaves_a_foreign_generation_untouched

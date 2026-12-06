@@ -124,9 +124,10 @@ It also passes the close through unchanged, with no added line, when any of thes
 
 A close the engine takes is handled as in [One wake](#one-wake), with the dialog mirror at the head of the wake message.
 A handled wake with only routine outcomes never reaches main.
-A handled wake that recorded a captain outcome while the captain is still attended exits with one `supervision-host: branch-outcome:` line naming its store rows, without the close it handled; see [Captain outcomes](#captain-outcomes).
+A handled wake that recorded a captain outcome while the captain is still attended starts a short relay window, then exits with one `supervision-host: branch-outcome:` line naming every unprocessed store row, without the close it handled; see [Captain outcomes](#captain-outcomes).
 A turn that fails hands its close to main with one `supervision-host:` line, as away.
 Main-only rows that share the queue with the branch's rows stay queued for main.
+A main-only close whose every wake line is a `check: rearm-resurface`, `check: merge landed:`, or `check: inactive-outcome` line is settled instead of passed through when `bin/fm-wake-settle.sh` finds every queued row already settled; see [Settled closes](#settled-closes).
 The [handling-successor recovery contract](watcher-continuity.md#durable-queue-and-turn-end-backstop) guarantees that a main-only row appended after the predecessor closes, including before the successor initializes or while the host is parked, reaches main as a pass-through.
 The engine turn runs beside a captain who is present, so its guarded actions take the task leases that keep it and main off the same task.
 
@@ -200,9 +201,22 @@ So a visible outcome remains available to main even when the handoff is lost.
 Silent outcomes remain in the store but are neither queued nor relayed as notes.
 One example is a Cursor park superseded by the return turn's own end, which stops its host as the engine turn finishes.
 
+## Settled closes
+
+Some main-only closes need no main turn.
+`bin/fm-wake-settle.sh` owns which queued rows count as settled; its header lists them.
+In short: a merge for a task whose record is already gone, an inactive outcome whose PR was already presented, and the bare `rearm-resurface` label.
+When every wake line of an attended close is one of those kinds and the whole queue settles, the host starts its successor as for any handled wake, acknowledges the rows through the drain's own main acknowledgement, logs one `settled` line in its ledger, and keeps parking.
+A queue holding any other row, such as a captain inbox note, a ready PR, a decision, a failure, a signal, a stale row, or a heartbeat, passes through to main exactly as before with every row untouched, and an acknowledgement that cannot be written hands the close to main.
+The `cycle boundary` close is structural and is never settled: the hook that parked the host is gone by then, so that close is the only thing that starts the next park.
+
 ## Captain outcomes
 
 A captain outcome the attended engine records while the captain remains attended wakes main once, through the owner's ordinary wake path, with one `supervision-host: branch-outcome:` line naming its store rows.
+The host debounces that wake: the first outcome opens a window of `FM_SUPERVISION_HOST_RELAY_DEBOUNCE` seconds (default 120, 0 relays each outcome at once), the host keeps handling wakes meanwhile, and one line then names every row main has not processed by the end of the window.
+Rows main processed meanwhile are dropped, and a window that ends with none left wakes nobody.
+Any other exit to main also ends the window, because its own drain presents every unprocessed outcome.
+The window's record is `state/.supervision-host-relay`, so a restarted host fires an overdue relay instead of losing it, and an engine health note relays at once.
 Main drains, and `bin/fm-wake-drain.sh` presents it in its `BRANCH OUTCOMES` section with the exact `bin/fm-branch-outcome.sh mark-processed --through <seq>` acknowledgement.
 That presentation is what the Pi branch's visible entry is, so it advances the store's read cursor through the rows it presents.
 Every later drain, including the session-start digest, presents unprocessed captain outcomes again until main acknowledges them, so an ignored outcome costs no extra turn and is never lost.
