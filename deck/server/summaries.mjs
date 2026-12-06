@@ -39,25 +39,24 @@ export function eventsFromStatus(text, limit = 3) {
   return out.slice(-limit);
 }
 
-/** What happens next, from the worker's current state. */
+/** The badge and the Next line, both from the worker's current state so they always agree. */
 export function nextStep(w) {
-  if (w.questions?.length) return 'Waiting on your answer to its question.';
-  if (w.pr && w.lastEvent?.state === 'done') return 'Pull request is ready for you to review and merge.';
-  if (w.state === 'working') return w.pr ? 'Still working; a pull request is open.' : 'Still working.';
-  if (w.state === 'failed') return 'Failed; Quartermaster needs to look at it.';
-  if (w.state === 'blocked') return 'Stuck; waiting for Quartermaster to help.';
-  if (w.state === 'paused' || w.state === 'parked') return 'Waiting on something outside the worker.';
-  if (w.lastEvent?.state === 'done') return 'Finished.';
-  return 'Not running right now.';
+  if (w.questions?.length) return { badge: 'Waiting on you', tone: 'warn', next: 'Waiting on your answer to its question.' };
+  if (w.pr && w.lastEvent?.state === 'done') return { badge: 'PR ready', tone: 'ok', next: 'Pull request is ready for you to review and merge.' };
+  if (w.state === 'working') return { badge: 'Working', tone: 'accent', next: w.pr ? 'Still working; a pull request is open.' : 'Still working.' };
+  if (w.state === 'failed') return { badge: 'Failed', tone: 'danger', next: 'Failed; Quartermaster needs to look at it.' };
+  if (w.state === 'blocked') return { badge: 'Stuck', tone: 'danger', next: 'Stuck; waiting for Quartermaster to help.' };
+  if (w.state === 'paused' || w.state === 'parked') return { badge: 'Waiting', tone: 'warn', next: 'Waiting on something outside the worker.' };
+  if (w.lastEvent?.state === 'done') return { badge: 'Finished', tone: 'ok', next: 'Finished.' };
+  return { badge: 'Stopped', tone: 'neutral', next: 'Not running right now.' };
 }
 
 const read = (p) => readFile(p, 'utf8').catch(() => '');
 
 export async function workerSummary({ home, w }) {
   const [brief, status] = await Promise.all([read(join(home, 'data', w.id, 'brief.md')), read(join(home, 'state', `${w.id}.status`))]);
-  return {
-    why: whyFromBrief(brief) ?? clip(w.title),
-    happened: eventsFromStatus(status),
-    next: nextStep(w),
-  };
+  const why = whyFromBrief(brief);
+  const { badge, tone, next } = nextStep(w);
+  // A Why that only repeats the card title says nothing, so it is left out.
+  return { why: why && why.toLowerCase().replace(/[.\s]+$/, '') !== w.title.toLowerCase().replace(/[.\s]+$/, '') ? why : null, happened: eventsFromStatus(status), next, badge, tone };
 }

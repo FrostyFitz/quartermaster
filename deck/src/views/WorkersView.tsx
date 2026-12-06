@@ -1,6 +1,6 @@
 import { GitPullRequest, Ship } from 'lucide-react';
 import { Page } from '../components/Page';
-import { Badge, Card, EmptyState, ErrorNotice, ListSkeleton, Meta, StatePill, StatRow, UrlLink } from '../components/ui';
+import { Badge, type Tone, Card, EmptyState, ErrorNotice, ListSkeleton, Meta, StatRow, UrlLink } from '../components/ui';
 import { useDeck } from '../lib/deck';
 import { ago } from '../lib/time';
 
@@ -36,7 +36,7 @@ export function WorkersView() {
               <Card className="h-full space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 font-medium text-text-strong">{w.title}</div>
-                  <StatePill state={w.state} />
+                  <Badge tone={w.summary.tone as Tone}>{w.summary.badge}</Badge>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   {w.repo && <Badge>{w.repo}</Badge>}
@@ -49,7 +49,7 @@ export function WorkersView() {
                   </p>
                 )}
                 <dl className="space-y-1 text-[12.5px]" title={w.id}>
-                  <div><dt className="inline font-medium text-text-strong">Why </dt><dd className="inline break-words text-text">{w.summary.why}</dd></div>
+                  {w.summary.why && <div><dt className="inline font-medium text-text-strong">Why </dt><dd className="inline break-words text-text">{w.summary.why}</dd></div>}
                   <div>
                     <dt className="inline font-medium text-text-strong">What happened </dt>
                     <dd className="inline break-words text-text">

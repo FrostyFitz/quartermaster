@@ -39,7 +39,8 @@ describe('fleet records', () => {
     assert.deepEqual(fleet.workers.map((w) => w.id).sort(), ['api-shape', 'dark-mode', 'flaky-ci']);
     assert.equal(fleet.workers.find((w) => w.id === 'flaky-ci').state, 'working');
     assert.deepEqual(fleet.workers.find((w) => w.id === 'flaky-ci').summary.happened, ['Working: reproduced the race, writing the fix']);
-    assert.equal(fleet.workers.find((w) => w.id === 'dark-mode').summary.why, 'Add dark mode to settings');
+    assert.equal(fleet.workers.find((w) => w.id === 'dark-mode').summary.why, null);
+    assert.deepEqual(['api-shape', 'dark-mode', 'flaky-ci'].map((id) => fleet.workers.find((w) => w.id === id).summary.badge), ['Waiting on you', 'PR ready', 'Working']);
     // The queue keeps backlog order, leaves out held items, and carries blockers.
     assert.deepEqual(fleet.queue.map((q) => q.id), ['sso-login', 'invoice-pdf', 'invoice-email']);
     assert.equal(fleet.queue[2].blockedBy, 'invoice-pdf');
