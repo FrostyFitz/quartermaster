@@ -1058,7 +1058,7 @@ test_restarted_host_fires_an_overdue_relay() {
   wait_until 150 watcher_live "$home" || fail "restart: the host never started a watcher cycle"
   append_status "$home" 'ready for review'
   wait_until 250 handled_at_least "$home" 1 || fail "restart: the outcome was not handled"
-  [ -s "$home/state/.supervision-host-relay" ] || fail "restart: the pending relay was not recorded"
+  wait_until 50 test -s "$home/state/.supervision-host-relay" || fail "restart: the pending relay was not recorded"
   stop_home_processes "$home"
   rm -f "$home/host.rc"
   # The record's first epoch is long past the new host's window.
@@ -1079,7 +1079,7 @@ test_main_only_close_clears_a_pending_relay() {
   wait_until 150 watcher_live "$home" || fail "main-only: the host never started a watcher cycle"
   append_status "$home" 'ready for review'
   wait_until 250 handled_at_least "$home" 1 || fail "main-only: the outcome was not handled"
-  [ -s "$home/state/.supervision-host-relay" ] || fail "main-only: the pending relay was not recorded"
+  wait_until 50 test -s "$home/state/.supervision-host-relay" || fail "main-only: the pending relay was not recorded"
   append_status "$home" 'which export format?' needs-decision
   wait_until 250 host_exited "$home" || fail "main-only: the decision close did not reach main"
   [ ! -e "$home/state/.supervision-host-relay" ] || fail "main-only: a close that woke main left a pending relay to wake it again"

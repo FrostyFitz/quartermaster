@@ -21,15 +21,14 @@ presented_receipt() {  # <case-dir> <fingerprint> <task> <state> <pr>
     "$2" "$3" "$4" "$5" > "$1/state/terminal-outcomes/$2.presented"
 }
 
-test_settles_a_bare_rearm_resurface_and_an_empty_queue() {
+test_settles_a_bare_rearm_resurface_but_never_an_empty_queue() {
   local dir
   dir=$(make_case bare)
-  settle "$dir" --check || fail "an empty queue must settle"
-  settle "$dir" >/dev/null || fail "an empty queue must settle without acknowledging anything"
+  settle "$dir" --check && fail "an empty queue still owes main its recovery presentation"
   append_wake "$dir/state" check rearm-resurface 'check: rearm-resurface'
   settle "$dir" >/dev/null || fail "a lone rearm-resurface row must settle"
   [ "$(queued "$dir")" -eq 0 ] || fail "the settled rearm-resurface row stayed queued"
-  pass "settle: a bare rearm-resurface and an empty queue settle"
+  pass "settle: a lone rearm-resurface row settles and an empty queue does not"
 }
 
 test_settles_a_merge_landed_row_only_for_a_torn_down_task() {
@@ -93,7 +92,7 @@ test_settle_acknowledges_through_the_drain_and_retires_the_marker() {
   pass "settle: acknowledgement goes through the drain and retires the recovery episode"
 }
 
-test_settles_a_bare_rearm_resurface_and_an_empty_queue
+test_settles_a_bare_rearm_resurface_but_never_an_empty_queue
 test_settles_a_merge_landed_row_only_for_a_torn_down_task
 test_settles_an_inactive_outcome_only_for_an_already_presented_pr
 test_never_settles_what_the_captain_must_hear

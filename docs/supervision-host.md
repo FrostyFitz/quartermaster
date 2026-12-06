@@ -206,7 +206,8 @@ One example is a Cursor park superseded by the return turn's own end, which stop
 Some main-only closes need no main turn.
 `bin/fm-wake-settle.sh` owns which queued rows count as settled; its header lists them.
 In short: a merge for a task whose record is already gone, an inactive outcome whose PR was already presented, and the bare `rearm-resurface` label.
-When every wake line of an attended close is one of those kinds and the whole queue settles, the host starts its successor as for any handled wake, acknowledges the rows through the drain's own main acknowledgement, logs one `settled` line in its ledger, and keeps parking.
+When every wake line of an attended close is one of those kinds and the queue holds rows that all settle, the host starts its successor as for any handled wake, acknowledges the rows through the drain's own main acknowledgement, logs one `settled` line in its ledger, and keeps parking.
+An empty queue is never settled, because a recovery episode with nothing queued still owes main its recovery presentation.
 A queue holding any other row, such as a captain inbox note, a ready PR, a decision, a failure, a signal, a stale row, or a heartbeat, passes through to main exactly as before with every row untouched, and an acknowledgement that cannot be written hands the close to main.
 The `cycle boundary` close is structural and is never settled: the hook that parked the host is gone by then, so that close is the only thing that starts the next park.
 

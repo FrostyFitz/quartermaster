@@ -5,10 +5,10 @@
 #
 # --check only classifies: exit 0 when the queue would settle, 1 when not.
 #
-# Exit 0 when every queued wake row is already settled and has been
-# acknowledged through bin/fm-wake-drain.sh's own main acknowledgement, or the
-# queue holds no row at all; exit 1, touching nothing, when any row still needs
-# a person or is unreadable; exit 2 when the acknowledgement itself failed.
+# Exit 0 when the queue holds rows and every one is already settled and has been
+# acknowledged through bin/fm-wake-drain.sh's own main acknowledgement; exit 1,
+# touching nothing, when the queue is empty or any row still needs a person or
+# is unreadable; exit 2 when the acknowledgement itself failed.
 # Prints "settled <n> row(s) through <seq>" on success.
 #
 # A row is settled only by a deterministic record that proves main has nothing
@@ -74,8 +74,10 @@ if [ -s "$FM_WAKE_QUEUE" ]; then
     n=$((n + 1))
   done < "$FM_WAKE_QUEUE"
 fi
+# An empty queue is never settled: a recovery episode with nothing queued still
+# owes main its recovery presentation (open decisions, unread status).
+[ "$n" -gt 0 ] || exit 1
 [ "${1:-}" != --check ] || exit 0
-[ "$n" -gt 0 ] || { echo "settled 0 row(s)"; exit 0; }
 
 fm_recovery_marker_snapshot "$STATE/.watcher-down" || true
 gen=${FM_RECOVERY_MARKER_TOKEN##*:}
