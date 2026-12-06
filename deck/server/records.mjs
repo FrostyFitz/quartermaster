@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { basename, join } from 'node:path';
 import { createHolds } from './holds.mjs';
 import { createReviews } from './reviews.mjs';
+import { workerSummary } from './summaries.mjs';
 import { workerUsage } from './usage.mjs';
 
 const SNAPSHOT_TTL_MS = 15_000; // fm-fleet-snapshot.sh can take several seconds on a busy home
@@ -135,6 +136,7 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {}, clau
         // Only a worker whose recorded harness is claude has a Claude Code transcript to read.
         await Promise.all(next.workers.map(async (w, i) => {
           const t = raw.tasks?.[i];
+          w.summary = await workerSummary({ home, w });
           w.usage = t?.harness === 'claude' ? await workerUsage(t.paths?.worktree?.path, claudeProjects) : null;
         }));
         next.home = await displayName(next.home);

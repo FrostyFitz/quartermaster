@@ -48,13 +48,17 @@ export function WorkersView() {
                     Context {tokens(w.usage.context)} · {tokens(w.usage.total)} tokens used
                   </p>
                 )}
-                {w.state === 'unknown' && w.detail && <p className="text-[12.5px] text-muted">{w.detail}</p>}
-                {w.lastEvent?.note && (
-                  <p className="rounded-md bg-bg-accent px-2.5 py-2 text-[12.5px] text-text">
-                    <span className="block break-words">{w.lastEvent.note}</span>
-                    {w.lastEvent.at && <span className="mt-0.5 block text-[11.5px] text-muted">Last report {ago(w.lastEvent.at)}</span>}
-                  </p>
-                )}
+                <dl className="space-y-1 text-[12.5px]" title={w.id}>
+                  <div><dt className="inline font-medium text-text-strong">Why </dt><dd className="inline break-words text-text">{w.summary.why}</dd></div>
+                  <div>
+                    <dt className="inline font-medium text-text-strong">What happened </dt>
+                    <dd className="inline break-words text-text">
+                      {w.summary.happened.length ? w.summary.happened.map((e) => <span key={e} className="block">{e}</span>) : (w.detail ?? 'Nothing reported yet.')}
+                      {w.lastEvent?.at && <span className="block text-[11.5px] text-muted">Last report {ago(w.lastEvent.at)}</span>}
+                    </dd>
+                  </div>
+                  <div><dt className="inline font-medium text-text-strong">Next </dt><dd className="inline break-words text-text">{w.summary.next}</dd></div>
+                </dl>
                 {w.pr && (
                   <div className="flex items-start gap-2">
                     <GitPullRequest size={14} aria-hidden className="mt-0.5 shrink-0 text-muted" />
