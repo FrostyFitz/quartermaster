@@ -193,3 +193,32 @@ export interface Deliverable {
   missing: boolean;
   preview: 'image' | 'pdf' | 'markdown' | null;
 }
+
+export interface BuildFailure {
+  job: string | null;
+  step: string | null;
+  annotations: string[];
+  lines: string[];
+}
+export interface BuildRow {
+  repo: string;
+  workflow: string;
+  state: 'success' | 'failure' | 'running' | 'other' | 'none' | 'error';
+  name?: string;
+  result?: string;
+  at?: string;
+  title?: string;
+  branch?: string;
+  event?: string;
+  actor?: string | null;
+  url?: string;
+  previous?: { result: string | null; url: string } | null;
+  failure?: BuildFailure | null;
+  error?: string;
+}
+export interface Builds {
+  generatedAt: string;
+  source: 'config' | 'default';
+  rows: BuildRow[];
+  unwatched: { repo: string; workflow: string }[];
+}

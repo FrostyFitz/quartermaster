@@ -81,7 +81,7 @@ async function readBody(req) {
  * Build the request handler. `getAllowedHosts` returns the Host header values that
  * are accepted (it depends on the port the server ended up on).
  */
-export function createHandler({ records, radar, quota, posts, distDir, token = '', getAllowedHosts }) {
+export function createHandler({ records, radar, quota, posts, builds, distDir, token = '', getAllowedHosts }) {
   async function serveStatic(req, res, pathname) {
     let decoded;
     try {
@@ -161,6 +161,7 @@ export function createHandler({ records, radar, quota, posts, distDir, token = '
         res.writeHead(200, { 'content-type': img.type, 'cache-control': 'private, max-age=300' });
         return res.end(img.body);
       }
+      if (url.pathname === '/api/builds' && req.method === 'GET' && builds) return json(res, 200, await builds.get({ refresh: url.searchParams.get('refresh') === '1' }));
       if (url.pathname === '/api/inbox' && req.method === 'GET') return json(res, 200, await records.receipts());
       if (url.pathname === '/api/messages' && req.method === 'POST') {
         const body = await readBody(req);
@@ -219,7 +220,7 @@ export function createHandler({ records, radar, quota, posts, distDir, token = '
 }
 
 /** Start listening; resolves to { server, url, close }. Port 0 picks a free port. */
-export async function startServer({ records, radar, quota, posts, distDir, host, port, token, noToken }) {
+export async function startServer({ records, radar, quota, posts, builds, distDir, host, port, token, noToken }) {
   const bind = resolveBind({ host, port, token, noToken });
   let boundPort = bind.port;
   const shown = bind.host.includes(':') ? `[${bind.host}]` : bind.host;
@@ -228,7 +229,7 @@ export async function startServer({ records, radar, quota, posts, distDir, host,
     if (isLoopback(bind.host)) for (const h of ['127.0.0.1', 'localhost', '[::1]']) hosts.add(`${h}:${boundPort}`);
     return hosts;
   };
-  const server = createServer(createHandler({ records, radar, quota, posts, distDir, token: bind.token, getAllowedHosts }));
+  const server = createServer(createHandler({ records, radar, quota, posts, builds, distDir, token: bind.token, getAllowedHosts }));
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(bind.port, bind.host, resolve);
