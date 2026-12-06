@@ -6,7 +6,6 @@ export const deckPaths = {
   radar: '/radar',
   review: '/review',
   deliverables: '/deliverables',
-  posts: '/posts',
   builds: '/builds',
   notifications: '/notifications',
 } as const;

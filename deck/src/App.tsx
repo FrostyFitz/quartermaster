@@ -7,13 +7,13 @@ import { BuildsView } from './views/BuildsView';
 import { NotificationsView } from './views/NotificationsView';
 import { MessagesView } from './views/MessagesView';
 import { RadarView } from './views/RadarView';
-import { PostsView } from './views/PostsView';
 import { QueueView } from './views/QueueView';
 import { ReviewListView } from './views/ReviewListView';
 import { ReviewView } from './views/ReviewView';
 import { WaitingView } from './views/WaitingView';
 import { WorkersView } from './views/WorkersView';
 import { useEffect } from 'react';
+import extensions from 'virtual:deck-extensions';
 
 function Routes({ path }: { path: string }) {
   switch (path) {
@@ -22,11 +22,12 @@ function Routes({ path }: { path: string }) {
     case deckPaths.messages: return <MessagesView />;
     case deckPaths.radar: return <RadarView />;
     case deckPaths.deliverables: return <DeliverablesView />;
-    case deckPaths.posts: return <PostsView />;
     case deckPaths.builds: return <BuildsView />;
     case deckPaths.notifications: return <NotificationsView />;
     case deckPaths.review: return <ReviewListView />;
     default: {
+      const ext = extensions.find((e) => e.path === path);
+      if (ext) return <ext.Component />;
       const id = path.startsWith(deckPaths.review + '/') ? decodeURIComponent(path.slice(deckPaths.review.length + 1)) : null;
       return id ? <ReviewView key={id} id={id} /> : <WaitingView />;
     }
