@@ -153,7 +153,8 @@
 # report scope and the reports it recorded), .supervision-host-prompt and
 # .supervision-host-wake (the prompt and wake text of the current turn),
 # .supervision-host-mirror (the dialog-mirror feed while an attended wake is
-# rendered), .supervision-host-left (the pid and identity of the successor arm a
+# rendered), .supervision-host-relay (the pending branch-outcome relay: its first
+# epoch and store rows), .supervision-host-left (the pid and identity of the successor arm a
 # pass-through left running for main, until that arm is gone),
 # .supervision-host-health (the latch: errors, cooldown, and probe time, keyed
 # to the main session, engine, and model), and .supervision-host.log (a bounded
@@ -167,7 +168,10 @@
 # the boundary), FM_SUPERVISION_HOST_TURN_TIMEOUT (1200), FM_SUPERVISION_HOST_ROTATE_TURNS (20:
 # a new engine conversation after this many turns; every main session start
 # also opens a new one), FM_SUPERVISION_HOST_READY_TIMEOUT (25: how long a
-# successor cycle may take to verify), FM_SUPERVISION_HOST_POLL (1).
+# successor cycle may take to verify), FM_SUPERVISION_HOST_POLL (1),
+# FM_SUPERVISION_HOST_RELAY_DEBOUNCE (120: seconds an attended captain outcome
+# waits for more to arrive before one branch-outcome exit relays them all; 0
+# relays each at once).
 # FM_TEST_SUPERVISION_HOST_CLOCK names a file holding the park's elapsed
 # seconds, which the park and turn boundary checks read in place of the wall
 # clock only when FM_TEST_SEAM=1; tests/lib.sh arms the marker for isolated
@@ -218,6 +222,8 @@ TURN_TIMEOUT=$(numeric_or "${FM_SUPERVISION_HOST_TURN_TIMEOUT:-}" 1200)
 ROTATE_TURNS=$(numeric_or "${FM_SUPERVISION_HOST_ROTATE_TURNS:-}" 20)
 READY_TIMEOUT=$(numeric_or "${FM_SUPERVISION_HOST_READY_TIMEOUT:-}" 25)
 POLL=$(numeric_or "${FM_SUPERVISION_HOST_POLL:-}" 1)
+RELAY_WINDOW=${FM_SUPERVISION_HOST_RELAY_DEBOUNCE:-120}
+case "$RELAY_WINDOW" in ''|*[!0-9]*) RELAY_WINDOW=120 ;; esac
 COOLDOWN=$FM_SUPERVISION_HOST_COOLDOWN
 COOLDOWN_MAX=3600
 AUTOARM_GEN=${FM_SUPERVISION_HOST_AUTOARM_GEN:-}
@@ -240,6 +246,10 @@ ENGINE_PID_FILE="$STATE/.supervision-host.engine-pid"
 HEALTH_FILE="$STATE/.supervision-host-health"
 MIRROR_FEED="$STATE/.supervision-host-mirror"
 LEFT_RECORD="$STATE/.supervision-host-left"
+# The pending branch-outcome relay: its first epoch, then the store rows waiting.
+RELAY_FILE="$STATE/.supervision-host-relay"
+RELAY_FIRST=0
+RELAY_SEQS=
 
 HOST_PID=$$
 HOST_STARTED=$(date +%s)
@@ -501,6 +511,66 @@ turn_crosses_boundary() {
   [ $(( $(park_elapsed) + TURN_TIMEOUT + ENGINE_GRACE )) -ge "$PARK_LIMIT" ]
 }
 
+# The branch-outcome relay debounce: a handled attended turn that recorded
+# captain outcomes starts (or joins) a window of RELAY_WINDOW seconds, the host
+# keeps parking and handling wakes meanwhile, and one branch-outcome exit then
+# relays every row main has not processed. The record survives the host, so a
+# successor host fires an overdue relay instead of losing it.
+relay_load() {
+  RELAY_FIRST=0
+  RELAY_SEQS=
+  [ -f "$RELAY_FILE" ] || return 0
+  RELAY_FIRST=$(sed -n '1p' "$RELAY_FILE" 2>/dev/null)
+  RELAY_SEQS=$(sed -n '2p' "$RELAY_FILE" 2>/dev/null)
+  case "$RELAY_FIRST" in ''|*[!0-9]*) RELAY_FIRST=0 ;; esac
+  case "$RELAY_SEQS" in *[!0-9\ ]*) RELAY_SEQS= ;; esac
+  return 0
+}
+
+relay_add() {  # <comma-separated store rows>
+  [ "$RELAY_FIRST" -gt 0 ] || RELAY_FIRST=$(date +%s)
+  RELAY_SEQS=$(printf '%s %s\n' "$RELAY_SEQS" "$1" | tr ',' ' ' | awk '{ $1 = $1 } 1')
+  printf '%s\n%s\n' "$RELAY_FIRST" "$RELAY_SEQS" > "$RELAY_FILE"
+}
+
+# True once the window ended with rows still unprocessed; a window that ended
+# with none (main handled them meanwhile) is dropped.
+relay_due() {
+  [ "$RELAY_FIRST" -gt 0 ] && [ "$(date +%s)" -ge $((RELAY_FIRST + RELAY_WINDOW)) ] || return 1
+  [ -z "$(relay_unprocessed)" ] || return 0
+  rm -f "$RELAY_FILE"
+  RELAY_FIRST=0
+  RELAY_SEQS=
+  return 1
+}
+
+# The pending rows main has not processed yet, as "a, b".
+relay_unprocessed() {
+  local processed
+  processed=$(cat "$STATE/.branch-outcomes-processed" 2>/dev/null)
+  case "$processed" in ''|*[!0-9]*) processed=0 ;; esac
+  printf '%s\n' "$RELAY_SEQS" \
+    | awk -v p="$processed" '{ for (i = 1; i <= NF; i++) if ($i > p) { printf "%s%s", sep, $i; sep = ", " } }'
+}
+
+# Fire the due relay: stop the cycles like the boundary does and hand main one
+# branch-outcome line.
+relay_exit() {
+  local seqs
+  seqs=$(relay_unprocessed)
+  retire_arm "$ARM_PID" "$ARM_OUT"
+  retire_arm "$SUCCESSOR_PID" "$SUCCESSOR_OUT"
+  ARM_PID=
+  ARM_OUT=
+  SUCCESSOR_PID=
+  SUCCESSOR_OUT=
+  "$SCRIPT_DIR/fm-watch-arm.sh" --stop >/dev/null 2>&1 || true
+  ARM_TEXT=
+  log_line "relay	rows=$seqs	first=$RELAY_FIRST"
+  emit "supervision-host: branch-outcome: the supervision session handled wakes and recorded captain outcomes for you (store rows $seqs); run bin/fm-wake-drain.sh, act on its BRANCH OUTCOMES section, and acknowledge them as it prints"
+  exit 0
+}
+
 # End the park at the boundary: stop the current and successor arms and this
 # home's watcher, print any close already read so main drains it, then the
 # boundary line.
@@ -537,6 +607,7 @@ await_close() {
     refresh_process "$ARM_PID"
     [ "$READY_PENDING" -eq 0 ] || stream_ready_line
     boundary_reached && return 1
+    relay_due && return 1
     # The arm's exit is probed at a tenth of a second between POLL-cadence
     # checks: the close is read as soon as the arm dies instead of up to POLL
     # seconds late, while refresh keeps its per-second cadence.
@@ -566,6 +637,8 @@ await_close() {
 # OUTPUT), so an owner reading a stream sees the whole exit at once.
 emit() {  # [line...]
   local text=$ARM_TEXT line
+  # Whatever reaches main now, its drain presents every unprocessed outcome.
+  rm -f "$RELAY_FILE" 2>/dev/null || true
   for line in "$@"; do
     [ -n "$line" ] || continue
     text=${text:+$text$'\n'}$line
@@ -616,6 +689,32 @@ exit_to_main() {  # <why> [further lines]
   log_line "to-main	$1"
   emit "supervision-host: $1" "$lines"
   exit "$rc"
+}
+
+# True when every wake line is one bin/fm-wake-settle.sh may settle and every
+# queued row is settled already.
+settle_candidate() {  # <reason-lines>
+  ! printf '%s\n' "$1" | grep -qvE '^check: (rearm-resurface|inactive-outcome|merge landed: )' \
+    && "$SCRIPT_DIR/fm-wake-settle.sh" --check >/dev/null 2>&1
+}
+
+# Handle a settled close without a model turn or a main turn: the same
+# acknowledgement main would run, with a log line as the audit record. Returns
+# like handle_wake: 2 when a row turned out to need main after all.
+settle_wake() {  # <reason-lines>
+  local first out rc=0
+  first=$(printf '%s\n' "$1" | head -n 1)
+  LAST_TURN=
+  ENGINE_ERROR=0
+  HEALTH_NOTE=
+  TURN_POSTURE=attended
+  out=$("$SCRIPT_DIR/fm-wake-settle.sh" 2>/dev/null) || rc=$?
+  case "$rc" in
+    0) log_line "settled	$out	$first"; return 0 ;;
+    1) ATTENDED_WHY=main-only; return 2 ;;
+  esac
+  HANDLE_WHY="the settled wake rows could not be acknowledged"
+  return 1
 }
 
 # The outcome store (bin/fm-branch-outcome.sh) owns and validates these rows.
@@ -1097,9 +1196,11 @@ fi || { echo "watcher: FAILED - the supervision host could not start a watcher c
 ARM_PID=$STARTED_ARM_PID
 ARM_OUT=$STARTED_ARM_OUT
 
+relay_load
 while :; do
   boundary_reached && boundary_exit
-  await_close || boundary_exit
+  relay_due && relay_exit
+  await_close || { relay_due && relay_exit; boundary_exit; }
   REASON=$(printf '%s\n' "$ARM_TEXT" | grep -E '^(signal:|stale:|check:|heartbeat($|:))' || true)
 
   # The away daemon owns triage while its flag exists; the owner stands down.
@@ -1119,7 +1220,14 @@ while :; do
   # Attended: the close reaches main exactly as the plain arm delivers it,
   # unless the supervision session may take it (attended_acceptor).
   if ! fm_afk_contract_away_present "$STATE"; then
-    if ! attended_acceptor "$(printf '%s\n' "$REASON" | head -n 1)"; then
+    SETTLE=0
+    if ! attended_acceptor "$(printf '%s\n' "$REASON" | head -n 1)" \
+      && [ "$ATTENDED_WHY" = main-only ] && settle_candidate "$REASON"; then
+      # Main has nothing to do for these rows: settle_wake acknowledges them.
+      SETTLE=1
+      ATTENDED_WHY=
+    fi
+    if [ "$SETTLE" -eq 0 ] && [ -n "$ATTENDED_WHY" ]; then
       log_line "pass-through	attended	$ATTENDED_WHY	$(printf '%s\n' "$REASON" | head -n 1)"
       if [ "$ATTENDED_WHY" = main-only ]; then
         leave_successor_for_main
@@ -1165,8 +1273,13 @@ while :; do
 
   # The captain returned during that turn: the return brief was rendered
   # before its visible outcomes existed, so main relays them now, handled or not.
-  handle_wake "$REASON"
+  if [ "${SETTLE:-0}" -eq 1 ]; then
+    settle_wake "$REASON"
+  else
+    handle_wake "$REASON"
+  fi
   HANDLE_RC=$?
+  SETTLE=0
   if [ "$HANDLE_RC" -eq 2 ]; then
     log_line "pass-through	attended	$ATTENDED_WHY	$(printf '%s\n' "$REASON" | head -n 1)"
     # The successor this turn already started and confirmed stays up. Retiring
@@ -1210,9 +1323,14 @@ while :; do
   if [ -n "$LAST_TURN" ] && ! fm_afk_contract_away_present "$STATE"; then
     CAPTAIN_SEQS=$(turn_captain_seqs "$LAST_TURN")
     if [ -n "$CAPTAIN_SEQS" ]; then
-      ARM_TEXT=
-      exit_to_main "branch-outcome: the supervision session handled this wake and recorded captain outcomes for you (store rows $CAPTAIN_SEQS); run bin/fm-wake-drain.sh, act on its BRANCH OUTCOMES section, and acknowledge them as it prints" \
-        "$HEALTH_NOTE"
+      relay_add "$CAPTAIN_SEQS"
+      # A health note must not wait out the window, so it relays at once.
+      if [ "$RELAY_WINDOW" -eq 0 ] || [ -n "$HEALTH_NOTE" ]; then
+        ARM_TEXT=
+        exit_to_main "branch-outcome: the supervision session handled this wake and recorded captain outcomes for you (store rows $(relay_unprocessed)); run bin/fm-wake-drain.sh, act on its BRANCH OUTCOMES section, and acknowledge them as it prints" \
+          "$HEALTH_NOTE"
+      fi
+      log_line "relay-held	rows=$RELAY_SEQS	first=$RELAY_FIRST	window=$RELAY_WINDOW"
     fi
   fi
 
