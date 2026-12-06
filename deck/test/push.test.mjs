@@ -125,12 +125,12 @@ describe('phone push', () => {
   test('the hook debounces a repeat of the same key for ten minutes', async () => {
     sent.length = 0;
     await push.subscribe(device.sub);
-    assert.equal(await push.notify({ key: 'post:42', title: 'A social post failed', body: 'Instagram rejected it', path: '/posts' }), 1);
-    assert.equal(await push.notify({ key: 'post:42', title: 'A social post failed', body: 'again', path: '/posts' }), 0);
+    assert.equal(await push.notify({ key: 'job:42', title: 'A job failed', body: 'it broke', path: '/builds' }), 1);
+    assert.equal(await push.notify({ key: 'job:42', title: 'A job failed', body: 'again', path: '/builds' }), 0);
     clock += 11 * 60_000;
-    assert.equal(await push.notify({ key: 'post:42', title: 'A social post failed', body: 'later', path: '/posts' }), 1);
+    assert.equal(await push.notify({ key: 'job:42', title: 'A job failed', body: 'later', path: '/builds' }), 1);
     const m = device.open(sent[0].init.body);
-    assert.deepEqual([m.title, m.path], ['A social post failed', '/posts']);
+    assert.deepEqual([m.title, m.path], ['A job failed', '/builds']);
   });
 
   test('a device the push service reports gone is forgotten', async () => {

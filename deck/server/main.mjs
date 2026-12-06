@@ -5,11 +5,11 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './app.mjs';
 import { createRadar } from './radar.mjs';
-import { createPosts } from './posts.mjs';
+import { loadExtensions } from './extensions.mjs';
 import { createBuilds } from './builds.mjs';
 import { createQuota } from './quota.mjs';
 import { createPush } from './push.mjs';
-import { createRecords } from './records.mjs';
+import { HttpError, createRecords, run } from './records.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = process.env.FM_ROOT_OVERRIDE || resolve(here, '..', '..');
@@ -30,7 +30,7 @@ try {
     radar,
     builds: createBuilds({ home, radar, selfDir: root }),
     quota: createQuota(),
-    posts: createPosts(),
+    extensions: await loadExtensions(home, { HttpError, run }),
     distDir: join(here, '..', 'dist'),
     host: arg('host') ?? process.env.DECK_HOST ?? '127.0.0.1',
     port: Number(arg('port') ?? process.env.DECK_PORT ?? 4390),

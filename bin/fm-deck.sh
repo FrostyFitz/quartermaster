@@ -92,11 +92,20 @@ ensure_deps() {
   }
 }
 
-# The UI rebuilds when it is absent or any source is newer than the last build.
+# Extension directories from config/deck-extensions.json, one per line (none when absent).
+ext_dirs() {
+  (cd "$DECK_DIR" && FM_HOME="$FM_HOME" node -e "import('./server/extensions.mjs').then(m => console.log(m.extensionDirs(process.env.FM_HOME).join('\\n')))") 2>/dev/null
+}
+
+# The UI rebuilds when it is absent, any source (or extension) is newer than the last build,
+# or the set of extensions differs from the one built.
 build_stale() {
-  local built="$DECK_DIR/dist/index.html"
+  local built="$DECK_DIR/dist/index.html" dirs extdirs
   [ -f "$built" ] || return 0
-  [ -z "$(find "$DECK_DIR/src" "$DECK_DIR/public" "$DECK_DIR/index.html" "$DECK_DIR/vite.config.ts" "$DECK_DIR/package-lock.json" -newer "$built" -print -quit 2>/dev/null)" ] || return 0
+  dirs=$(ext_dirs)
+  [ "$dirs" = "$(cat "$RUN_DIR/extensions.built" 2>/dev/null)" ] || return 0
+  mapfile -t extdirs <<<"$dirs"
+  [ -z "$(find "$DECK_DIR/src" "$DECK_DIR/public" "$DECK_DIR/index.html" "$DECK_DIR/vite.config.ts" "$DECK_DIR/package-lock.json" "$DECK_DIR/server/extensions.mjs" "${extdirs[@]}" -newer "$built" -print -quit 2>/dev/null)" ] || return 0
   return 1
 }
 
@@ -104,10 +113,11 @@ ensure_build() {
   build_stale || return 0
   [ -d "$DECK_DIR/src" ] || return 0
   echo "fm-deck: building the UI..."
-  (cd "$DECK_DIR" && npm run build) >>"$BUILD_LOG" 2>&1 || {
+  (cd "$DECK_DIR" && FM_HOME="$FM_HOME" npm run build) >>"$BUILD_LOG" 2>&1 || {
     tail -20 "$BUILD_LOG" >&2
     die "build failed; full output in $BUILD_LOG"
   }
+  ext_dirs >"$RUN_DIR/extensions.built"
 }
 
 cmd_start() {

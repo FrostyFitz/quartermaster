@@ -28,7 +28,6 @@ Nothing installs a service or starts it for you.
 | Workers | Every worker's state and pull request, read-only, with three plain lines on each card: Why (the first sentence of its instructions' Captain's intent, else its title), What happened (its last few status reports in plain words) and Next (from its current state: waiting on you, pull request ready, still working). Built from `data/<task>/brief.md` and `state/<task>.status` with no model calls; the task id shows only on hover. For a worker whose harness is `claude`, its current context size (tokens in its latest turn) and total tokens used, read from that worker's own Claude Code transcript under `~/.claude/projects` (`CLAUDE_CONFIG_DIR` is honored); nothing is shown when the transcript cannot be read, and no spend is shown because the deck applies no prices | `bin/fm-fleet-snapshot.sh --json`, the worker's Claude Code transcript |
 | Queue | The queued backlog in backlog order, with blockers, read-only | `bin/fm-fleet-snapshot.sh --json` |
 | Messages | A message box and an activity feed of your notes, Quartermaster's replies and worker reports | `bin/fm-inbox.sh note`, `receipts` |
-| Posts | The scheduled social posts as a month grid (a day list on a phone): each day's thumbnail, title, Reel or Image, and where it stands on Facebook (scheduled, posted with link, not scheduled) and Instagram (timer armed, posted with link, failed with the error, not scheduled). A day with no post inside the plan, or with two posts, is flagged; picking a day shows its caption. Read-only | post folders under `~/Videos/Reels/<YYYY-MM-DD> <Title>/` (`caption.txt`, `cover.jpg` or the first image), `systemctl --user list-timers` and the journal for the `social-publisher-ig-*` units, and the Facebook Graph API with the Page token in `~/.config/social-publisher/env` |
 | Radar | Issues and pull requests across every remote-backed project in the home, plus this Quartermaster's own repository | your own `gh` login |
 | Builds | One row per watched release pipeline (a GitHub Actions workflow): passing, failing or running, the latest run's title, time, trigger, branch and who started it, and a link to the run. A failing row adds the failing job and step, the runner's own failure message (for example "The self-hosted runner lost communication with the server") and the first error lines from the failed step's log. Read-only | your own `gh` login, through Radar's repository list |
 | Review | Reports, plans and write-ups Quartermaster publishes for you: an overall read, what is working, findings ranked by severity and pinned to the lines or screenshot spot they describe, questions you ask about any selected text with Quartermaster's reply under it, and answer buttons for an open decision | `data/reviews/` ([`docs/reviews.md`](../docs/reviews.md)), `bin/fm-inbox.sh note`, `receipts`, `bin/fm-captain-hold.sh` |
@@ -43,13 +42,26 @@ It comes from the installed `quota-axi` CLI (`quota-axi --provider claude --json
 The server keeps one reading for five minutes, so page loads and open tabs share a single read, and the panel says "Usage unavailable" when `quota-axi` is missing or fails.
 Tests point `quota-axi` at a fixture with `QUOTA_AXI_SNAPSHOT`.
 
-### Posts
+### Local extensions
 
-Posts reads the social publisher's records and never writes them.
-The Facebook Page token is read from `~/.config/social-publisher/env` by the server only; it travels in a request header to Meta and is never sent to the browser, logged or put in an error message.
-Graph answers are kept for five minutes (one minute after a failure), so page loads share one read; when Facebook cannot be read the page says so and shows Facebook as unknown while Instagram still shows.
-Days are matched to posts by their New York calendar day, and a thumbnail is served only for a folder that appears in the listing.
-Tests inject the folders, `systemctl`, `journalctl` and `fetch`, so nothing reaches Meta or a real timer.
+A home can add pages of its own without putting them in this repository.
+List extension directories in `config/deck-extensions.json` in the home (the `config/` folder is private and gitignored):
+
+```json
+{ "extensions": ["/path/to/my-extension"] }
+```
+
+Each directory may hold two files:
+
+- `server.mjs` - default export `(ctx) => async (req, res, url) => handled`, called once at start with `{ home, HttpError, run }`.
+  It answers its own `/api/...` requests and returns `true`, or returns `false` to pass.
+  The deck's host, token and cross-origin checks run first.
+- `view.tsx` - default export `{ label, path, icon, Component }`, a nav entry and its page.
+  The UI build bundles it; its imports of `react`, `lucide-react` and the like resolve against the deck's own packages, and `@deck/...` reaches `src/`.
+
+Without the file the deck has no extensions.
+`bin/fm-deck.sh start` rebuilds the UI when the list or an extension changes.
+
 ### Builds
 
 Watched pipelines are listed in `config/deck-builds.json` in the home (the `config/` folder is private and gitignored):
@@ -132,7 +144,7 @@ A server scan runs every minute while at least one device is subscribed.
 A device the push service reports gone is dropped.
 The push service sees a contact URL in the VAPID claim; set `DECK_PUSH_SUBJECT` to a `mailto:` or `https:` address you prefer.
 
-Other deck features announce their own events through one call, `push.notify({ key, title, body, path })` from `server/push.mjs` (for example a failed social post: `key: 'post:<id>'`, `path` the page to open).
+Other deck features announce their own events through one call, `push.notify({ key, title, body, path })` from `server/push.mjs` (`key` dedupes repeats, `path` is the page to open).
 The same `key` is announced at most once every ten minutes.
 
 ## Develop
