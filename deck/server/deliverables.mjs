@@ -81,10 +81,9 @@ export function createDeliverables({ home, env = {} }) {
     const gone = new HttpError(410, 'this file has been moved or deleted');
     let fh, size;
     try {
-      if ((await realpath(e.path)) !== e.path) throw gone;
-      fh = await open(e.path, constants.O_RDONLY | constants.O_NOFOLLOW);
-      const [s, at] = await Promise.all([fh.stat(), stat(e.path)]);
-      if (!s.isFile() || s.dev !== at.dev || s.ino !== at.ino) throw gone;
+      fh = await open(e.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      const [s, at, real] = await Promise.all([fh.stat(), stat(e.path), realpath(e.path)]);
+      if (!s.isFile() || real !== e.path || s.dev !== at.dev || s.ino !== at.ino) throw gone;
       size = s.size;
     } catch (err) {
       await fh?.close();

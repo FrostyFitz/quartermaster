@@ -24,6 +24,8 @@ test('next step follows current state', () => {
   const fixing = nextStep({ pr: 'u', state: 'working', lastEvent: { state: 'done' }, questions: [] });
   assert.equal(fixing.badge, 'Working');
   assert.doesNotMatch(fixing.next, /ready/);
+  assert.equal(nextStep({ pr: 'u', state: 'failed', lastEvent: { state: 'done' }, questions: [] }).badge, 'Failed');
+  assert.equal(nextStep({ pr: 'u', state: 'blocked', lastEvent: { state: 'done' }, questions: [] }).badge, 'Stuck');
   assert.equal(nextStep({ state: 'unknown', questions: [] }).badge, 'Stopped');
   assert.match(nextStep({ state: 'working', questions: [] }).badge, /Working/);
 });

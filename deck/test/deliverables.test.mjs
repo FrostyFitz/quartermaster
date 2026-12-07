@@ -108,4 +108,29 @@ describe('deliverables shelf', () => {
     for await (const chunk of f.stream()) body += chunk;
     assert.equal(body, '%PDF-original');
   });
+
+  test('a file swapped for a FIFO is refused without blocking', async () => {
+    const doc = join(files, 'pipe.pdf');
+    writeFileSync(doc, '%PDF-pipe');
+    deliver(doc, '--title', 'Pipe');
+    const pipe = (await list()).find((i) => i.title === 'Pipe');
+    rmSync(doc);
+    execFileSync('mkfifo', [doc]);
+    const res = await fetch(`${origin}/api/deliverables/${pipe.id}/file`, { signal: AbortSignal.timeout(3000) });
+    assert.equal(res.status, 410);
+  });
+
+  test('a file whose directory is swapped for a link is refused', async () => {
+    const dir = join(files, 'sub');
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'x.md'), '# mine');
+    deliver(join(dir, 'x.md'), '--title', 'Sub');
+    const sub = (await list()).find((i) => i.title === 'Sub');
+    const other = join(home(), 'other');
+    mkdirSync(other);
+    writeFileSync(join(other, 'x.md'), 'not registered');
+    renameSync(dir, join(files, 'sub-moved'));
+    symlinkSync(other, dir);
+    assert.equal((await get(`/api/deliverables/${sub.id}/file`)).status, 410);
+  });
 });
