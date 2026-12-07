@@ -1,0 +1,9 @@
+## macOS (Darwin 25.6.0), default path /proc/sys/kernel/random/boot_id, no override
+--- BEFORE (9db1435) ---
+stdout: []
+stderr: [/tmp/fmlib-9db14356a8c7a83289b514e934182d7cf35e7464.sh: line 320: /proc/sys/kernel/random/boot_id: No such file or directory]
+--- AFTER (bfd6d3d) ---
+stdout: []
+stderr: []
+--- AFTER, FM_BOOT_ID_FILE override ---
+stdout: [abc-123]
