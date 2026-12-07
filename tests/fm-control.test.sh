@@ -1068,6 +1068,19 @@ test_grok_idle_footer_does_not_confirm_cancellation() {
   pass "fm-control interrupt: grok's idle footer does not confirm cancellation"
 }
 
+test_missing_boot_id_file_is_silent() {
+  local out err
+  err=$(FM_BOOT_ID_FILE=/nonexistent/boot_id fm_control_boot_id 2>&1 >/dev/null)
+  out=$(FM_BOOT_ID_FILE=/nonexistent/boot_id fm_control_boot_id 2>/dev/null)
+  assert_equals "" "$err" "a missing boot id file prints nothing to stderr"
+  assert_equals "" "$out" "a missing boot id file yields an empty id"
+  local dir; dir=$(mktemp -d)
+  printf ' abc-123\n' > "$dir/boot-id"
+  assert_equals "abc-123" "$(FM_BOOT_ID_FILE="$dir/boot-id" fm_control_boot_id)" "FM_BOOT_ID_FILE still overrides the path"
+  rm -rf "$dir"
+  pass "a missing boot id file is silent and the override still works"
+}
+
 # --- 6. marker non-regression -----------------------------------------------
 
 test_secondmate_control_command_carries_no_marker() {
@@ -1193,5 +1206,6 @@ test_exit_accepts_agent_stopped_by_busy_interrupt
 test_agent_that_does_not_stop_fails_closed
 test_grok_interrupt_without_acknowledgement_reports_unconfirmed
 test_grok_idle_footer_does_not_confirm_cancellation
+test_missing_boot_id_file_is_silent
 test_secondmate_control_command_carries_no_marker
 test_fm_send_still_marks_the_same_secondmate_task

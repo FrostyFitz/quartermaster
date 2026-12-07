@@ -317,7 +317,7 @@ fm_control_boot_epoch() {
 # fm_control_boot_id: the kernel's per-boot identity, or nothing where there is
 # none (macOS). FM_BOOT_ID_FILE overrides the path so tests can inject it.
 fm_control_boot_id() {
-  tr -d '[:space:]' < "${FM_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}" 2>/dev/null
+  tr -d '[:space:]' 2>/dev/null < "${FM_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}"
 }
 
 # fm_control_endpoint_absence_verdict: the ONE owner of the per-backend proof

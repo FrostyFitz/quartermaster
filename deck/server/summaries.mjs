@@ -39,10 +39,13 @@ export function eventsFromStatus(text, limit = 3) {
   return out.slice(-limit);
 }
 
+/** Ready = the worker's last report is `done` and its current state does not contradict it. */
+export const prReady = (w) => Boolean(w.pr) && w.lastEvent?.state === 'done' && !['working', 'failed', 'blocked'].includes(w.state);
+
 /** The badge and the Next line, both from the worker's current state so they always agree. */
 export function nextStep(w) {
   if (w.questions?.length) return { badge: 'Waiting on you', tone: 'warn', next: 'Waiting on your answer to its question.' };
-  if (w.pr && w.lastEvent?.state === 'done') return { badge: 'PR ready', tone: 'ok', next: 'Pull request is ready for you to review and merge.' };
+  if (prReady(w)) return { badge: 'PR ready', tone: 'ok', next: 'Pull request is ready for you to review and merge.' };
   if (w.state === 'working') return { badge: 'Working', tone: 'accent', next: w.pr ? 'Still working; a pull request is open.' : 'Still working.' };
   if (w.state === 'failed') return { badge: 'Failed', tone: 'danger', next: 'Failed; Quartermaster needs to look at it.' };
   if (w.state === 'blocked') return { badge: 'Stuck', tone: 'danger', next: 'Stuck; waiting for Quartermaster to help.' };

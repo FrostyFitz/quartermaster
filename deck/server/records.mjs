@@ -7,7 +7,7 @@ import { ADO_REF, canonicalAdoUrl } from './forge-urls.mjs';
 import { createHolds } from './holds.mjs';
 import { createDeliverables } from './deliverables.mjs';
 import { createReviews } from './reviews.mjs';
-import { workerSummary } from './summaries.mjs';
+import { prReady, workerSummary } from './summaries.mjs';
 import { workerUsage } from './usage.mjs';
 
 const SNAPSHOT_TTL_MS = 15_000; // fm-fleet-snapshot.sh can take several seconds on a busy home
@@ -92,9 +92,8 @@ export function projectFleet(snap) {
     };
   });
 
-  // Ready = the worker's last report is `done` and its current state does not contradict it.
   const prs = workers
-    .filter((w) => w.pr && w.lastEvent?.state === 'done' && !['working', 'failed', 'blocked'].includes(w.state))
+    .filter(prReady)
     .map((w) => ({ id: w.id, title: w.title, repo: w.repo, url: w.pr }));
   const questions = workers.flatMap((w) => w.questions.map((q) => ({ workerId: w.id, workerTitle: w.title, ...q })));
 
