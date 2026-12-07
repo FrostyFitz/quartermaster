@@ -100,12 +100,12 @@ ext_dirs() {
 # The UI rebuilds when it is absent, any source (or extension) is newer than the last build,
 # or the set of extensions differs from the one built.
 build_stale() {
-  local built="$DECK_DIR/dist/index.html" dirs extdirs
+  local built="$DECK_DIR/dist/index.html" dirs line extdirs=()
   [ -f "$built" ] || return 0
   dirs=$(ext_dirs)
   [ "$dirs" = "$(cat "$RUN_DIR/extensions.built" 2>/dev/null)" ] || return 0
-  mapfile -t extdirs <<<"$dirs"
-  [ -z "$(find "$DECK_DIR/src" "$DECK_DIR/public" "$DECK_DIR/index.html" "$DECK_DIR/vite.config.ts" "$DECK_DIR/package-lock.json" "$DECK_DIR/server/extensions.mjs" "${extdirs[@]}" -newer "$built" -print -quit 2>/dev/null)" ] || return 0
+  while IFS= read -r line; do [ -z "$line" ] || extdirs+=("$line"); done <<<"$dirs"
+  [ -z "$(find "$DECK_DIR/src" "$DECK_DIR/public" "$DECK_DIR/index.html" "$DECK_DIR/vite.config.ts" "$DECK_DIR/package-lock.json" "$DECK_DIR/server/extensions.mjs" ${extdirs[@]+"${extdirs[@]}"} -newer "$built" -print -quit 2>/dev/null)" ] || return 0
   return 1
 }
 
