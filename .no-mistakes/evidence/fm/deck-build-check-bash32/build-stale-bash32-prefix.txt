@@ -1,0 +1,15 @@
+bash 3.2.57(1)-release
+/var/folders/hy/p85kb3sn0bj75pg1rsrqf5040000gp/T/tmp.MYcTrG5LkY/check.sh: line 7: mapfile: command not found
+2 extensions, nothing changed -> current (skip)
+/var/folders/hy/p85kb3sn0bj75pg1rsrqf5040000gp/T/tmp.MYcTrG5LkY/check.sh: line 7: mapfile: command not found
+file in extension dir with a space touched -> current (skip)
+/var/folders/hy/p85kb3sn0bj75pg1rsrqf5040000gp/T/tmp.MYcTrG5LkY/check.sh: line 7: mapfile: command not found
+after rebuild -> current (skip)
+/var/folders/hy/p85kb3sn0bj75pg1rsrqf5040000gp/T/tmp.MYcTrG5LkY/check.sh: line 7: mapfile: command not found
+second extension touched -> current (skip)
+/var/folders/hy/p85kb3sn0bj75pg1rsrqf5040000gp/T/tmp.MYcTrG5LkY/check.sh: line 7: mapfile: command not found
+extension set changed to none -> current (skip)
+/var/folders/hy/p85kb3sn0bj75pg1rsrqf5040000gp/T/tmp.MYcTrG5LkY/check.sh: line 7: mapfile: command not found
+no extensions, nothing changed -> current (skip)
+/var/folders/hy/p85kb3sn0bj75pg1rsrqf5040000gp/T/tmp.MYcTrG5LkY/check.sh: line 7: mapfile: command not found
+no extensions, src touched -> STALE (rebuild)

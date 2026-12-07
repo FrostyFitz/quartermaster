@@ -1,0 +1,8 @@
+bash 3.2.57(1)-release
+2 extensions, nothing changed -> current (skip)
+file in extension dir with a space touched -> STALE (rebuild)
+after rebuild -> current (skip)
+second extension touched -> STALE (rebuild)
+extension set changed to none -> current (skip)
+no extensions, nothing changed -> current (skip)
+no extensions, src touched -> STALE (rebuild)
