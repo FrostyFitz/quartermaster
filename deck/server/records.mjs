@@ -3,6 +3,7 @@
 // a second task system: the queue is the backlog, the messages are the inbox.
 import { execFile } from 'node:child_process';
 import { basename, join } from 'node:path';
+import { ADO_REF, canonicalAdoUrl } from './forge-urls.mjs';
 import { createHolds } from './holds.mjs';
 import { createDeliverables } from './deliverables.mjs';
 import { createReviews } from './reviews.mjs';
@@ -38,10 +39,10 @@ export function run(cmd, args, { env = {}, input = '', timeout = 30_000 } = {}) 
 }
 
 const GH_REF = /https:\/\/github\.com\/[^\s/]+\/[^\s/]+\/(?:issues|pull)\/\d+/gi;
-/** Lower-cased GitHub issue and pull request URLs a backlog record or worker mentions in its title, body or links. */
+/** Lower-cased GitHub and Azure DevOps issue, pull request and work item URLs a backlog record or worker mentions in its title, body or links. */
 export function refsOf(r, extra = []) {
   const text = [r?.title, ...(r?.links ?? []), ...(r?.body_lines ?? []), ...extra].filter(Boolean).join('\n');
-  return [...new Set((text.match(GH_REF) ?? []).map((u) => u.toLowerCase()))];
+  return [...new Set([...(text.match(GH_REF) ?? []), ...(text.match(ADO_REF) ?? []).map(canonicalAdoUrl)].map((u) => u.toLowerCase()))];
 }
 
 const str = (v) => (typeof v === 'string' && v !== '' ? v : null);

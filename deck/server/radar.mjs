@@ -7,20 +7,21 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HttpError, run } from './records.mjs';
+import { canonicalAdoUrl } from './forge-urls.mjs';
 import { createGithub } from './github.mjs';
+import { createAzure } from './azure.mjs';
 
 const REPO_TTL_MS = 60_000;
 const DISCOVER_TTL_MS = 60_000;
 const SUMMARY_EXCERPT = 1500;
-const PR_URL = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/;
 const KINDS = new Set(['issue', 'pr']);
 /**
  * Why a pull request cannot be merged from the deck right now, or null when it can be tried.
  * bin/fm-pr-merge.sh still decides at merge time; this keeps the button honest about what is already known.
  */
-export function mergeBlocker(d, taskId) {
+export function mergeBlocker(d, taskId, forgeName = 'GitHub') {
   if (d.kind !== 'pr' || d.state !== 'open') return null;
-  if (!taskId) return 'Only a pull request one of this home’s workers opened can be merged here. Merge this one on GitHub or ask Quartermaster.';
+  if (!taskId) return `Only a pull request one of this home’s workers opened can be merged here. Merge this one on ${forgeName} or ask Quartermaster.`;
   if (d.draft) return 'This pull request is a draft.';
   if (d.checks === 'fail') return 'Checks are failing.';
   if (d.checks === 'pending') return 'Checks are still running.';
@@ -28,12 +29,15 @@ export function mergeBlocker(d, taskId) {
   if (d.review === 'changes_requested') return 'A reviewer asked for changes.';
   return null;
 }
+/** The forge's display name, as the captain knows it. */
+const forgeName = (forge) => forge.name ?? 'GitHub';
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 export function createRadar({ root, home, records, exec = run, env: extraEnv = {}, provider, stateDir, selfDir = root }) {
   const env = { ...extraEnv, FM_HOME: home };
   const bin = (name) => join(root, 'bin', name);
-  const forge = provider ?? createGithub({ exec, env });
+  // One provider per forge; each repository uses the one whose parseRemote recognises its origin.
+  const providers = provider ? [].concat(provider) : [createGithub({ exec, env }), createAzure({ exec, env, home })];
   const summaryDir = join(stateDir ?? join(home, 'state'), 'deck', 'summaries');
 
   // ---- which repositories -------------------------------------------------
@@ -50,7 +54,19 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
   async function repos() {
     if (discovered && Date.now() - discoveredAt < DISCOVER_TTL_MS) return discovered;
     const found = new Map();
-    const add = (repo, project) => repo && !found.has(repo) && found.set(repo, { repo, project });
+    const owners = new Set(); // a forge scope (an ADO project) lists its work items under its first repository only
+    const add = async (url, project) => {
+      for (const forge of providers) {
+        const repo = forge.parseRemote(url);
+        if (!repo) continue;
+        if (found.has(repo)) return;
+        const scope = forge.scope?.(repo);
+        const issues = !scope || !owners.has(scope);
+        if (scope) owners.add(scope);
+        found.set(repo, { repo, project, forge, issues });
+        return;
+      }
+    };
     let names = [];
     try {
       names = (await readdir(join(home, 'projects'), { withFileTypes: true })).filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name).sort();
@@ -58,9 +74,9 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
     for (const name of names) {
       const mode = (await exec(bin('fm-project-mode.sh'), [name], { env, timeout: 5_000 }).catch(() => '')).trim().split(/\s+/)[0];
       if (mode === 'local-only') continue;
-      add(forge.parseRemote(await originOf(join(home, 'projects', name))), name);
+      await add(await originOf(join(home, 'projects', name)), name);
     }
-    add(forge.parseRemote(await originOf(selfDir)), 'quartermaster');
+    await add(await originOf(selfDir), 'quartermaster');
     discovered = [...found.values()];
     discoveredAt = Date.now();
     return discovered;
@@ -73,12 +89,12 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
 
   // ---- lists (stale-while-revalidate per repository) ----------------------
   const cache = new Map(); // repo -> { at, data, error, inflight }
-  function load(repo, force) {
+  function load({ repo, forge, issues }, force) {
     const c = cache.get(repo) ?? { at: 0, data: null, error: null, inflight: null };
     cache.set(repo, c);
     const fresh = c.data && !force && Date.now() - c.at < REPO_TTL_MS;
     if (!fresh && !c.inflight) {
-      c.inflight = forge.list(repo)
+      c.inflight = forge.list(repo, { issues })
         .then((data) => { c.data = data; c.at = Date.now(); c.error = null; })
         .catch((e) => { c.error = e.message; })
         .finally(() => { c.inflight = null; });
@@ -96,10 +112,10 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
     };
     try {
       const f = await records.fleet();
-      for (const p of f.waiting.prs) out.ready.add(p.url);
+      for (const p of f.waiting.prs) out.ready.add(p.url.toLowerCase());
       const readyIds = new Set(f.waiting.prs.map((p) => p.id));
       for (const w of f.workers) {
-        if (w.pr) out.tasks.set(w.pr, w.id);
+        if (w.pr) out.tasks.set(canonicalAdoUrl(w.pr).toLowerCase(), w.id);
         out.queued.add(w.id);
         refer(w.refs ?? [], w.id, readyIds.has(w.id) ? 'ready' : 'working');
       }
@@ -113,13 +129,15 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
 
   const queueId = (project, kind, number) => `radar-${slug(project)}-${kind}-${number}`;
 
-  function annotate(item, project, ctx) {
-    const taskId = item.kind === 'pr' ? (ctx.tasks.get(item.url) ?? null) : null;
+  function annotate(item, r, ctx) {
+    const project = r.project;
+    const taskId = item.kind === 'pr' ? (ctx.tasks.get(item.url.toLowerCase()) ?? null) : null;
     const task = ctx.refs.get(item.url.toLowerCase()) ?? null;
     return {
       ...item,
       project,
-      ready: item.kind === 'pr' && item.state === 'open' && (ctx.ready.has(item.url) || task?.state === 'ready'),
+      forge: r.forge.id,
+      ready: item.kind === 'pr' && item.state === 'open' && (ctx.ready.has(item.url.toLowerCase()) || task?.state === 'ready'),
       taskId,
       task,
       queued: !!task || ctx.queued.has(queueId(project, item.kind, item.number)),
@@ -128,18 +146,18 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
 
   async function list({ refresh = false } = {}) {
     const rs = await repos();
-    const [loaded, j] = await Promise.all([Promise.all(rs.map((r) => load(r.repo, refresh))), fleetJoin()]);
+    const [loaded, j] = await Promise.all([Promise.all(rs.map((r) => load(r, refresh))), fleetJoin()]);
     const out = { generated: new Date().toISOString(), repos: [], items: [] };
     rs.forEach((r, i) => {
       const c = loaded[i];
-      out.repos.push({ repo: r.repo, project: r.project, canWrite: c.data?.canWrite ?? false, labels: c.data?.labels ?? [], error: c.error, fetchedAt: c.at ? new Date(c.at).toISOString() : null });
-      for (const it of c.data?.items ?? []) out.items.push(annotate(it, r.project, j));
+      out.repos.push({ repo: r.repo, project: r.project, forge: r.forge.id, forgeName: forgeName(r.forge), canWrite: c.data?.canWrite ?? false, labels: c.data?.labels ?? [], error: c.error, fetchedAt: c.at ? new Date(c.at).toISOString() : null });
+      for (const it of c.data?.items ?? []) out.items.push(annotate(it, r, j));
     });
     return out;
   }
 
   // ---- summaries, answered by the supervisor ------------------------------
-  const keyOf = (repo, kind, n) => `${repo.replace('/', '__')}.${kind}${n}`;
+  const keyOf = (repo, kind, n) => `${repo.replace(/[^\w.-]/g, '__')}.${kind}${n}`;
   const fileOf = (repo, kind, n) => join(summaryDir, `${keyOf(repo, kind, n)}.json`);
   async function readSummary(repo, kind, n) {
     try {
@@ -174,12 +192,12 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
 
   async function requestSummary(repo, kind, number) {
     checkItem({ repo, kind, number });
-    await known(repo);
+    const { forge } = await known(repo);
     const d = await forge.detail(repo, kind, number);
     const cur = await summaryState(repo, kind, number, d.updatedAt);
     if (cur.state === 'asked' || (cur.state === 'ready' && !cur.outdated)) return cur;
     const requestId = `radar-sum-${createHash('sha1').update(`${repo}/${kind}${number}@${d.updatedAt}`).digest('hex').slice(0, 16)}`;
-    const what = kind === 'pr' ? 'pull request' : 'issue';
+    const what = kind === 'pr' ? 'pull request' : (forge.issueNoun ?? 'issue');
     const excerpt = d.body.length > SUMMARY_EXCERPT ? `${d.body.slice(0, SUMMARY_EXCERPT)}…` : d.body;
     const text = [
       `Deck request: write a short summary of this ${what} for the Radar page.`,
@@ -205,9 +223,9 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
   async function detail(repo, kind, number) {
     checkItem({ repo, kind, number });
     const r = await known(repo);
-    const [d, j] = await Promise.all([forge.detail(repo, kind, number), fleetJoin()]);
-    const base = annotate({ ...d, kind }, r.project, j);
-    return { ...base, mergeBlocked: mergeBlocker(base, base.taskId), canWrite: cache.get(repo)?.data?.canWrite ?? false, summary: await summaryState(repo, kind, number, d.updatedAt) };
+    const [d, j] = await Promise.all([r.forge.detail(repo, kind, number), fleetJoin()]);
+    const base = annotate({ ...d, kind }, r, j);
+    return { ...base, mergeBlocked: mergeBlocker(base, base.taskId, forgeName(r.forge)), canWrite: cache.get(repo)?.data?.canWrite ?? false, summary: await summaryState(repo, kind, number, d.updatedAt) };
   }
 
   // ---- actions ------------------------------------------------------------
@@ -215,12 +233,13 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
     checkItem(body);
     const { repo, kind, number, action } = body;
     const r = await known(repo);
+    const { forge } = r;
     let result;
     if (action === 'queue') {
       const d = await forge.detail(repo, kind, number);
       const id = queueId(r.project, kind, number);
-      const label = kind === 'pr' ? 'pull request' : 'issue';
-      const title = `${kind === 'pr' ? 'Pull request' : 'Issue'} #${number}: ${d.title}`.replace(/\s+/g, ' ').slice(0, 140);
+      const label = kind === 'pr' ? 'pull request' : (forge.issueNoun ?? 'issue');
+      const title = `${label[0].toUpperCase()}${label.slice(1)} #${number}: ${d.title}`.replace(/\s+/g, ' ').slice(0, 140);
       const out = await exec(bin('fm-tasks-axi.sh'), ['add', id, title, '--kind', 'ship', '--repo', r.project, '--body', `${d.url}\nQueued from the deck's Radar.`], { env, timeout: 30_000 }).catch((e) => {
         throw new HttpError(502, `could not add it to the queue: ${e.message}`);
       });
@@ -238,8 +257,8 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
     } else if (action === 'merge') {
       if (kind !== 'pr') throw new HttpError(400, 'only a pull request can be merged');
       const d = await forge.detail(repo, kind, number);
-      const taskId = (await fleetJoin()).tasks.get(d.url);
-      if (!taskId) throw new HttpError(409, 'Only a pull request that one of this home’s workers opened can be merged from the deck. Merge this one on GitHub, or ask Quartermaster to.');
+      const taskId = (await fleetJoin()).tasks.get(d.url.toLowerCase());
+      if (!taskId) throw new HttpError(409, `Only a pull request that one of this home’s workers opened can be merged from the deck. Merge this one on ${forgeName(forge)}, or ask Quartermaster to.`);
       try {
         await exec(bin('fm-pr-merge.sh'), [taskId, d.url], { env, timeout: 180_000 });
       } catch (e) {
@@ -252,17 +271,20 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
     } else {
       result = await forge.act(repo, kind, number, action, body);
     }
-    await load(repo, true); // the next list read shows the change
+    await load(r, true); // the next list read shows the change
     return result;
   }
 
   /** A new issue in one of this home's repositories; the list is re-read so it shows at once. */
   async function createIssue(body) {
     if (typeof body?.repo !== 'string') throw new HttpError(400, 'repo is required');
-    await known(body.repo);
-    const result = await forge.createIssue(body.repo, { title: body.title, body: body.body, labels: body.labels });
-    await load(body.repo, true);
-    return result;
+    const r = await known(body.repo);
+    const result = await r.forge.createIssue(body.repo, { title: body.title, body: body.body, labels: body.labels });
+    // A work item shows under the first repository of its project; point the result there so the page can open it.
+    const scope = r.forge.scope?.(r.repo);
+    const owner = (scope && (await repos()).find((x) => x.forge === r.forge && x.issues && x.forge.scope(x.repo) === scope)) || r;
+    await Promise.all([...new Set([r, owner])].map((x) => load(x, true)));
+    return { ...result, repo: owner.repo };
   }
 
   return { repos, list, detail, act, createIssue, requestSummary, queueId };

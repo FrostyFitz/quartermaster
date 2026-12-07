@@ -51,7 +51,8 @@ export function activeCount(f: Filters): number {
   return [f.repo, f.kind !== 'all', f.state !== 'open', f.labels.length, f.author, f.milestone, f.age !== 'any', f.q.trim(), f.ready].filter(Boolean).length;
 }
 
-export const itemKey = (i: Pick<RadarItem, 'repo' | 'number'>) => `${i.repo}#${i.number}`;
+/** An item's address in the page URL. An Azure DevOps work item shares numbers with pull requests, so it is `#wi<n>`. */
+export const itemKey = (i: Pick<RadarItem, 'repo' | 'number' | 'kind' | 'forge'>) => `${i.repo}#${i.forge === 'azure' && i.kind === 'issue' ? 'wi' : ''}${i.number}`;
 
 export function applyFilters(items: RadarItem[], f: Filters, now = Date.now()): RadarItem[] {
   const q = f.q.trim().toLowerCase();

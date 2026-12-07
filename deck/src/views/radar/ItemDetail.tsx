@@ -74,7 +74,16 @@ function SummaryCard({ d, onAsk, busy }: { d: RadarDetail; onAsk: () => void; bu
 function LabelsDialog({ d, all, onClose, onSave }: { d: RadarDetail; all: RadarLabel[]; onClose: () => void; onSave: (add: string[], remove: string[]) => void }) {
   const has = new Set(d.labels.map((l) => l.name));
   const [chosen, setChosen] = useState(has);
-  const names = [...new Map([...all, ...d.labels].map((l) => [l.name, l])).values()].sort((a, b) => a.name.localeCompare(b.name));
+  const [extra, setExtra] = useState<RadarLabel[]>([]);
+  const [fresh, setFresh] = useState('');
+  const names = [...new Map([...all, ...d.labels, ...extra].map((l) => [l.name, l])).values()].sort((a, b) => a.name.localeCompare(b.name));
+  const addFresh = () => {
+    const name = fresh.trim();
+    if (!name) return;
+    setExtra((x) => [...x, { name, color: null }]);
+    setChosen((c) => new Set(c).add(name));
+    setFresh('');
+  };
   const add = [...chosen].filter((n) => !has.has(n));
   const remove = [...has].filter((n) => !chosen.has(n));
   return (
@@ -83,7 +92,7 @@ function LabelsDialog({ d, all, onClose, onSave }: { d: RadarDetail; all: RadarL
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
         <Dialog.Content aria-describedby={undefined} className="fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-[min(92vw,420px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-border bg-bg-elevated p-4 shadow-lg">
           <Dialog.Title className="mb-3 text-[15px] font-semibold text-text-strong">Labels on #{d.number}</Dialog.Title>
-          {names.length === 0 ? <p className="text-[13px] text-muted">This repository has no labels yet.</p> : (
+          {names.length === 0 ? <p className="text-[13px] text-muted">This repository has no {d.forge === 'azure' ? 'tags' : 'labels'} yet.</p> : (
             <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
               {names.map((l) => (
                 <li key={l.name}>
@@ -94,6 +103,12 @@ function LabelsDialog({ d, all, onClose, onSave }: { d: RadarDetail; all: RadarL
                 </li>
               ))}
             </ul>
+          )}
+          {d.forge === 'azure' && (
+            <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); addFresh(); }}>
+              <input aria-label="New tag" value={fresh} onChange={(e) => setFresh(e.target.value)} maxLength={50} placeholder="New tag" className="min-h-10 min-w-0 flex-1 rounded-md border border-border bg-card px-2.5 text-[13px] text-text focus:border-accent" />
+              <Button type="submit" variant="ghost" className="border border-border" disabled={!fresh.trim()}>Add</Button>
+            </form>
           )}
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="ghost" onClick={onClose}>Cancel</Button>
@@ -227,7 +242,7 @@ export function ItemDetail({ detail: d, error, loading, onBack, onChanged, allLa
         </div>
         <h2 className="mt-1.5 break-words text-[19px] font-bold leading-snug text-text-strong">{d.title} <span className="font-normal text-muted">#{d.number}</span></h2>
         <div className="mt-1 text-[12.5px] text-muted">{d.repo} · opened {ago(d.createdAt)}{d.author ? ` by ${d.author}` : ''} · updated {ago(d.updatedAt)}</div>
-        {isPr && d.branch && <div className="mt-0.5 break-all font-mono text-[12px] text-muted">{d.branch} → {d.base} · +{d.additions} −{d.deletions} in {d.files} file{d.files === 1 ? '' : 's'}</div>}
+        {isPr && d.branch && <div className="mt-0.5 break-all font-mono text-[12px] text-muted">{d.branch} → {d.base}{d.additions !== undefined && ` · +${d.additions} −${d.deletions} in ${d.files} file${d.files === 1 ? '' : 's'}`}</div>}
         <div className="mt-1"><UrlLink url={d.url} /></div>
         <div role="toolbar" aria-label="Actions" className="mt-3 flex flex-wrap gap-2">
           <Button variant="ghost" className={bar} onClick={() => setDialog('labels')} disabled={!!busy}><Tag size={14} aria-hidden /> Labels</Button>
@@ -256,6 +271,18 @@ export function ItemDetail({ detail: d, error, loading, onBack, onChanged, allLa
         {d.labels.length > 0 && <ul aria-label="Labels" className="flex flex-wrap gap-1.5">{d.labels.map((l) => <li key={l.name}><LabelChip label={l} /></li>)}</ul>}
         <SummaryCard d={d} onAsk={askSummary} busy={busy === 'summary'} />
         <Panel title="Description">{d.body.trim() ? <Body text={d.body} /> : <Meta>No description was written.</Meta>}</Panel>
+        {isPr && d.reviewers && d.reviewers.length > 0 && (
+          <Panel title="Reviewers" count={d.reviewers.length}>
+            <ul className="divide-y divide-border">
+              {d.reviewers.map((r, i) => (
+                <li key={i} className="flex min-h-10 items-center gap-2 py-1.5 text-[13px]">
+                  <span className="min-w-0 flex-1 truncate">{r.name ?? 'Someone'}{r.required ? <span className="text-muted"> · required</span> : null}</span>
+                  <Badge tone={r.vote >= 5 ? 'ok' : r.vote < 0 ? 'warn' : undefined}>{r.verdict}</Badge>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        )}
         {isPr && d.checkRuns && d.checkRuns.length > 0 && (
           <Panel title="Checks" count={d.checkRuns.length}>
             <ul className="divide-y divide-border">
@@ -295,7 +322,7 @@ export function ItemDetail({ detail: d, error, loading, onBack, onChanged, allLa
             }}
           >
             <label className="block text-[13px] font-medium text-text-strong" htmlFor="radar-comment">Add a comment</label>
-            <textarea id="radar-comment" value={comment} onChange={(e) => setComment(e.target.value)} rows={3} className="min-h-24 w-full resize-y rounded-lg border border-border bg-card p-2.5 text-[13.5px] placeholder:text-muted focus:border-accent" placeholder="Write on GitHub as yourself" />
+            <textarea id="radar-comment" value={comment} onChange={(e) => setComment(e.target.value)} rows={3} className="min-h-24 w-full resize-y rounded-lg border border-border bg-card p-2.5 text-[13.5px] placeholder:text-muted focus:border-accent" placeholder={`Write on ${d.forge === 'azure' ? 'Azure DevOps' : 'GitHub'} as yourself`} />
             <div className="flex justify-end"><Button type="submit" disabled={!!busy || !comment.trim()}>{busy === 'comment' ? <Loader2 size={14} aria-hidden className="animate-spin" /> : null} Comment</Button></div>
           </form>
         </Panel>

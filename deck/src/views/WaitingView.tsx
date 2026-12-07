@@ -5,7 +5,7 @@ import { Page } from '../components/Page';
 import { Badge, Button, Card, EmptyState, ErrorNotice, ListSkeleton, Meta, SectionTitle, StatRow, UrlLink } from '../components/ui';
 import { postJson, useResource } from '../lib/api';
 import { useDeck, waitingCount } from '../lib/deck';
-import { radarHref } from '../lib/radarLink';
+import { parseItemUrl, radarHref } from '../lib/radarLink';
 import { Link } from '../lib/router';
 import type { Fleet, Radar } from '../lib/types';
 
@@ -25,10 +25,10 @@ function readDismissed(): string[] {
   }
 }
 
-/** `owner/name` and number for a GitHub pull request URL, as Radar names it. */
+/** The repository and number for a GitHub or Azure DevOps pull request URL, as Radar names it. */
 const parsePr = (url: string) => {
-  const m = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)\/?$/.exec(url);
-  return m ? { repo: m[1], number: Number(m[2]) } : null;
+  const ref = parseItemUrl(url);
+  return ref?.kind === 'pr' ? { repo: ref.repo, number: ref.number } : null;
 };
 
 /** A reply box with a Send button; `onSend` throws to show the reason under the box. */

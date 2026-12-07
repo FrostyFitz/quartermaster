@@ -1,17 +1,22 @@
-// Build board: one row per watched release pipeline (a GitHub Actions workflow), green or
-// red with the reason. Read-only. It reuses Radar's repository list and its `gh` access,
-// so the deck has no second GitHub client and stores no token.
+// Build board: one row per watched release pipeline (a GitHub Actions workflow or an Azure
+// DevOps pipeline), green or red with the reason. Read-only. It reuses Radar's repository list
+// and the `gh` and `az` access of the deck's own user, so there is no second client and no token.
 // Watched list: config/deck-builds.json ({"workflows":[{"repo":"owner/name","workflow":"file.yml"}]})
-// in the home; when that file is absent, release/deploy-looking workflows in the registered
-// projects' own clones are watched instead.
+// in the home; an Azure DevOps entry names its repo as org/project/repo and gives either a
+// "pipeline" (definition name or id) or a "workflow" (the azure-pipelines*.yml file it runs).
+// When that file is absent, release/deploy-looking workflows (GitHub) and azure-pipelines*.yml
+// files (Azure DevOps) in the registered projects' own clones are watched instead.
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HttpError, run } from './records.mjs';
+import { createAzure } from './azure.mjs';
+import { adoRepoParts } from './forge-urls.mjs';
 
 const TTL_MS = 60_000;
 const LOOKS_LIKE_RELEASE = /release|deploy|publish|build/i;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 const WORKFLOW = /^[\w.-]+\.ya?ml$/;
+const ADO_PIPELINE_FILE = /^azure-pipelines[\w.-]*\.ya?ml$/i;
 const BAD = new Set(['failure', 'timed_out', 'startup_failure', 'cancelled', 'action_required']);
 
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -27,14 +32,17 @@ export function errorLines(log, max = 6) {
 }
 
 export function createBuilds({ home, radar, selfDir, exec = run, env = {}, now = Date.now }) {
+  const azure = createAzure({ exec, env, home });
   const gh = (args, opts = {}) => exec('gh', args, { env, timeout: 45_000, ...opts });
   const api = async (path) => JSON.parse(await gh(['api', path]));
   const failures = new Map(); // run id -> failure detail; a finished run never changes
 
-  async function localWorkflows(project) {
-    const dir = join(project === 'quartermaster' ? selfDir : join(home, 'projects', project), '.github', 'workflows');
+  async function localWorkflows(project, ado) {
+    const clone = project === 'quartermaster' ? selfDir : join(home, 'projects', project);
     try {
-      return (await readdir(dir)).filter((f) => WORKFLOW.test(f)).sort();
+      return ado
+        ? (await readdir(clone)).filter((f) => ADO_PIPELINE_FILE.test(f)).sort()
+        : (await readdir(join(clone, '.github', 'workflows'))).filter((f) => WORKFLOW.test(f)).sort();
     } catch {
       return [];
     }
@@ -53,13 +61,17 @@ export function createBuilds({ home, radar, selfDir, exec = run, env = {}, now =
     const seen = new Set();
     if (Array.isArray(configured)) {
       for (const w of configured) {
-        if (!REPO.test(w?.repo ?? '') || !WORKFLOW.test(w?.workflow ?? '')) throw new HttpError(500, 'config/deck-builds.json: each workflow needs "repo" (owner/name) and "workflow" (a .yml file name)');
-        watched.push({ repo: w.repo, workflow: w.workflow });
-        seen.add(`${w.repo}/${w.workflow}`);
+        const ado = adoRepoParts(w?.repo);
+        const pipeline = typeof w?.pipeline === 'string' || Number.isInteger(w?.pipeline) ? String(w.pipeline) : null;
+        if (ado ? !(pipeline || WORKFLOW.test(w.workflow ?? '')) : !REPO.test(w?.repo ?? '') || !WORKFLOW.test(w?.workflow ?? '')) {
+          throw new HttpError(500, 'config/deck-builds.json: each workflow needs "repo" (owner/name, or org/project/repo for Azure DevOps) and "workflow" (a .yml file name); an Azure DevOps entry may name a "pipeline" instead');
+        }
+        watched.push(pipeline ? { repo: w.repo, pipeline } : { repo: w.repo, workflow: w.workflow });
+        seen.add(`${w.repo}/${pipeline ?? w.workflow}`);
       }
     }
     for (const r of await radar.repos()) {
-      for (const f of await localWorkflows(r.project)) {
+      for (const f of await localWorkflows(r.project, !!adoRepoParts(r.repo))) {
         if (seen.has(`${r.repo}/${f}`)) continue;
         (!configured && LOOKS_LIKE_RELEASE.test(f) ? watched : unwatched).push({ repo: r.repo, workflow: f });
       }
@@ -87,7 +99,8 @@ export function createBuilds({ home, radar, selfDir, exec = run, env = {}, now =
     return detail;
   }
 
-  async function row({ repo, workflow }) {
+  async function row({ repo, workflow, pipeline }) {
+    if (adoRepoParts(repo)) return azure.pipelineRow({ repo, workflow, pipeline });
     const base = { repo, workflow };
     try {
       const { workflow_runs: runs } = await api(`repos/${repo}/actions/workflows/${workflow}/runs?per_page=5`);
