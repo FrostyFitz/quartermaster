@@ -163,6 +163,19 @@ assert_no_grep "ci --no-audit" "$TMP_ROOT/build/npm.log" "a source change alone 
 deck "$home" "$d" stop >/dev/null
 pass "dependencies install and the UI builds only when missing or stale"
 
+# The stale check must work on the system bash (3.2 on macOS: no mapfile, empty arrays unbound).
+if [ -x /bin/bash ]; then
+  : >"$TMP_ROOT/build/npm.log"
+  sleep 1
+  : >"$d/src/app.tsx"
+  FM_HOME="$home" FM_DECK_DIR_OVERRIDE="$d" PATH="$fakebin:$PATH" /bin/bash "$DECK_BIN" start >"$TMP_ROOT/build/sys.out" 2>&1 || fail "start under /bin/bash failed"
+  STARTED+=("$(cat "$home/state/deck/pid")")
+  assert_no_grep "mapfile" "$TMP_ROOT/build/sys.out" "the stale check avoids mapfile"
+  assert_grep "run build" "$TMP_ROOT/build/npm.log" "a newer source rebuilds under /bin/bash with no extensions"
+  deck "$home" "$d" stop >/dev/null
+  pass "the rebuild check works under the system bash"
+fi
+
 # --- arguments ---------------------------------------------------------------
 
 rc=0
