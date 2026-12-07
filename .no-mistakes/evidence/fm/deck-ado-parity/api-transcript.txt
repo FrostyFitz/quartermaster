@@ -1,0 +1,35 @@
+== az signed in (fake az) ==
+200  detail ADO PR 8 (conflicts, changes requested)
+     -> https://dev.azure.com/acme-org/Firmware%20DevOps/_git/firmware/pullrequest/8
+200  add tag "triage" to work item 101
+     -> {"ok":true}
+200  comment on PR 7
+     -> {"ok":true}
+200  close work item 102
+     -> {"ok":true}
+200  approve PR 7
+     -> {"ok":true}
+200  re-run failed checks on PR 8
+     -> {"ok":true,"rerun":2}
+400  approve a work item (unsupported)
+     -> only a pull request can be approved
+409  merge PR 8 (not opened by this home's workers)
+     -> Only a pull request that one of this home’s workers opened can be merged from the deck. Merge this one on Azure DevOps, or ask Quartermaster to.
+409  merge GitHub PR acme/webapp#44 (same refusal, GitHub wording)
+     -> Only a pull request that one of this home’s workers opened can be merged from the deck. Merge this one on GitHub, or ask Quartermaster to.
+201  create from Radar on ADO repo
+     -> https://dev.azure.com/acme-org/Firmware%20DevOps/_workitems/edit/150
+
+== az missing (spawn az ENOENT) ==
+200  GET /api/radar (ADO repo errors)
+     -> {"generated":"2026-12-07T15:26:46.085Z","repos":[{"repo":"acme-org/Firmware DevOps/firmware","project":"firmware","forge":"azure","forgeName":"Azure DevOps","ca
+502  detail ADO PR 7
+     -> The Azure CLI (az) is not installed. Install it, then run: az extension add --name azure-devops
+502  approve ADO PR 7
+     -> The Azure CLI (az) is not installed. Install it, then run: az extension add --name azure-devops
+502  create on ADO repo
+     -> The Azure CLI (az) is not installed. Install it, then run: az extension add --name azure-devops
+200  detail GitHub issue acme/webapp#12 (unaffected)
+     -> https://github.com/acme/webapp/issues/12
+200  GET /api/builds
+     -> {"generatedAt":"2026-12-07T15:26:17.527Z","source":"config","rows":[{"repo":"acme-org/Firmware DevOps/firmware","workflow":"13","state":"error","error":"The Azu

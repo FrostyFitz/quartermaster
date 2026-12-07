@@ -1,0 +1,96 @@
+▶ remotes and item URLs
+  ✔ https, ssh and legacy visualstudio.com remotes are all one repository (0.93625ms)
+  ✔ a GitHub remote, a lookalike host and an unsafe name are not Azure DevOps (0.16575ms)
+  ✔ pull request and work item URLs parse in either host spelling and canonicalise to one (0.484125ms)
+✔ remotes and item URLs (1.975167ms)
+▶ small helpers
+  ✔ htmlText turns work item HTML into plain text (0.161625ms)
+  ✔ reviewOf: any negative vote asks for changes, a positive vote approves, groups and declined reviewers do not count (0.183542ms)
+  ✔ checksOf counts only build and status policies (0.138208ms)
+✔ small helpers (0.587791ms)
+▶ list
+  ✔ work items and pull requests of the repository, each tagged with its repo, with the same fields GitHub items have (10.708958ms)
+  ✔ a repository that does not own its project’s work items lists pull requests only and never queries work items (0.865333ms)
+  ✔ `az boards query` prints nothing for zero rows, which is an empty list (0.229541ms)
+  ✔ the WIQL names the project literally and escapes it, and the window comes from config/deck-ado.json (3.678916ms)
+✔ list (15.725625ms)
+▶ detail
+  ✔ a pull request has its description, comments, file threads, reviewers with votes, policy status and mergeability (0.877875ms)
+  ✔ an approved pull request shows the reviewer group apart from people (0.460667ms)
+  ✔ a work item has plain-text description, assignee and discussion (0.504583ms)
+  ✔ a pull request or work item from another repository or project is a 404, not a leak (0.383667ms)
+✔ detail (2.300666ms)
+▶ actions
+  ✔ tags are added to and removed from a work item in one update, case-insensitively and without duplicates (0.779625ms)
+  ✔ tags on a pull request go through its labels resource, one call per tag (3.915791ms)
+  ✔ a comment on a pull request is a new thread, and on a work item a discussion entry (3.81325ms)
+  ✔ close and reopen: a pull request is abandoned or made active again; a work item goes to the type’s done or in-progress state (0.625541ms)
+  ✔ an action the item cannot take is a 400 with a plain reason (0.452042ms)
+  ✔ approve casts the approve vote (0.336042ms)
+  ✔ re-run queues only the failed build policies; with none failed it is a 409 (0.618541ms)
+  ✔ a bad number or repository is refused before any call (0.495667ms)
+✔ actions (11.199958ms)
+▶ create
+  ✔ a work item of the first type the project offers from Issue, User Story, Product Backlog Item, returning its URL (1.854542ms)
+  ✔ the configured type wins and is used without asking the project what it offers (1.377791ms)
+  ✔ a missing title, a bad tag list and a broken config are refused (1.166334ms)
+✔ create (4.495084ms)
+▶ az missing or signed out
+  ✔ ENOENT gives a 502 that names the fix on every operation (1.282875ms)
+  ✔ ERROR: 'devops' is misspelled or not rec gives a 502 that names the fix on every operation (0.762417ms)
+  ✔ ERROR: Please run "az login" to setup ac gives a 502 that names the fix on every operation (0.874375ms)
+  ✔ TF400813: The user is not authorized to  gives a 502 that names the fix on every operation (0.794042ms)
+✔ az missing or signed out (3.848375ms)
+▶ pipelines
+  ✔ a pipeline named by its yaml file reports its latest run, and a red one carries the failing stage, task and error (0.821459ms)
+  ✔ the definition a yaml file maps to is found once, then shown by id on later refreshes (0.367459ms)
+  ✔ a green pipeline named by id has no failure, and an unknown file is an error row not a crash (0.436ms)
+✔ pipelines (1.692ms)
+▶ a home with GitHub and Azure DevOps projects
+  ✔ both forges’ repositories are listed, each with its forge, and neither has an error (1830.424791ms)
+  ✔ open PRs and work items from both are listed, each tagged with its own repo (2.173375ms)
+  ✔ the worker’s ADO PR is matched to its task and shown as ready for review (1.86475ms)
+  ✔ an ADO PR’s detail has reviewers, policy runs and no merge blocker when a worker opened it (1.887542ms)
+  ✔ a work item’s detail and a missing item are served and refused like a GitHub issue’s (2.146083ms)
+✔ a home with GitHub and Azure DevOps projects (3573.950833ms)
+▶ actions on Azure DevOps items
+  ✔ tag, comment, close, approve and re-run reach az and refresh the list afterwards (254.975375ms)
+  ✔ an action the item does not support is a 400 with the reason (0.882542ms)
+  ✔ queueing a work item files a backlog item that carries its URL and calls it a work item (463.704666ms)
+✔ actions on Azure DevOps items (2370.615667ms)
+▶ create from Radar on an ADO repository
+  ✔ creates a work item and returns its URL and the repository that lists it (1962.776125ms)
+✔ create from Radar on an ADO repository (1962.855792ms)
+▶ merging an ADO PR
+  ✔ a PR one of this home’s workers opened goes through bin/fm-pr-merge.sh with its task and canonical URL (2697.6875ms)
+  ✔ the script’s refusal is shown as it is for GitHub (2889.610208ms)
+  ✔ a PR this home’s workers did not open is refused with the GitHub wording and the forge’s own name, and nothing runs (2974.985ms)
+  ✔ mergeBlocker names the forge and defaults to GitHub (0.094917ms)
+✔ merging an ADO PR (8562.489708ms)
+▶ az missing or signed out
+  ✔ ADO repositories say how to fix it, GitHub is unaffected, and no route crashes (3625.338792ms)
+  ✔ signed out names `az login` (3024.649875ms)
+✔ az missing or signed out (6650.092375ms)
+▶ ADO URLs in records
+  ✔ a backlog record’s ADO PR and work item URLs are found in either host spelling, canonical and lower-case (0.084208ms)
+✔ ADO URLs in records (0.115125ms)
+✔ a legacy DefaultCollection URL in a record is the same canonical reference (0.048625ms)
+▶ build board with an Azure DevOps pipeline
+  ✔ without a config it watches the release-looking pipeline file in the ADO clone and lists the other as not watched (2.329625ms)
+  ✔ a configured pipeline row is green or red, and red names the failing stage and task (2.055583ms)
+  ✔ a bad ADO entry is a config error, and a signed-out az is an error row (2.662083ms)
+✔ build board with an Azure DevOps pipeline (7.132666ms)
+✔ PR and issue URLs in a known repo become Radar addresses (0.532959ms)
+✔ unknown repo and non-PR/issue URLs stay on GitHub (0.215958ms)
+✔ Azure DevOps PR and work item URLs open the matching Radar item, in either host spelling (0.09225ms)
+✔ an ADO work item opens under the first repository of its project, and its number cannot collide with a PR’s (0.088ms)
+✔ ADO URLs of an unknown organisation, project or repository, and non-item pages, stay on Azure DevOps (0.050041ms)
+✔ a just-created item is selected under its repository’s forge: an Azure DevOps work item is #wi<n>, a GitHub issue #<n> (0.088959ms)
+ℹ tests 58
+ℹ suites 15
+ℹ pass 58
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 23204.124125
