@@ -7,7 +7,8 @@ It reads the home's own records through the existing `bin/` tools and never keep
 ## Run it
 
 You need Node 22.12 or newer and npm.
-Radar also needs the GitHub CLI (`gh`) signed in as you; the deck stores no token.
+Radar also needs the GitHub CLI (`gh`) signed in as you, and for projects in Azure DevOps the Azure CLI (`az`) with its `azure-devops` extension signed in as you (`az extension add --name azure-devops`, then `az login`); the deck stores no token.
+When `az` is missing or signed out, the Azure DevOps repositories say how to fix it and everything else keeps working.
 
 ```sh
 bin/fm-deck.sh start      # installs and builds on first use, then prints the address
@@ -28,8 +29,8 @@ Nothing installs a service or starts it for you.
 | Workers | Every worker's state and pull request, read-only, with three plain lines on each card: Why (the first sentence of its instructions' Captain's intent, else its title), What happened (its last few status reports in plain words) and Next (from its current state: waiting on you, pull request ready, still working). Built from `data/<task>/brief.md` and `state/<task>.status` with no model calls; the task id shows only on hover. For a worker whose harness is `claude`, its current context size (tokens in its latest turn) and total tokens used, read from that worker's own Claude Code transcript under `~/.claude/projects` (`CLAUDE_CONFIG_DIR` is honored); nothing is shown when the transcript cannot be read, and no spend is shown because the deck applies no prices | `bin/fm-fleet-snapshot.sh --json`, the worker's Claude Code transcript |
 | Queue | The queued backlog in backlog order, with blockers, read-only | `bin/fm-fleet-snapshot.sh --json` |
 | Messages | A message box and an activity feed of your notes, Quartermaster's replies and worker reports | `bin/fm-inbox.sh note`, `receipts` |
-| Radar | Issues and pull requests across every remote-backed project in the home, plus this Quartermaster's own repository | your own `gh` login |
-| Builds | One row per watched release pipeline (a GitHub Actions workflow): passing, failing or running, the latest run's title, time, trigger, branch and who started it, and a link to the run. A failing row adds the failing job and step, the runner's own failure message (for example "The self-hosted runner lost communication with the server") and the first error lines from the failed step's log. Read-only | your own `gh` login, through Radar's repository list |
+| Radar | Issues and pull requests across every remote-backed project in the home, plus this Quartermaster's own repository | your own `gh` and `az` logins |
+| Builds | One row per watched release pipeline (a GitHub Actions workflow or an Azure DevOps pipeline): passing, failing or running, the latest run's title, time, trigger, branch and who started it, and a link to the run. A failing row adds the failing job (for Azure DevOps the failing stage) and step, the runner's own failure message (for example "The self-hosted runner lost communication with the server") and the first error lines from the failed step's log. Read-only | your own `gh` and `az` logins, through Radar's repository list |
 | Review | Reports, plans and write-ups Quartermaster publishes for you: an overall read, what is working, findings ranked by severity and pinned to the lines or screenshot spot they describe, questions you ask about any selected text with Quartermaster's reply under it, and answer buttons for an open decision | `data/reviews/` ([`docs/reviews.md`](../docs/reviews.md)), `bin/fm-inbox.sh note`, `receipts`, `bin/fm-captain-hold.sh` |
 | Deliverables | Every file Quartermaster has sent you (builds such as an Android .aab, icons, videos, reports), newest first, with a project filter, a Download button, and an inline preview for images, PDFs and markdown. An entry whose file was moved or deleted is marked and offers no download | `data/deliverables.jsonl`, written by `bin/fm-deliver.sh` |
 | Notifications | Turns phone push on or off for this device, sends a test, and says how many devices are subscribed | `/api/push` |
@@ -70,10 +71,16 @@ Watched pipelines are listed in `config/deck-builds.json` in the home (the `conf
 { "workflows": [{ "repo": "owner/name", "workflow": "android-release-build.yml" }] }
 ```
 
-Without that file, the deck watches every workflow file whose name contains `release`, `deploy`, `publish` or `build` in the clones of Radar's repositories, and the page lists the other workflow files under "Not watched".
+An Azure DevOps pipeline names its repository as `org/project/repo` and gives either the definition (`pipeline`, a name or id) or the `azure-pipelines*.yml` file it runs (`workflow`):
+
+```json
+{ "workflows": [{ "repo": "org/Project Name/repo", "pipeline": "firmware-release" }, { "repo": "org/Project Name/repo", "workflow": "azure-pipelines-release.yml" }] }
+```
+
+Without that file, the deck watches every workflow file whose name contains `release`, `deploy`, `publish` or `build` in the clones of Radar's repositories (`azure-pipelines*.yml` files in the root of an Azure DevOps clone), and the page lists the other workflow files under "Not watched".
 With the file, exactly its list is watched.
 A malformed file is reported on the page rather than ignored.
-The deck asks GitHub for the five newest runs of each workflow, shows the latest, and for a run still in progress also shows the result of the last finished run.
+The deck asks the forge for the five newest runs of each workflow, shows the latest, and for a run still in progress also shows the result of the last finished run.
 The board is cached for a minute (the Refresh button re-reads), and the details of a failed run are kept because a finished run never changes.
 Re-running jobs is not offered.
 
@@ -83,21 +90,40 @@ A three-column workbench: filters (repository, kind, state, label, author, miles
 The filters and the open item live in the address, so a view can be linked.
 A pull request that Quartermaster recorded as ready for you carries a "Ready for you" flag.
 An item's milestone shows on its card and detail; the Milestone filter picks one milestone or "No milestone".
-An issue or pull request shows as Queued, In progress or Ready, naming the task, whenever any backlog item or worker mentions its GitHub URL in its title, body or links (or a worker recorded the pull request), however the work was started; the Queue for a worker button creates a task with the same effect.
+An issue or pull request shows as Queued, In progress or Ready, naming the task, whenever any backlog item or worker mentions its GitHub or Azure DevOps URL in its title, body or links (or a worker recorded the pull request), however the work was started; the Queue for a worker button creates a task with the same effect.
 On a phone the columns become one: the list, then the item full width.
 
-Radar lists the projects in `projects/` that have a GitHub remote (a `local-only` project has none) and this Quartermaster's own repository, newest 100 issues and 100 pull requests each.
+Radar lists the projects in `projects/` that have a GitHub or Azure DevOps remote (a `local-only` project has none) and this Quartermaster's own repository, newest 100 issues and 100 pull requests each.
+A repository is named `owner/name` on GitHub and `org/project/repo` on Azure DevOps (`dev.azure.com`, `ssh.dev.azure.com` and legacy `visualstudio.com` remotes are all recognised), and each item is tagged with its own repository.
 It acts only on those repositories.
-"New issue" opens a form (repository, title, markdown description, labels that repository already has) and creates the issue through `gh issue create`; the new issue is then selected in the list with its URL.
+"New issue" opens a form (repository, title, markdown description, labels that repository already has) and creates the issue through `gh issue create` (for Azure DevOps, see below); the new issue is then selected in the list with its URL.
 
 | Action | How |
 | --- | --- |
-| New issue, label, close, reopen, comment, approve, re-run failed checks | `gh`, as you; GitHub's own refusal text is shown as is |
+| New issue, label, close, reopen, comment, approve, re-run failed checks | `gh` (GitHub) or `az` (Azure DevOps), as you; the forge's own refusal text is shown as is |
 | Queue for a worker | `bin/fm-tasks-axi.sh add` with the issue URL; it files a backlog item and never starts a worker |
 | Merge | `bin/fm-pr-merge.sh`, only for a pull request one of this home's workers opened, after you type its `owner/repo#number`; the script's refusal (red or unreported check, held task) is shown |
 | Summary | A request in the inbox that Quartermaster answers with `bin/fm-inbox.sh reply`; the reply is cached under `state/deck/summaries/`. Every view works without it |
 
-The GitHub calls are in `server/github.mjs` behind a small provider shape (`parseRemote`, `list`, `detail`, `act`, `createIssue`), so another forge is one more file.
+The GitHub calls are in `server/github.mjs` and the Azure DevOps calls in `server/azure.mjs`, behind one small provider shape (`parseRemote`, `list`, `detail`, `act`, `createIssue`), so another forge is one more file.
+Each repository uses the provider that recognises its `origin` remote.
+
+On Azure DevOps:
+
+- The "issues" are the project's work items, listed under the first registered repository of that project and tagged by their own repository's name there, and a work item is selected as `repo#wi<number>` because pull requests and work items share no number space.
+  The list holds the work items changed in the last 14 days (newest 100) and the newest 100 pull requests, and reads the policy status of the 40 newest active ones.
+- The pull request detail shows its description, comment threads, reviewers with their votes, build and status policies, and whether it merges cleanly; labels are the pull request's labels or the work item's tags.
+- Close and reopen abandon or reactivate a pull request, and move a work item to its type's done or in-progress state.
+  Re-run failed checks re-queues the failed build policies.
+  An action Azure DevOps cannot do for an item (approving a work item, reopening a completed pull request) is refused with a plain reason.
+- "New issue" creates a work item of the type set for the project in `config/deck-ado.json`, else the first of Issue, User Story and Product Backlog Item that the project offers.
+- Merging still goes through `bin/fm-pr-merge.sh`, and a pull request that none of this home's workers opened is refused with the same message as on GitHub, naming Azure DevOps.
+
+Optional `config/deck-ado.json` sets those per project:
+
+```json
+{ "org/Project Name": { "workItemType": "Issue", "workItemDays": 14 } }
+```
 
 The top bar names the home by the agent name in `config/agent.md`, or by the home's folder name when none is set.
 Outside Radar, the deck writes only an inbox note, through `bin/fm-inbox.sh note` (a message, a question about a review item, or your reply to a worker's question, which Quartermaster relays), a keyed answer to a decision, through `bin/fm-captain-hold.sh answers` (a button on a review item, or a reply or Drop it on Waiting on you), the item's own `responses.json`, and a list of dismissed pull requests kept in this browser's local storage; it never spawns, stops or types into workers, and merges only through Radar's guarded action.
@@ -158,7 +184,7 @@ npm run build        # writes dist/, which the server serves
 ```
 
 `npm test` builds fixture homes through the real `bin/` tools and never touches a real home.
-Radar tests use a stand-in `gh` (`test/fake-gh.mjs`), so nothing reaches GitHub.
+Radar tests use a stand-in `gh` (`test/fake-gh.mjs`) and a stand-in `az` (`test/fake-az.mjs`), so nothing reaches GitHub or Azure DevOps.
 `node test/serve-fixture.mjs` serves the built UI over such a fixture for looking at it and taking screenshots.
 `npm run dev` serves the UI with hot reload and proxies the API to a deck already running on port 4390.
 `tests/fm-deck.test.sh` covers `bin/fm-deck.sh`.

@@ -5,7 +5,7 @@ import { postJson } from '../../lib/api';
 import type { Radar } from '../../lib/types';
 import { LabelChip } from './bits';
 
-export interface CreatedIssue { repo: string; number: number; url: string }
+export interface CreatedIssue { repo: string; number: number; url: string; kind: 'issue' }
 
 const field = 'min-h-10 w-full rounded-md border border-border bg-card px-2.5 text-[13px] text-text focus:border-accent';
 
@@ -44,7 +44,8 @@ export function NewIssueDialog({ radar, repo: initial, onClose, onCreated }: { r
                 {radar.repos.map((r) => <option key={r.repo} value={r.repo}>{r.repo}</option>)}
               </select>
             </label>
-            {info && !info.canWrite && <p className="text-[12.5px] text-warn-text">You may not have write access here; GitHub will say so if it refuses.</p>}
+            {info?.forge === 'azure' && <p className="text-[12.5px] text-muted">This creates a work item.</p>}
+            {info && !info.canWrite && <p className="text-[12.5px] text-warn-text">You may not have write access here; {info.forgeName ?? 'GitHub'} will say so if it refuses.</p>}
             <label className="space-y-1 text-[12px] font-semibold text-muted">Title
               <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={256} required autoFocus className={`${field} font-normal`} />
             </label>

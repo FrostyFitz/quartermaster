@@ -90,7 +90,7 @@ export function ItemList({ radar, items, selected, filtered, error, loading, hre
               <button type="button" onClick={onClear} className="mt-1 inline-flex min-h-10 items-center gap-2 rounded-md px-3 text-[13px] font-medium text-accent hover:bg-bg-hover"><FilterX size={14} aria-hidden /> Clear filters</button>
             </EmptyState>
           ) : (
-            <EmptyState icon={ListChecks} title={radar && radar.repos.length === 0 ? 'No repositories to watch' : 'Nothing here yet'} hint={radar && radar.repos.length === 0 ? 'Radar reads the projects this home manages that have a GitHub remote.' : 'New issues and pull requests show up as soon as GitHub reports them.'} />
+            <EmptyState icon={ListChecks} title={radar && radar.repos.length === 0 ? 'No repositories to watch' : 'Nothing here yet'} hint={radar && radar.repos.length === 0 ? 'Radar reads the projects this home manages that have a GitHub or Azure DevOps remote.' : 'New issues and pull requests show up as soon as the forge reports them.'} />
           )
         ) : (
           <ul className="flex flex-col gap-2">
@@ -104,7 +104,7 @@ export function ItemList({ radar, items, selected, filtered, error, loading, hre
       </div>
       <div className="flex shrink-0 items-center gap-2 px-4 pb-3 pt-2 text-[12px] text-muted">
         <span aria-live="polite">{radar ? `${items.length} shown of ${radar.items.length}` : ''}</span>
-        <button type="button" onClick={onRefresh} aria-label="Refresh from GitHub" title="Refresh from GitHub" className="ml-auto flex h-10 w-10 items-center justify-center rounded-md text-muted hover:bg-bg-hover hover:text-text">
+        <button type="button" onClick={onRefresh} aria-label="Refresh from the forge" title="Refresh from the forge" className="ml-auto flex h-10 w-10 items-center justify-center rounded-md text-muted hover:bg-bg-hover hover:text-text">
           <RefreshCw size={14} aria-hidden className={refreshing ? 'animate-spin' : ''} />
         </button>
       </div>

@@ -65,6 +65,8 @@ export interface Inbox {
 export interface RadarRepo {
   repo: string;
   project: string;
+  forge?: string;
+  forgeName?: string;
   canWrite: boolean;
   labels: RadarLabel[];
   error: string | null;
@@ -77,6 +79,7 @@ export interface RadarLabel {
 export interface RadarItem {
   repo: string;
   project: string;
+  forge?: string;
   kind: 'issue' | 'pr';
   number: number;
   title: string;
@@ -120,6 +123,7 @@ export interface RadarDetail extends RadarItem {
   timeline: TimelineEntry[];
   summary: Summary;
   head?: string;
+  reviewers?: { name: string | null; vote: number; verdict: string; required: boolean; group: boolean }[];
   checkRuns?: { name: string; result: 'pass' | 'fail' | 'pending'; detail: string; url: string | null }[];
   threads?: { resolved: boolean; outdated: boolean; path: string; line: number | null; comments: { at: string; who: string | null; body: string }[] }[];
 }
