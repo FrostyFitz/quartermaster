@@ -5,8 +5,8 @@
 // request. The stored path is a real path; it is resolved again on every read and must
 // still be the same regular file, so a file that was moved, deleted or swapped for a link
 // elsewhere is shown as missing and never served.
-import { createReadStream } from 'node:fs';
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { HttpError } from './records.mjs';
 
@@ -77,15 +77,26 @@ export function createDeliverables({ home, env = {} }) {
     if (typeof id !== 'string' || !ID.test(id)) throw new HttpError(404, 'no such deliverable');
     const e = (await entries()).find((x) => x.id === id);
     if (!e) throw new HttpError(404, 'no such deliverable');
-    const size = await present(e);
-    if (size === null) throw new HttpError(410, 'this file has been moved or deleted');
+    // Open once and serve that descriptor: a swap after this point cannot change which file is streamed.
+    const gone = new HttpError(410, 'this file has been moved or deleted');
+    let fh, size;
+    try {
+      if ((await realpath(e.path)) !== e.path) throw gone;
+      fh = await open(e.path, constants.O_RDONLY | constants.O_NOFOLLOW);
+      const [s, at] = await Promise.all([fh.stat(), stat(e.path)]);
+      if (!s.isFile() || s.dev !== at.dev || s.ino !== at.ino) throw gone;
+      size = s.size;
+    } catch (err) {
+      await fh?.close();
+      throw err instanceof HttpError ? err : gone;
+    }
     const preview = PREVIEW[extname(e.path).toLowerCase()];
-    if (inline && !preview) throw new HttpError(415, 'this file type has no preview; download it instead');
-    if (inline && preview[1] === 'markdown' && size > MAX_MARKDOWN_PREVIEW) throw new HttpError(413, 'too large to preview; download it instead');
+    if (inline && !preview) { await fh.close(); throw new HttpError(415, 'this file type has no preview; download it instead'); }
+    if (inline && preview[1] === 'markdown' && size > MAX_MARKDOWN_PREVIEW) { await fh.close(); throw new HttpError(413, 'too large to preview; download it instead'); }
     const name = basename(e.path).replace(/[^\x20-\x7e]|["\\]/g, '_');
     return {
       size,
-      stream: () => createReadStream(e.path),
+      stream: () => fh.createReadStream(),
       type: inline ? preview[0] : 'application/octet-stream',
       disposition: inline ? 'inline' : `attachment; filename="${name}"`,
       pdf: inline && preview[1] === 'pdf',

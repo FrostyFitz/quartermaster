@@ -12,28 +12,30 @@ export function useResource<T>(path: string | null, intervalMs = 10_000): Resour
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const alive = useRef(true);
+  // Bumped by every load and on cleanup, so only the newest request may apply its result.
+  const latest = useRef(0);
 
   const load = useCallback(async () => {
     if (!path) return;
+    const mine = ++latest.current;
+    const current = () => mine === latest.current;
     try {
       const res = await fetch(path, { headers: { accept: 'application/json' } });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? `request failed (${res.status})`);
-      if (!alive.current) return;
+      if (!current()) return;
       setData(body as T);
       setError(null);
     } catch (e) {
-      if (!alive.current) return;
+      if (!current()) return;
       // fetch() rejects with a TypeError when the server cannot be reached at all.
       setError(e instanceof TypeError ? "Can't reach the deck. Check that bin/fm-deck.sh status shows it running." : e instanceof Error ? e.message : String(e));
     } finally {
-      if (alive.current) setLoading(false);
+      if (current()) setLoading(false);
     }
   }, [path]);
 
   useEffect(() => {
-    alive.current = true;
     setData(null);
     setError(null);
     setLoading(!!path);
@@ -44,7 +46,7 @@ export function useResource<T>(path: string | null, intervalMs = 10_000): Resour
     const onVisible = () => document.visibilityState === 'visible' && void load();
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      alive.current = false;
+      latest.current++;
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };

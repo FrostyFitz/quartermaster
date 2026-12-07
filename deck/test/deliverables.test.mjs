@@ -94,4 +94,18 @@ describe('deliverables shelf', () => {
     assert.equal((await list()).find((i) => i.id === notes.id).missing, true);
     assert.equal((await get(`/api/deliverables/${notes.id}/file`)).status, 410);
   });
+
+  test('a file swapped for a link after validation still streams the validated file', async () => {
+    const doc = join(files, 'swap.pdf');
+    writeFileSync(doc, '%PDF-original');
+    deliver(doc, '--title', 'Swap');
+    const swap = (await list()).find((i) => i.title === 'Swap');
+    const records = createRecords({ root: ROOT, home: fixture.home, env: fixture.env });
+    const f = await records.deliverables.file(swap.id);
+    rmSync(doc);
+    symlinkSync(join(home(), 'secret.txt'), doc);
+    let body = '';
+    for await (const chunk of f.stream()) body += chunk;
+    assert.equal(body, '%PDF-original');
+  });
 });
