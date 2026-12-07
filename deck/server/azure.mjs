@@ -223,15 +223,25 @@ export function createAzure({ exec, env = {}, home, az = 'az' }) {
   }
 
   // ---- pipelines -----------------------------------------------------------
+  const defIds = new Map(); // `org/project/repo|workflow` -> definition id; found by scanning every definition, so kept
   async function findDefinition(t, { workflow, pipeline }) {
     if (pipeline !== undefined) {
       const id = /^\d+$/.test(String(pipeline)) ? ['--id', String(pipeline)] : ['--name', String(pipeline)];
       return json(['pipelines', 'show', ...id, ...scope(t)]);
     }
+    const key = `${t.org}/${t.project}/${t.repo}|${workflow.toLowerCase()}`;
+    if (defIds.has(key)) {
+      const full = await json(['pipelines', 'show', '--id', String(defIds.get(key)), ...scope(t)]).catch(() => null);
+      if (full?.process?.yamlFilename?.replace(/^\//, '').toLowerCase() === workflow.toLowerCase()) return full;
+      defIds.delete(key);
+    }
     const defs = (await json(['pipelines', 'list', '--repository', t.repo, '--repository-type', 'tfsgit', ...scope(t)])) ?? [];
     for (const d of defs) {
       const full = await json(['pipelines', 'show', '--id', String(d.id), ...scope(t)]);
-      if (full?.process?.yamlFilename?.replace(/^\//, '').toLowerCase() === workflow.toLowerCase()) return full;
+      if (full?.process?.yamlFilename?.replace(/^\//, '').toLowerCase() === workflow.toLowerCase()) {
+        defIds.set(key, full.id);
+        return full;
+      }
     }
     return null;
   }

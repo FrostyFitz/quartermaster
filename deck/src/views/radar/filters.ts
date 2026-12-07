@@ -1,4 +1,4 @@
-import type { RadarItem } from '../../lib/types';
+import type { RadarItem, RadarRepo } from '../../lib/types';
 
 export interface Filters {
   repo: string;
@@ -53,6 +53,9 @@ export function activeCount(f: Filters): number {
 
 /** An item's address in the page URL. An Azure DevOps work item shares numbers with pull requests, so it is `#wi<n>`. */
 export const itemKey = (i: Pick<RadarItem, 'repo' | 'number' | 'kind' | 'forge'>) => `${i.repo}#${i.forge === 'azure' && i.kind === 'issue' ? 'wi' : ''}${i.number}`;
+
+/** The address of an item just created, which carries no forge of its own: its repository's forge decides the `wi` prefix. */
+export const createdKey = (i: Pick<RadarItem, 'repo' | 'number' | 'kind'>, repos: Pick<RadarRepo, 'repo' | 'forge'>[]) => itemKey({ ...i, forge: repos.find((r) => r.repo === i.repo)?.forge });
 
 export function applyFilters(items: RadarItem[], f: Filters, now = Date.now()): RadarItem[] {
   const q = f.q.trim().toLowerCase();

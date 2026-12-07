@@ -248,7 +248,7 @@ export function WaitingView() {
       )}
       {mergeFor && (() => {
         const target = parsePr(mergeFor.url);
-        return target ? <MergePrDialog pr={mergeFor} target={target} onClose={() => setMergeFor(null)} onMerged={() => { setMerged(new Set(merged).add(mergeFor.url)); setMergeFor(null); fleet.refresh(); }} /> : null;
+        return target ? <MergePrDialog pr={mergeFor} target={{ ...target, repo: repos.find((r) => r.toLowerCase() === target.repo.toLowerCase()) ?? target.repo }} onClose={() => setMergeFor(null)} onMerged={() => { setMerged(new Set(merged).add(mergeFor.url)); setMergeFor(null); fleet.refresh(); }} /> : null;
       })()}
       {f && (f.waiting.decisions.length > 0 || Object.keys(answered).length > 0) && (
         <section aria-labelledby="sec-decisions">

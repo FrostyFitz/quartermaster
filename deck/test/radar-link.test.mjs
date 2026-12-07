@@ -42,3 +42,12 @@ test('ADO URLs of an unknown organisation, project or repository, and non-item p
   assert.equal(radarHref('https://dev.azure.com/acme-org/Firmware%20DevOps/_build/results?buildId=9', ado), null);
   assert.equal(radarHref('https://dev.azure.com/acme-org/Firmware%20DevOps/_workitems/edit/101', repos), null);
 });
+
+const fout = join(mkdtempSync(join(tmpdir(), 'qm-rf-')), 'f.mjs');
+await build({ entryPoints: [join(deck, 'src/views/radar/filters.ts')], bundle: true, platform: 'node', format: 'esm', outfile: fout, logLevel: 'silent' });
+const { createdKey } = await import(pathToFileURL(fout));
+test('a just-created item is selected under its repository’s forge: an Azure DevOps work item is #wi<n>, a GitHub issue #<n>', () => {
+  const rs = [{ repo: 'acme/webapp', forge: 'github' }, { repo: 'acme-org/Firmware DevOps/firmware', forge: 'azure' }];
+  assert.equal(createdKey({ repo: 'acme-org/Firmware DevOps/firmware', number: 101, kind: 'issue' }, rs), 'acme-org/Firmware DevOps/firmware#wi101');
+  assert.equal(createdKey({ repo: 'acme/webapp', number: 12, kind: 'issue' }, rs), 'acme/webapp#12');
+});

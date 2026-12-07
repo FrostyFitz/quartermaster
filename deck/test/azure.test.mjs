@@ -283,6 +283,18 @@ describe('pipelines', () => {
     assert.deepEqual([row.failure.job, row.failure.step, row.failure.annotations], ['Release', 'Sign the image', ['No signing key in the vault']]);
   });
 
+  test('the definition a yaml file maps to is found once, then shown by id on later refreshes', async () => {
+    const { az, calls } = make();
+    await az.pipelineRow({ repo: REPO, workflow: 'azure-pipelines-release.yml' });
+    const shows = only(calls, 'pipelines', 'show').length;
+    calls.length = 0;
+    const row = await az.pipelineRow({ repo: REPO, workflow: 'azure-pipelines-release.yml' });
+    assert.equal(row.name, 'firmware-release');
+    assert.deepEqual(only(calls, 'pipelines', 'list'), []);
+    assert.equal(only(calls, 'pipelines', 'show').length, 1);
+    assert.ok(shows >= 1);
+  });
+
   test('a green pipeline named by id has no failure, and an unknown file is an error row not a crash', async () => {
     const { az } = make();
     const ok = await az.pipelineRow({ repo: REPO, pipeline: '13' });

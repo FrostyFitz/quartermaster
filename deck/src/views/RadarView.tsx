@@ -5,7 +5,7 @@ import { useResource } from '../lib/api';
 import { navigate, useSearch } from '../lib/router';
 import { deckPaths } from '../lib/paths';
 import type { Radar, RadarDetail, RadarItem } from '../lib/types';
-import { applyFilters, activeCount, DEFAULTS, itemKey, parseFilters, writeFilters, type Filters } from './radar/filters';
+import { applyFilters, activeCount, createdKey, DEFAULTS, itemKey, parseFilters, writeFilters, type Filters } from './radar/filters';
 import { FilterPanel, SearchBox } from './radar/FilterPanel';
 import { ItemDetail } from './radar/ItemDetail';
 import { ItemList } from './radar/ItemList';
@@ -59,7 +59,7 @@ export function RadarView() {
     setCreating(false);
     setCreated(i.url);
     await refresh(); // the forced read makes the new issue part of the list before it is selected
-    go((p) => p.set('sel', itemKey(i)), false);
+    go((p) => p.set('sel', createdKey(i, radar.data?.repos ?? [])), false);
   };
   // Poll the open item quickly while it waits on a summary.
   useAskedPoll(asked, detail.refresh);

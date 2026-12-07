@@ -17,7 +17,7 @@ const ITEMS = [
   /^https?:\/\/(?:[^@/]+@)?([^./]+)\.visualstudio\.com\/(?:DefaultCollection\/)?([^/]+)\/_workitems\/edit\/(\d+)\/?(?:[?#].*)?$/i,
 ];
 /** Every ADO pull request or work item URL in a text, in either host spelling. */
-export const ADO_REF = /https:\/\/(?:dev\.azure\.com\/[^\s/]+|[^\s/.]+\.visualstudio\.com)\/[^\s/]+\/(?:_git\/[^\s/]+\/pullrequest|_workitems\/edit)\/\d+/gi;
+export const ADO_REF = /https:\/\/(?:dev\.azure\.com\/[^\s/]+|[^\s/.]+\.visualstudio\.com(?:\/DefaultCollection)?)\/[^\s/]+\/(?:_git\/[^\s/]+\/pullrequest|_workitems\/edit)\/\d+/gi;
 
 const dec = (s) => {
   try {

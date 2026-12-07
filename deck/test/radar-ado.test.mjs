@@ -211,6 +211,11 @@ describe('ADO URLs in records', () => {
   });
 });
 
+test('a legacy DefaultCollection URL in a record is the same canonical reference', () => {
+  const r = { title: 'see https://acme-org.visualstudio.com/DefaultCollection/Firmware%20DevOps/_workitems/edit/101 and https://acme-org.visualstudio.com/DefaultCollection/Firmware%20DevOps/_git/firmware/pullrequest/7' };
+  assert.deepEqual(refsOf(r).sort(), [PR7.toLowerCase(), 'https://dev.azure.com/acme-org/firmware%20devops/_workitems/edit/101'].sort());
+});
+
 describe('build board with an Azure DevOps pipeline', () => {
   function setup(config) {
     const home = mkdtempSync(join(tmpdir(), 'deck-builds-ado-'));
