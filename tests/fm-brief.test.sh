@@ -1334,6 +1334,27 @@ test_branch_prefix_command_is_shell_safe() {
 
 test_worker_role_scope
 
+# Every ship brief gates implementation on an approved spec and points at the one
+# skill that owns the procedure; a scout builds nothing and a charter is no task.
+test_ship_briefs_carry_the_spec_phase_gate() {
+  local home mode brief
+  home="$TMP_ROOT/spec-phase-home"
+  mkdir -p "$home/data"
+  for mode in no-mistakes direct-PR local-only; do
+    FM_HOME="$home" "$ROOT/bin/fm-brief.sh" "spec-$mode" alpha --mode "$mode" >/dev/null 2>&1 \
+      || fail "fm-brief.sh --mode $mode exited non-zero"
+    brief="$home/data/spec-$mode/brief.md"
+    assert_grep "# Spec phase" "$brief" "$mode ship brief has no spec phase section"
+    assert_grep ".agents/skills/spec-phase/SKILL.md" "$brief" "$mode ship brief does not point at the spec-phase skill"
+    assert_grep "spec-approval" "$brief" "$mode ship brief does not name the approval decision key"
+    assert_grep "before any implementation" "$brief" "$mode ship brief does not gate implementation"
+  done
+  FM_HOME="$home" "$ROOT/bin/fm-brief.sh" spec-scout alpha --scout >/dev/null 2>&1 || fail "fm-brief.sh --scout exited non-zero"
+  assert_no_grep "Spec phase" "$home/data/spec-scout/brief.md" "a scout brief must not carry the spec phase"
+  pass "fm-brief.sh: ship briefs carry the spec-phase gate and scout briefs do not"
+}
+test_ship_briefs_carry_the_spec_phase_gate
+
 # Rule 2 governs file edits rather than pool administration, so every crewmate
 # scaffold must prohibit the administrative act itself. The rule is emitted from
 # one shared string so the ship and scout copies cannot drift apart.

@@ -10,6 +10,8 @@ import { RadarView } from './views/RadarView';
 import { QueueView } from './views/QueueView';
 import { ReviewListView } from './views/ReviewListView';
 import { ReviewView } from './views/ReviewView';
+import { SpecListView } from './views/SpecListView';
+import { SpecView } from './views/SpecView';
 import { WaitingView } from './views/WaitingView';
 import { WorkersView } from './views/WorkersView';
 import { useEffect } from 'react';
@@ -25,10 +27,13 @@ function Routes({ path }: { path: string }) {
     case deckPaths.builds: return <BuildsView />;
     case deckPaths.notifications: return <NotificationsView />;
     case deckPaths.review: return <ReviewListView />;
+    case deckPaths.spec: return <SpecListView />;
     default: {
       const ext = extensions.find((e) => e.path === path);
       if (ext) return <ext.Component />;
       const id = path.startsWith(deckPaths.review + '/') ? decodeURIComponent(path.slice(deckPaths.review.length + 1)) : null;
+      const specId = path.startsWith(deckPaths.spec + '/') ? decodeURIComponent(path.slice(deckPaths.spec.length + 1)) : null;
+      if (specId) return <SpecView key={specId} id={specId} />;
       return id ? <ReviewView key={id} id={id} /> : <WaitingView />;
     }
   }

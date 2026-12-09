@@ -21,7 +21,7 @@ const TYPES = {
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 const WILDCARD = new Set(['0.0.0.0', '::', '[::]', '0:0:0:0:0:0:0:0']);
 const COOKIE = 'qm_deck_token';
-const MAX_BODY = 16 * 1024;
+const MAX_BODY = 256 * 1024; // a spec file may be up to 200 KB
 
 export const isLoopback = (host) => LOOPBACK.has(host) || /^127\./.test(host);
 
@@ -152,7 +152,7 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
         }
       }
 
-      if (req.method === 'POST') {
+      if (req.method === 'POST' || req.method === 'PUT') {
         // A state-changing request must come from this deck's own page.
         const origin = req.headers.origin;
         let originHost = '';
@@ -204,6 +204,19 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
         }
         if (action === 'ask' && req.method === 'POST') return json(res, 201, await records.reviews.ask(id, await readBody(req)));
         if (action === 'answer' && req.method === 'POST') return json(res, 200, await records.reviews.answer(id, await readBody(req)));
+        throw new HttpError(405, 'method not allowed');
+      }
+      const spec = /^\/api\/specs(?:\/([^/]+)(?:\/(approve|changes)|\/files\/([^/]+))?)?$/.exec(url.pathname);
+      if (spec) {
+        const [, id, action, file] = spec;
+        if (!id && req.method === 'GET') return json(res, 200, await records.specs.list());
+        if (id && !action && !file && req.method === 'GET') return json(res, 200, await records.specs.get(id));
+        if (file && req.method === 'PUT') {
+          const b = await readBody(req);
+          return json(res, 200, await records.specs.save(id, file, b.content, b.baseHash));
+        }
+        if (action === 'approve' && req.method === 'POST') return json(res, 200, await records.specs.approve(id, await readBody(req)));
+        if (action === 'changes' && req.method === 'POST') return json(res, 201, await records.specs.requestChanges(id, await readBody(req)));
         throw new HttpError(405, 'method not allowed');
       }
       const deliv = /^\/api\/deliverables(?:\/([^/]+)\/file)?$/.exec(url.pathname);

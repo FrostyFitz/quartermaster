@@ -226,3 +226,23 @@ export interface Builds {
   rows: BuildRow[];
   unwatched: { repo: string; workflow: string }[];
 }
+
+export type SpecState = 'draft' | 'awaiting' | 'approved';
+export type SpecFileName = 'spec' | 'architecture' | 'program';
+export interface SpecSummary {
+  id: string;
+  title: string;
+  project: string | null;
+  issue: string | null;
+  decision: string | null;
+  state: SpecState;
+  rev: string;
+  updated: string | null;
+}
+export interface SpecList {
+  items: SpecSummary[];
+  open: number;
+}
+export interface SpecItem extends SpecSummary {
+  files: Record<SpecFileName, { content: string; hash: string }>;
+}

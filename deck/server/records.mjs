@@ -7,6 +7,7 @@ import { ADO_REF, canonicalAdoUrl } from './forge-urls.mjs';
 import { createHolds } from './holds.mjs';
 import { createDeliverables } from './deliverables.mjs';
 import { createReviews } from './reviews.mjs';
+import { createSpecs } from './specs.mjs';
 import { prReady, workerSummary } from './summaries.mjs';
 import { workerUsage } from './usage.mjs';
 
@@ -214,6 +215,7 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {}, clau
     return sendNote(text, `decision-${task}`.slice(0, 80)).then(() => ({}), () => ({ notified: false, warning: 'Your answer is recorded, but Quartermaster could not be notified; ask it to act on it.' }));
   }
   const reviews = createReviews({ home, env, sendNote, receipts, holds, notifyDecision });
+  const specs = createSpecs({ home, env, sendNote, holds, notifyDecision });
 
   // Reply to a decision held for the owner, or drop it: either way the words close the held task.
   async function answerDecision(task, text, drop, option) {
@@ -233,5 +235,5 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {}, clau
     return { ok: true, answer, ...note };
   }
   const deliverables = createDeliverables({ home, env });
-  return { fleet, receipts, sendNote, refresh, reviews, deliverables, answerDecision };
+  return { fleet, receipts, sendNote, refresh, reviews, specs, deliverables, answerDecision };
 }

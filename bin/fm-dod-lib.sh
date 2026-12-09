@@ -122,6 +122,19 @@ Project instructions still govern the work wherever they do not conflict with th
 EOF
 }
 
+# fm_spec_phase_block owns the one-paragraph spec-phase gate every ship task carries,
+# in an ordinary ship brief and in a promoted scout's ship instructions alike. The
+# procedure itself lives once, in the spec-phase skill; the gate here only names when
+# it runs and that implementation waits for approval.
+fm_spec_phase_block() {  # <firstmate-root>
+  cat <<EOF
+# Spec phase
+Every ship task gets its spec approved before any implementation, even a small fix.
+After setup and any investigation, and before you change project code, read and follow \`$1/.agents/skills/spec-phase/SKILL.md\`; it ends with a \`needs-decision\` line keyed \`spec-approval\` and you stop.
+Start implementing only when approval arrives in your steering inbox; an owner edit or comment instead means revise the spec, publish it again, and ask again.
+EOF
+}
+
 # Closed-set gate shared by every forge-aware renderer and bin/fm-brief.sh, so a
 # caller cannot reach a half-rendered contract. local-only is refused rather than
 # rendered with an inert annotation: it publishes nothing, and its landing

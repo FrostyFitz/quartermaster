@@ -1,11 +1,12 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { useResource, type Resource } from './api';
-import type { Fleet, Inbox, ReviewList } from './types';
+import type { Fleet, Inbox, ReviewList, SpecList } from './types';
 
 interface Deck {
   fleet: Resource<Fleet>;
   inbox: Resource<Inbox>;
   reviews: Resource<ReviewList>;
+  specs: Resource<SpecList>;
 }
 const Ctx = createContext<Deck | null>(null);
 
@@ -14,7 +15,8 @@ export function DeckProvider({ children }: { children: ReactNode }) {
   const fleet = useResource<Fleet>('/api/fleet', 15_000);
   const inbox = useResource<Inbox>('/api/inbox', 5_000);
   const reviews = useResource<ReviewList>('/api/reviews', 10_000);
-  return <Ctx.Provider value={{ fleet, inbox, reviews }}>{children}</Ctx.Provider>;
+  const specs = useResource<SpecList>('/api/specs', 5_000);
+  return <Ctx.Provider value={{ fleet, inbox, reviews, specs }}>{children}</Ctx.Provider>;
 }
 
 export function useDeck(): Deck {

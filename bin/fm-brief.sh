@@ -77,6 +77,9 @@
 # on that forge. bin/fm-spawn.sh reads that line and refuses to launch a ship task
 # whose explicit --mode or registered forge disagrees, so an adjusted brief and the
 # recorded task metadata cannot drift apart.
+# Ship briefs carry a short "# Spec phase" section (bin/fm-dod-lib.sh's
+# fm_spec_phase_block) that gates implementation on the owner's approval of a spec;
+# the spec-phase skill owns the procedure. Scouts and charters carry none.
 # Ship briefs begin with a worktree-isolation assertion before the branch step.
 # Both crewmate scaffolds carry one shared rule against administering the
 # infrastructure every lane shares - the no-mistakes daemon and the worktree pool
@@ -656,6 +659,7 @@ case "$MODE" in
 esac
 RULE1=$(fm_ship_rule_one "$MODE" "$ID" "$BRANCH" "$FORGE") || exit 1
 DOD=$(fm_dod_block "$MODE" "$ID" "$BRANCH" "$FORGE") || exit 1
+SPEC_PHASE=$(fm_spec_phase_block "$FM_ROOT")
 
 cat > "$BRIEF" <<EOF
 You are a crewmate: an autonomous worker agent managed by firstmate. Work on your own; do not wait for a human.
@@ -703,6 +707,8 @@ $SHARED_INFRA_RULE
 $SEARCH_RULE
 
 $WAIT_BLOCK$INBOX_SECTION
+
+$SPEC_PHASE
 
 # Project memory
 A project's \`AGENTS.md\` or \`CLAUDE.md\` is loaded into every agent session in that project, so edit it only to correct information that is factually wrong - including information your own change made wrong - and never to add knowledge because it is missing.

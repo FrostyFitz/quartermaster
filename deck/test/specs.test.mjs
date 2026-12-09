@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { startServer } from '../server/app.mjs';
+import { createRecords } from '../server/records.mjs';
+import { makeHome, ROOT } from './fixture-home.mjs';
+
+const dist = mkdtempSync(join(tmpdir(), 'deck-dist-'));
+writeFileSync(join(dist, 'index.html'), '<!doctype html><title>deck</title>');
+
+describe('spec pages', () => {
+  let ctx;
+  const specDir = () => join(ctx.fixture.home, 'data', 'sso-login', 'spec');
+  const spec = (...args) => execFileSync(join(ROOT, 'bin', 'fm-spec.sh'), args, { env: ctx.fixture.env, stdio: 'pipe' }).toString();
+  const finish = () => {
+    // What the worker does: replace the starter text, record the issue.
+    writeFileSync(join(specDir(), 'spec.md'), '# Add SSO\n\n## What changes\nLogin goes through the identity provider.\n');
+    writeFileSync(join(specDir(), 'architecture.mmd'), 'flowchart LR\n  Browser --> App --> IdP\n');
+    writeFileSync(join(specDir(), 'program.mmd'), 'sequenceDiagram\n  App->>IdP: redirect\n');
+    spec('issue', 'sso-login', 'https://github.com/acme/webapp/issues/7');
+  };
+
+  before(async () => {
+    const fixture = makeHome();
+    const deck = await startServer({ records: createRecords({ root: ROOT, home: fixture.home, env: fixture.env }), distDir: dist, host: '127.0.0.1', port: 0 });
+    const origin = `http://127.0.0.1:${deck.port}`;
+    ctx = {
+      deck, fixture, origin,
+      get: (p) => fetch(origin + p),
+      send: (method, p, body, headers = { origin }) => fetch(origin + p, { method, headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }),
+    };
+    spec('init', 'sso-login', '--title', 'Add single sign-on', '--project', 'webapp');
+  });
+  after(() => ctx.deck.close());
+
+  test('a fresh spec is a draft and cannot be published or approved while it is a template', async () => {
+    const list = await (await ctx.get('/api/specs')).json();
+    assert.deepEqual(list.items.map((i) => [i.id, i.state]), [['sso-login', 'draft']]);
+    assert.equal(list.open, 0);
+    assert.throws(() => spec('check', 'sso-login'), /TODO\(spec\)/);
+    const res = await ctx.send('POST', '/api/specs/sso-login/approve', { rev: 'x' });
+    assert.equal(res.status, 409);
+  });
+
+  test('check refuses a missing issue and a non-diagram, then passes; comment carries both diagrams', () => {
+    finish();
+    writeFileSync(join(specDir(), 'program.mmd'), 'just some words\n');
+    assert.throws(() => spec('check', 'sso-login'), /Mermaid diagram keyword/);
+    writeFileSync(join(specDir(), 'program.mmd'), '%% calls\nsequenceDiagram\n  App->>IdP: redirect\n');
+    assert.match(spec('check', 'sso-login'), /ok:/);
+    const body = spec('comment', 'sso-login');
+    assert.match(body, /^<!-- qm-spec:sso-login -->/);
+    assert.equal(body.match(/```mermaid/g).length, 2);
+    assert.match(body, /Login goes through the identity provider/);
+  });
+
+  test('request holds one Approve spec decision for the captain, and a repeat changes nothing', async () => {
+    assert.match(spec('request', 'sso-login'), /awaiting approval: sso-login-spec-approval/);
+    assert.match(spec('request', 'sso-login'), /already awaiting/);
+    const fleet = await (await ctx.get('/api/fleet')).json();
+    const d = fleet.waiting.decisions.find((x) => x.id === 'sso-login-spec-approval');
+    assert.deepEqual(d.holdOptions.map((o) => o.label), ['Approve spec']);
+    const one = await (await ctx.get('/api/specs/sso-login')).json();
+    assert.equal(one.state, 'awaiting');
+    assert.equal(one.issue, 'https://github.com/acme/webapp/issues/7');
+    assert.equal((await (await ctx.get('/api/specs')).json()).open, 1);
+  });
+
+  test('the captain saves an edit that the agent then sees on disk; a stale save is refused', async () => {
+    const a = await (await ctx.get('/api/specs/sso-login')).json();
+    const edited = a.files.spec.content + '\n## Acceptance\n- Sign-in works\n';
+    const ok = await ctx.send('PUT', '/api/specs/sso-login/files/spec', { content: edited, baseHash: a.files.spec.hash });
+    assert.equal(ok.status, 200);
+    assert.equal(readFileSync(join(specDir(), 'spec.md'), 'utf8'), edited);
+    // The agent edits the file on disk; the captain's next read sees it.
+    writeFileSync(join(specDir(), 'architecture.mmd'), 'flowchart LR\n  Browser --> App --> IdP --> Directory\n');
+    const b = await (await ctx.get('/api/specs/sso-login')).json();
+    assert.match(b.files.architecture.content, /Directory/);
+    assert.notEqual(b.rev, a.rev);
+    // A save built on the old hash loses to the agent's newer file.
+    const stale = await ctx.send('PUT', '/api/specs/sso-login/files/architecture', { content: 'flowchart LR\n  X --> Y\n', baseHash: a.files.architecture.hash });
+    assert.equal(stale.status, 409);
+    assert.match(readFileSync(join(specDir(), 'architecture.mmd'), 'utf8'), /Directory/);
+    assert.equal((await ctx.send('PUT', '/api/specs/sso-login/files/..%2Fspec.json', { content: 'x', baseHash: 'y' })).status, 404);
+    assert.equal((await ctx.send('PUT', '/api/specs/sso-login/files/spec', { content: 'x', baseHash: a.files.spec.hash }, {})).status, 403);
+  });
+
+  test('asking for changes files a note for Quartermaster and leaves the approval open', async () => {
+    const res = await ctx.send('POST', '/api/specs/sso-login/changes', { comment: 'Add a rollback step.', requestId: 'req-spec-1' });
+    assert.equal(res.status, 201);
+    const inbox = await (await ctx.get('/api/inbox')).json();
+    assert.ok(inbox.pending.some((n) => /Spec feedback for task sso-login/.test(n.text ?? n.body ?? JSON.stringify(n)) && /Add a rollback step/.test(JSON.stringify(n))));
+    assert.equal((await (await ctx.get('/api/specs/sso-login')).json()).state, 'awaiting');
+  });
+
+  test('approve refuses a stale revision, then records the answer through the hold and closes it', async () => {
+    const cur = await (await ctx.get('/api/specs/sso-login')).json();
+    assert.equal((await ctx.send('POST', '/api/specs/sso-login/approve', { rev: 'stale' })).status, 409);
+    const res = await ctx.send('POST', '/api/specs/sso-login/approve', { rev: cur.rev });
+    assert.equal(res.status, 200);
+    const after = await (await ctx.get('/api/specs/sso-login')).json();
+    assert.equal(after.state, 'approved');
+    const shown = execFileSync(join(ROOT, 'bin', 'fm-tasks-axi.sh'), ['show', 'sso-login-spec-approval', '--full'], { env: ctx.fixture.env }).toString();
+    assert.match(shown, new RegExp(`Spec approved \\(revision ${cur.rev}\\)`));
+    assert.equal((await ctx.send('POST', '/api/specs/sso-login/approve', { rev: cur.rev })).status, 409);
+    assert.throws(() => spec('request', 'sso-login'), /no longer open/);
+  });
+
+  test('ids that are not specs are plain 404s', async () => {
+    assert.equal((await ctx.get('/api/specs/nope')).status, 404);
+    assert.equal((await ctx.get('/api/specs/..%2Fetc')).status, 404);
+  });
+});

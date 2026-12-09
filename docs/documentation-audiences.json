@@ -161,6 +161,10 @@
       "audience": "agent-runtime"
     },
     {
+      "path": ".agents/skills/spec-phase/SKILL.md",
+      "audience": "agent-runtime"
+    },
+    {
       "path": ".agents/skills/secondmate-provisioning/SKILL.md",
       "audience": "agent-runtime"
     },
@@ -298,6 +302,10 @@
     },
     {
       "path": "docs/reviews.md",
+      "audience": "operator-current"
+    },
+    {
+      "path": "docs/specs.md",
       "audience": "operator-current"
     },
     {
