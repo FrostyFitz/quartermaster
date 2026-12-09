@@ -228,7 +228,6 @@ export interface Builds {
 }
 
 export type SpecState = 'draft' | 'awaiting' | 'approved';
-export type SpecFileName = 'spec' | 'architecture' | 'program' | 'canvas';
 export interface SpecSummary {
   id: string;
   title: string;
@@ -245,6 +244,16 @@ export interface SpecList {
   open: number;
   projects: string[];
 }
+export interface SpecDiagram {
+  id: string; // the file name <id>.excalidraw; architecture and program are required, canvas is the older Sketch
+  title: string;
+  required: boolean; // cannot be removed
+  content: string;
+  hash: string;
+}
 export interface SpecItem extends SpecSummary {
-  files: Record<SpecFileName, { content: string; hash: string }>;
+  files: { spec: { content: string; hash: string } };
+  diagrams: SpecDiagram[]; // in page order
+  layout: { hash: string; order: string[] }; // diagrams.json as read; a rename or reorder names its hash
+  legacy: { name: string; content: string }[]; // older Mermaid diagrams, read-only
 }

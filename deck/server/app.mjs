@@ -206,16 +206,19 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
         if (action === 'answer' && req.method === 'POST') return json(res, 200, await records.reviews.answer(id, await readBody(req)));
         throw new HttpError(405, 'method not allowed');
       }
-      const spec = /^\/api\/specs(?:\/([^/]+)(?:\/(approve|changes)|\/files\/([^/]+))?)?$/.exec(url.pathname);
+      const spec = /^\/api\/specs(?:\/([^/]+)(?:\/(approve|changes|layout|diagrams)|\/files\/([^/]+)|\/diagrams\/([^/]+)\/remove)?)?$/.exec(url.pathname);
       if (spec) {
-        const [, id, action, file] = spec;
+        const [, id, action, file, diagram] = spec;
         if (!id && req.method === 'GET') return json(res, 200, await records.specs.list());
         if (!id && req.method === 'POST') return json(res, 201, await records.specs.create(await readBody(req)));
-        if (id && !action && !file && req.method === 'GET') return json(res, 200, await records.specs.get(id));
+        if (id && !action && !file && !diagram && req.method === 'GET') return json(res, 200, await records.specs.get(id));
         if (file && req.method === 'PUT') {
           const b = await readBody(req);
           return json(res, 200, await records.specs.save(id, file, b.content, b.baseHash));
         }
+        if (action === 'diagrams' && req.method === 'POST') return json(res, 201, await records.specs.addDiagram(id, await readBody(req)));
+        if (action === 'layout' && req.method === 'PUT') return json(res, 200, await records.specs.saveLayout(id, await readBody(req)));
+        if (diagram && req.method === 'POST') return json(res, 200, await records.specs.removeDiagram(id, diagram, await readBody(req)));
         if (action === 'approve' && req.method === 'POST') return json(res, 200, await records.specs.approve(id, await readBody(req)));
         if (action === 'changes' && req.method === 'POST') return json(res, 201, await records.specs.requestChanges(id, await readBody(req)));
         throw new HttpError(405, 'method not allowed');

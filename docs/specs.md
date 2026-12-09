@@ -1,6 +1,6 @@
 # Specs
 
-Every ship task writes a spec before it implements: what changes, why, and the acceptance criteria, plus two diagrams and, when a picture says it better, a freehand sketch.
+Every ship task writes a spec before it implements: what changes, why, and the acceptance criteria, plus freehand diagrams: an architecture and a program drawing, and as many more as help.
 The captain reads and edits it on the deck's Spec page, the worker edits the same files, and nothing is built until the captain approves.
 Scouts produce knowledge rather than builds, so they have no spec phase.
 
@@ -9,7 +9,7 @@ This page owns the files, the diagram format and the approval path.
 
 ## The phase
 
-1. The worker finishes setup and any investigation, then runs `fm-spec.sh init` and fills in the three files.
+1. The worker finishes setup and any investigation, then runs `fm-spec.sh init` and fills in the spec and the two required drawings.
 2. It finds the task's GitHub issue (or Azure DevOps work item), creating one when there is none, records it with `fm-spec.sh issue`, and posts `fm-spec.sh comment` on it.
 3. It reports `needs-decision` keyed `spec-approval` and stops.
 4. Quartermaster runs `fm-spec.sh request`, which holds one captain task, `<task-id>-spec-approval`, with an `Approve spec` button.
@@ -21,25 +21,27 @@ This page owns the files, the diagram format and the approval path.
 ## Starting a spec from the deck
 
 The captain does not have to wait for a worker.
-New spec on the Spec page takes a registered project, a title and a description, and optionally the spec text, the two diagrams and a sketch, using the same editors as a spec page.
+New spec on the Spec page takes a registered project, a title and a description, and optionally the spec text and any number of drawings, using the same editors as a spec page.
 Creating it runs `fm-spec.sh draft`, which writes the files below with `"draft": true` in `spec.json`, then the deck saves what the captain entered into them.
 The draft shows in the list at once, opens on its own Spec page, and stays editable and live-synced.
 The deck then files one inbox note, in the shape of Radar's queue note, naming the title, project, task id and the draft's folder, and asking Quartermaster to start a worker.
 The deck files no work itself, and the task id is a slug of the title (`-2`, `-3` when taken).
 
 Quartermaster's steps on that note are in the `spec-phase` skill.
-The worker's `fm-spec.sh init <task-id>` then adopts the draft instead of refusing: the captain's title, project, text, diagrams and drawing stay, starter files are written only where a file is empty or missing, and the draft flag is cleared.
+The worker's `fm-spec.sh init <task-id>` then adopts the draft instead of refusing: the captain's title, project, text and drawings stay, starter files are written only where a file is empty or missing, and the draft flag is cleared.
 Anything still marked `TODO(spec)` is the worker's to complete, and `check` refuses the spec until it is.
 
 ## What is on disk
 
 ```text
 data/<task-id>/spec/
-  spec.json         schema qm-spec.v1: task, title, project, issue, decision, draft (only while a deck-started spec waits for a worker)
-  spec.md           the spec, markdown
-  architecture.mmd  the architecture-level diagram, Mermaid
-  program.mmd       the program-level diagram, Mermaid
-  canvas.excalidraw optional freehand drawing, Excalidraw scene JSON
+  spec.json                 schema qm-spec.v1: task, title, project, issue, decision, draft (only while a deck-started spec waits for a worker)
+  spec.md                   the spec, markdown
+  architecture.excalidraw   the architecture-level drawing (required)
+  program.excalidraw        the program-level drawing (required)
+  <id>.excalidraw           any further drawings, one file each
+  diagrams.json             optional: {"order": [ids], "titles": {id: name}}
+  post/                     written by fm-spec.sh comment: the SVGs and comment.md it posts
 ```
 
 `spec.json` is written by `fm-spec.sh` only.
@@ -47,20 +49,26 @@ The content files are edited by the worker (directly, as ordinary files) and by 
 The deck keeps no copy: every read goes to these files, and a save from the deck is refused when the file has changed since the page loaded it, so a worker's edit is never silently overwritten.
 A refused save is held in the captain's browser until they take the worker's version or keep their own.
 
-## Diagram format
+## Diagrams
 
-Diagrams are [Mermaid](https://mermaid.js.org/) text: an agent writes and diffs it like code, GitHub renders it in issue comments, and the deck renders it from the same text with its `mermaid` package (MIT, loaded only when a spec page opens, in strict security mode).
-`fm-spec.sh check` accepts any Mermaid diagram type and refuses a file that does not open with a diagram keyword.
-The captain edits the text beside a live preview.
+Every diagram is a freehand drawing, never Mermaid: the drawing is easy to look at and to move around, which a generated text diagram is not.
+A spec holds any number of them, up to 20, each its own `<id>.excalidraw` file with a lowercase id of letters, digits and dashes.
+`architecture` and `program` are required and cannot be removed.
+The architecture drawing shows the parts of the system the change touches and how they connect, and the program drawing shows the modules, functions or calls inside it.
+Add more for anything else worth a picture, such as a screen layout or a data flow.
 
-## The sketch
+On the Spec page each diagram is a card with its name, an Excalidraw canvas, and buttons to move it up or down and remove it, and Add diagram makes a new one.
+A worker adds a diagram by writing a file, and names or reorders them with `diagrams.json`.
+The page lists diagrams in the `order` of `diagrams.json`, then `architecture` and `program`, then the rest A to Z.
+A name comes from `titles`, else a built-in one (`Architecture`, `Program design`), else the id with its dashes as spaces.
+Renaming or moving a diagram in the deck rewrites `diagrams.json`, and removing one deletes its file and its entry.
+Each canvas keeps the live sync and stale-save refusal described above, per file.
 
-`canvas.excalidraw` is the freehand drawing beside the two Mermaid diagrams, for boxes, arrows, text and strokes that text diagrams draw badly.
-It is optional: the page shows an empty canvas until someone draws, and the first save creates the file.
-The deck edits it with [Excalidraw](https://github.com/excalidraw/excalidraw) (`@excalidraw/excalidraw`, MIT, no key or watermark), chosen because its scene is plain JSON that a worker can read, write and diff.
+The deck edits them with [Excalidraw](https://github.com/excalidraw/excalidraw) (`@excalidraw/excalidraw`, MIT, no key or watermark), chosen because its scene is plain JSON that a worker can read, write and diff.
 It loads only when a spec page opens, and its fonts are served by the deck itself so the deck's content-security policy stays as it is.
+The captain can export a PNG or SVG from a canvas menu.
 
-The file is one JSON object:
+Each file is one JSON object:
 
 ```json
 {
@@ -84,16 +92,29 @@ The useful fields are `type` (`rectangle`, `diamond`, `ellipse`, `arrow`, `line`
 `strokeColor`, and `backgroundColor` with `"fillStyle": "solid"`, set colours.
 When the captain draws, the deck rewrites the file with every field filled in and no deleted elements, so re-read it before changing it.
 Do not put images in it; `files` is kept empty.
-`fm-spec.sh check` refuses a file that is not JSON with `"type": "excalidraw"` and an `elements` array.
+`fm-spec.sh check` refuses a spec whose architecture or program drawing is missing, empty or still the starter, and any `.excalidraw` file that is not JSON with `"type": "excalidraw"` and an `elements` array.
 
-It follows the same live path as the other files.
-A worker's write shows on the open page within a few seconds with no reload, and the captain's strokes are saved to the file a moment after they stop.
-A captain save based on an older version of the file is refused and held in their browser, with the same take-the-agent's-version or keep-mine choice.
-Neither GitHub nor Azure DevOps renders Excalidraw, so `fm-spec.sh comment` attaches the sketch as a collapsed block of the scene JSON, which excalidraw.com opens, plus a link to the deck's Spec page when the deck is running.
-The captain can also export a PNG or SVG from the canvas menu.
+### Specs from before freehand diagrams
+
+A spec written earlier may hold `architecture.mmd` and `program.mmd` (Mermaid) and a `canvas.excalidraw` Sketch.
+The Sketch is simply a drawing named Sketch, so it opens, edits and posts like any other.
+The Mermaid files are kept as they were and shown read-only under the drawings, are not required by `check`, are never posted, and are not offered for editing.
+A worker asked to revise such a spec draws the same pictures in `architecture.excalidraw` and `program.excalidraw`.
+
+### Posting the drawings
+
+GitHub does not render Excalidraw, and a collapsed block of scene JSON is not a diagram a reader can look at.
+`fm-spec.sh comment` therefore renders every drawing that has something on it to an SVG in `post/`, and writes `post/comment.md`: the spec text, then each drawing under its name as an image reference, then a link to the deck's Spec page when the deck is running.
+It prints the markdown and, on stderr, the command to post it, which on GitHub is `gh-axi issue comment <n> -R <owner/repo> --body-file comment.md --attach ./<id>.svg ...` run from `post/`.
+`--attach` uploads each file and rewrites its reference to the uploaded image, so the issue shows every drawing inline with nothing hosted by Quartermaster.
+For a project with no issue tracker, or a forge without attachments such as Azure DevOps, the same markdown is posted and the SVG files left in `post/` are attached by hand.
+
+The renderer is [`bin/fm-spec-render.py`](../bin/fm-spec-render.py), using only the Python standard library, so a worker on any machine can post without a browser.
+It draws a clean, readable version of the scene (shapes, bound and free arrows, labels, lines, freehand strokes and text) rather than Excalidraw's hand-drawn look, and skips what it does not know.
+The deck link is the way to see and edit the exact drawing.
 
 ## Approval
 
 A spec is a draft until a request exists, awaiting approval while its held task is open, and approved once that task closes.
 The deck derives the state from the hold and stores none.
-The Approve button names the revision the captain was looking at and is refused when any of the four content files, the sketch included, changed since, so the approval always covers what they read.
+The Approve button names the revision the captain was looking at and is refused when the spec text, the order and names in `diagrams.json`, or any drawing changed since, or a drawing was added or removed, so the approval always covers what they read.

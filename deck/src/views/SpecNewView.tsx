@@ -1,5 +1,5 @@
-import { ArrowLeft } from 'lucide-react';
-import { lazy, Suspense, useState } from 'react';
+import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
+import { Suspense, useState } from 'react';
 import { Markdown } from '../components/Markdown';
 import { Page } from '../components/Page';
 import { Button, Card, ErrorNotice, Meta } from '../components/ui';
@@ -7,36 +7,35 @@ import { postJson } from '../lib/api';
 import { useDeck } from '../lib/deck';
 import { deckPaths } from '../lib/paths';
 import { Link, navigate } from '../lib/router';
-import type { SpecFileName } from '../lib/types';
-import { Mermaid } from '../spec/Mermaid';
+import { Canvas, CanvasFallback } from '../spec/Diagrams';
 import type { SpecFile } from '../spec/useSpecFile';
-
-const Canvas = lazy(() => import('../spec/Canvas'));
 
 // A form field that behaves like a spec file the page edits, so the same editors and previews serve both.
 const local = (text: string, set: (t: string) => void): SpecFile => ({ text, dirty: false, conflict: false, error: null, edit: set, takeTheirs: () => {}, keepMine: () => {} });
 
 const FIELD = 'w-full rounded-md border border-border bg-bg p-2.5 text-[13px] text-text';
 
-function Editor({ title, hint, file, preview }: { title: string; hint: string; file: SpecFile; preview?: React.ReactNode }) {
+function Editor({ title, hint, file }: { title: string; hint: string; file: SpecFile }) {
   return (
     <div className="space-y-2">
       <div>
         <h2 className="text-[14px] font-semibold text-text-strong">{title} <span className="font-normal text-muted">(optional)</span></h2>
         <Meta>{hint}</Meta>
       </div>
-      {preview === undefined ? (
-        <Suspense fallback={<div className="h-40 animate-pulse rounded-md bg-bg-hover/30" />}>
-          <Canvas file={file} />
-        </Suspense>
-      ) : (
-        <div className="grid gap-3 lg:grid-cols-2">
-          <textarea aria-label={`${title} source`} value={file.text} onChange={(e) => file.edit(e.target.value)} spellCheck={false} className={`${FIELD} min-h-40 resize-y font-mono text-[12.5px]`} />
-          <div className="min-w-0">{preview}</div>
-        </div>
-      )}
+      <div className="grid gap-3 lg:grid-cols-2">
+        <textarea aria-label={`${title} source`} value={file.text} onChange={(e) => file.edit(e.target.value)} spellCheck={false} className={`${FIELD} min-h-40 resize-y font-mono text-[12.5px]`} />
+        <div className="min-w-0"><Markdown text={file.text} /></div>
+      </div>
     </div>
   );
+}
+
+// A drawing the captain starts here; the two the spec phase needs are always listed, the rest are added and removed.
+interface NewDiagram {
+  key: string;
+  id?: 'architecture' | 'program';
+  title: string;
+  content: string;
 }
 
 export function SpecNewView() {
@@ -45,16 +44,20 @@ export function SpecNewView() {
   const [project, setProject] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [text, setText] = useState<Record<SpecFileName, string>>({ spec: '', architecture: '', program: '', canvas: '' });
+  const [spec, setSpec] = useState('');
+  const [diagrams, setDiagrams] = useState<NewDiagram[]>([
+    { key: 'architecture', id: 'architecture', title: 'Architecture', content: '' },
+    { key: 'program', id: 'program', title: 'Program design', content: '' },
+  ]);
+  const change = (key: string, patch: Partial<NewDiagram>) => setDiagrams((cur) => cur.map((d) => (d.key === key ? { ...d, ...patch } : d)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const file = (name: SpecFileName) => local(text[name], (t) => setText((cur) => ({ ...cur, [name]: t })));
 
   const create = async () => {
     setBusy(true);
     setError(null);
     try {
-      const out = await postJson<{ id: string }>('/api/specs', { project, title, description, files: text });
+      const out = await postJson<{ id: string }>('/api/specs', { project, title, description, files: { spec }, diagrams: diagrams.map(({ id, title: name, content }) => ({ id, title: name, content })) });
       specs.refresh();
       navigate(`${deckPaths.spec}/${encodeURIComponent(out.id)}`);
     } catch (e) {
@@ -94,10 +97,30 @@ export function SpecNewView() {
           <label htmlFor="new-spec-description" className="text-[13px] font-medium text-text-strong">Description</label>
           <textarea id="new-spec-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What do you want, and why?" className={`${FIELD} min-h-28 resize-y`} />
         </div>
-        <Editor title="Spec" hint="Your own spec text, if you want to start it. Markdown." file={file('spec')} preview={<Markdown text={text.spec} />} />
-        <Editor title="Architecture" hint="The parts of the system this touches. Mermaid." file={file('architecture')} preview={text.architecture.trim() ? <Mermaid source={text.architecture} /> : <Meta>The diagram appears here as you type.</Meta>} />
-        <Editor title="Program design" hint="The modules and calls inside the change. Mermaid." file={file('program')} preview={text.program.trim() ? <Mermaid source={text.program} /> : <Meta>The diagram appears here as you type.</Meta>} />
-        <Editor title="Sketch" hint="Draw boxes, arrows and text." file={file('canvas')} />
+        <Editor title="Spec" hint="Your own spec text, if you want to start it. Markdown." file={local(spec, setSpec)} />
+        {diagrams.map((d) => (
+          <div key={d.key} className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {d.id ? (
+                <h2 className="text-[14px] font-semibold text-text-strong">{d.title} <span className="font-normal text-muted">(optional, the worker draws it if you leave it)</span></h2>
+              ) : (
+                <input aria-label="Diagram name" value={d.title} maxLength={60} onChange={(e) => change(d.key, { title: e.target.value })} className={`${FIELD} max-w-xs font-semibold`} />
+              )}
+              {!d.id && (
+                <Button variant="ghost" className="border border-border-strong" aria-label={`Remove ${d.title}`} onClick={() => setDiagrams((cur) => cur.filter((x) => x.key !== d.key))}>
+                  <Trash2 size={15} aria-hidden />
+                </Button>
+              )}
+            </div>
+            <Suspense fallback={CanvasFallback}>
+              <Canvas file={local(d.content, (t) => change(d.key, { content: t }))} />
+            </Suspense>
+          </div>
+        ))}
+        <Button variant="ghost" className="border border-border-strong" onClick={() => setDiagrams((cur) => [...cur, { key: crypto.randomUUID(), title: `Diagram ${cur.length - 1}`, content: '' }])}>
+          <Plus size={15} aria-hidden />
+          Add diagram
+        </Button>
         <div className="flex flex-wrap items-center gap-3">
           <Button disabled={busy || !project || !title.trim()} onClick={() => void create()}>Create spec</Button>
           <Meta>The worker starts from this draft and keeps what you write. You can keep editing it after it is created.</Meta>

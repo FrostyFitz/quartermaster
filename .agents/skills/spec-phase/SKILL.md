@@ -20,20 +20,20 @@ Run `fm-spec.sh` from the firstmate root as `FM_HOME=<home that holds your steer
 
 1. After setup and any investigation, run `fm-spec.sh init <task-id> --title "<title>" --project <project>`.
    When the captain started the spec in the deck, `data/<task-id>/spec/` already exists and `init` adopts it, keeping the captain's title, project and files; the next step then completes it instead of starting blank.
-2. Replace every `TODO(spec)` in the three files, keeping any text and drawing the captain already wrote.
+2. Replace every `TODO(spec)` in the spec and the two drawings, keeping any text and drawing the captain already wrote.
    `spec.md` says what changes, why, the acceptance criteria and what stays out of scope.
-   `architecture.mmd` shows the parts of the system the change touches and how they connect.
-   `program.mmd` shows the modules, functions or calls inside the change.
-   Both diagrams are Mermaid.
-   When a freehand picture explains the change better, also draw `canvas.excalidraw` in the same folder: an optional Excalidraw scene, whose few hand-written fields `docs/specs.md` lists under "The sketch".
+   `architecture.excalidraw` shows the parts of the system the change touches and how they connect.
+   `program.excalidraw` shows the modules, functions or calls inside the change.
+   Diagrams are freehand Excalidraw scenes, never Mermaid: write the few hand-written fields `docs/specs.md` lists under "Diagrams", and the page fills in the rest.
+   When another picture helps, add any number of further `<id>.excalidraw` files in the same folder, naming and ordering them in `diagrams.json`.
    The captain may edit any file in the deck while you work, so re-read a file before you rewrite it.
 3. Find the task's issue (a GitHub issue, or an Azure DevOps work item for an Azure DevOps project), or create one first when the task has none, using `gh-axi` or `az boards` (read current help for flags).
    Record it with `fm-spec.sh issue <task-id> <url>`, or `none` when the project has no issue tracker.
-4. Run `fm-spec.sh check <task-id>`, then post `fm-spec.sh comment <task-id>` on that issue as a comment.
+4. Run `fm-spec.sh check <task-id>`, then run `fm-spec.sh comment <task-id>` and run the posting command it prints on stderr, which attaches every drawing to the issue comment as an image.
    Re-post it as a new comment after a revision.
 5. Append `needs-decision [at=<epoch>] [key=spec-approval]: spec ready for approval in the deck's Spec page` and end your turn.
 6. Do not touch project code until a steering message says the spec is approved.
-   A message carrying an owner edit or comment means: re-read the three files, revise them, repeat steps 3-5 (the same `spec-approval` key is fine), and wait again.
+   A message carrying an owner edit or comment means: re-read the spec and every drawing, revise them, repeat steps 3-5 (the same `spec-approval` key is fine), and wait again.
 
 ## Supervisor steps
 
