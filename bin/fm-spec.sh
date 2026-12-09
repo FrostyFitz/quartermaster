@@ -4,9 +4,11 @@
 # Every ship task writes a spec before implementing; docs/specs.md owns the format and
 # the phase, and the deck's Spec page shows and edits these files live. A spec is the
 # directory data/<task-id>/spec/ holding spec.json (task, title, project, issue,
-# decision), spec.md, architecture.mmd and program.mmd (Mermaid), and optionally
-# canvas.excalidraw (a freehand drawing the captain and the worker both edit: plain
-# Excalidraw scene JSON, format in docs/specs.md).
+# decision), spec.md, and freehand diagrams: one <id>.excalidraw file each (plain Excalidraw
+# scene JSON, format in docs/specs.md), of which architecture and program are required, plus
+# an optional diagrams.json that orders and titles them. Older specs may also hold
+# architecture.mmd, program.mmd and canvas.excalidraw; the deck shows those read-only or as
+# the "Sketch" drawing, and this tool ignores the .mmd files.
 #
 # Usage:
 #   fm-spec.sh init <task-id> --title <title> [--project <name>] [--issue <url>]   (worker)
@@ -17,24 +19,26 @@
 #   fm-spec.sh request <task-id>                                                  (supervisor)
 #
 # draft is the deck's New spec: the captain starts a spec before any worker exists. It writes
-# the same files as init and marks spec.json "draft": true; the deck then saves whatever text,
-# diagrams and drawing the captain entered into them. When Quartermaster dispatches the task under
+# the same files as init and marks spec.json "draft": true; the deck then saves whatever text
+# and drawings the captain entered into them. When Quartermaster dispatches the task under
 # that id, the worker's init ADOPTS the draft instead of refusing: it keeps the captain's title and project and every file that already
 # has content, writes starters only for empty or missing ones, and clears the draft flag. init on
 # any other existing spec still refuses.
 #
-# init writes starter files that still carry TODO(spec) markers; edit the three
-# files in place (the captain edits the same files in the deck), then run check,
-# which refuses leftover markers, an empty file, a diagram that does not open with a
-# Mermaid diagram keyword, a canvas.excalidraw that is not an Excalidraw scene, and a
-# missing issue url. comment prints the markdown to
-# post on the task's issue or work item (the spec text and both diagrams as mermaid
-# blocks; GitHub renders them, Azure DevOps shows them as code; a drawing cannot be
-# rendered by either, so it goes in as the scene JSON in a collapsed block that
-# excalidraw.com opens, plus a link to the deck's Spec page when the deck is running),
-# led by a marker line
-# so a re-post is recognisable. issue records the issue url once the worker has
-# created or found it; `none` is for a project with no forge issue tracker (local-only).
+# init writes starter files that still carry TODO(spec) markers; edit them in place (the
+# captain edits the same files in the deck), then run check, which refuses leftover markers,
+# a missing or empty architecture or program drawing, any .excalidraw file that is not an
+# Excalidraw scene, and a missing issue url.
+#
+# comment renders every drawing that has something on it to <spec>/post/<id>.svg (the SVG
+# renderer is bin/fm-spec-render.py, because a forge cannot draw Excalidraw), writes
+# <spec>/post/comment.md (the spec text, each drawing as an image reference, and a link to
+# the deck's Spec page when the deck is running, led by a marker line so a re-post is
+# recognisable), prints that markdown, and prints on stderr the command that posts it: on
+# GitHub `gh-axi issue comment` with --attach, which uploads each image and rewrites its
+# reference so the issue shows the drawings inline. A forge without that (Azure DevOps) gets
+# the same text, with the SVG files left in post/ to attach. issue records the issue url once
+# the worker has created or found it; `none` is for a project with no forge issue tracker.
 #
 # request is the supervisor's step after a worker reports the spec ready: it checks the
 # files, then holds a captain task "<task-id>-spec-approval" with one "Approve spec"
@@ -84,30 +88,58 @@ PY
 }
 need_spec() { [ -f "$dir/spec.json" ] || die "no spec for $id (run: fm-spec.sh init $id --title ...)"; }
 
-# scene_elements: the number of drawn (not deleted) elements in canvas.excalidraw; fails when it is not a scene.
+# scene_elements <file>: the number of drawn (not deleted) elements in an Excalidraw scene; fails when it is not one.
 scene_elements() {
   python3 -c '
 import json, sys
 d = json.load(open(sys.argv[1]))
 assert d["type"] == "excalidraw" and isinstance(d["elements"], list)
-print(sum(1 for e in d["elements"] if not e.get("isDeleted")))' "$dir/canvas.excalidraw" 2>/dev/null
+print(sum(1 for e in d["elements"] if not e.get("isDeleted")))' "$1" 2>/dev/null
+}
+
+# diagrams: "<id><TAB><title>" for each drawing in page order (diagrams.json order, then
+# architecture, program, the rest A-Z). docs/specs.md owns this rule; the deck server applies the same one.
+diagrams() {
+  python3 - "$dir" <<'PY'
+import json, os, re, sys
+d = sys.argv[1]
+ids = [f[:-11] for f in os.listdir(d) if f.endswith(".excalidraw") and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", f[:-11])]
+try:
+    m = json.load(open(os.path.join(d, "diagrams.json")))
+except Exception:
+    m = {}
+if not isinstance(m, dict):
+    m = {}
+order = [i for i in m["order"] if i in ids] if isinstance(m.get("order"), list) else []
+rank = {"architecture": 0, "program": 1}
+rest = sorted((i for i in ids if i not in order), key=lambda i: (rank.get(i, 2), i))
+titles = m["titles"] if isinstance(m.get("titles"), dict) else {}
+named = {"architecture": "Architecture", "program": "Program design", "canvas": "Sketch"}
+for i in dict.fromkeys(order + rest):
+    t = " ".join(str(titles.get(i) or "").split())[:60]
+    print(i + "\t" + (t or named.get(i) or i.replace("-", " ").capitalize()))
+PY
+}
+
+# starter <id> <what>: a drawing that carries the TODO marker, so check refuses it until the worker draws.
+starter() {
+  printf '{"type":"excalidraw","version":2,"elements":[{"type":"text","id":"todo","x":0,"y":0,"text":"TODO(spec) %s"}]}\n' "$2" >"$dir/$1.excalidraw"
 }
 
 check() {
   need_spec
-  local f
-  for f in spec.md architecture.mmd program.mmd; do
-    [ -s "$dir/$f" ] || die "$f is missing or empty"
-    ! grep -q 'TODO(spec)' "$dir/$f" || die "$f still has TODO(spec) markers"
+  [ -s "$dir/spec.md" ] || die "spec.md is missing or empty"
+  ! grep -q 'TODO(spec)' "$dir/spec.md" || die "spec.md still has TODO(spec) markers"
+  local d f
+  for d in architecture program; do
+    f="$dir/$d.excalidraw"
+    [ -e "$f" ] || die "$d.excalidraw is missing: draw the $d diagram there (an older $d.mmd is read-only history, see docs/specs.md)"
+    [ "$(scene_elements "$f" || echo 0)" -gt 0 ] || die "$d.excalidraw has nothing drawn, or is not an Excalidraw scene"
+    ! grep -q 'TODO(spec)' "$f" || die "$d.excalidraw still has its TODO(spec) starter text"
   done
-  local d
-  for d in architecture.mmd program.mmd; do
-    grep -Eqv '^[[:space:]]*(%%.*)?$' "$dir/$d" || die "$d has no diagram"
-    grep -Ev '^[[:space:]]*(%%.*)?$' "$dir/$d" | head -1 \
-      | grep -Eq '^[[:space:]]*(flowchart|graph|sequenceDiagram|classDiagram|stateDiagram|stateDiagram-v2|erDiagram|journey|gantt|pie|mindmap|timeline|gitGraph|C4Context|C4Container|C4Component|C4Dynamic|C4Deployment|block-beta|architecture-beta|requirementDiagram|quadrantChart|sankey-beta|xychart-beta|packet-beta|kanban)([[:space:]]|$)' \
-      || die "$d must open with a Mermaid diagram keyword such as flowchart or sequenceDiagram"
+  for f in "$dir"/*.excalidraw; do
+    scene_elements "$f" >/dev/null || die "$(basename "$f") must be an Excalidraw scene: JSON with \"type\": \"excalidraw\" and an \"elements\" array"
   done
-  [ ! -e "$dir/canvas.excalidraw" ] || scene_elements >/dev/null || die "canvas.excalidraw must be an Excalidraw scene: JSON with \"type\": \"excalidraw\" and an \"elements\" array"
   [ -n "$(meta issue)" ] || die "no issue url recorded (create or find the issue, then: fm-spec.sh issue $id <url>)"
 }
 
@@ -136,7 +168,7 @@ case "$cmd" in
     fi
     [ -n "$title" ] || die "--title is required"
     mkdir -p "$dir"
-    # Starter files only where nothing is written yet, so a draft's text, diagrams and drawing carry over untouched.
+    # Starter files only where nothing is written yet, so a draft's text and drawings carry over untouched.
     if [ ! -s "$dir/spec.md" ]; then
       {
         printf '# TODO(spec) title\n\n'
@@ -144,16 +176,8 @@ case "$cmd" in
         printf '## What changes\nTODO(spec)\n\n## Why\nTODO(spec)\n\n## Acceptance criteria\n- TODO(spec)\n\n## Out of scope\n- TODO(spec)\n'
       } >"$dir/spec.md"
     fi
-    [ -s "$dir/architecture.mmd" ] || cat >"$dir/architecture.mmd" <<'EOF'
-%% TODO(spec) Architecture level: the parts of the system this change touches and how they connect.
-flowchart LR
-  A[Part] --> B[Part]
-EOF
-    [ -s "$dir/program.mmd" ] || cat >"$dir/program.mmd" <<'EOF'
-%% TODO(spec) Program level: the modules, functions or calls inside the change.
-sequenceDiagram
-  Caller->>Module: call
-EOF
+    [ -s "$dir/architecture.excalidraw" ] || starter architecture "Architecture level: draw the parts of the system this change touches and how they connect."
+    [ -s "$dir/program.excalidraw" ] || starter program "Program level: draw the modules, functions or calls inside the change."
     python3 - "$dir/spec.json" "$id" "$title" "$project" "$issue" "$cmd" "$adopt" <<'PY'
 import json, os, sys
 f, task, title, project, issue, cmd, adopt = sys.argv[1:8]
@@ -185,25 +209,32 @@ PY
     ;;
   comment)
     check
-    printf '<!-- qm-spec:%s -->\n' "$id"
-    printf '## Spec: %s\n\n' "$(meta title)"
-    cat "$dir/spec.md"
-    fence='```'
-    printf '\n\n### Architecture\n\n%smermaid\n' "$fence"
-    cat "$dir/architecture.mmd"
-    printf '%s\n\n### Program design\n\n%smermaid\n' "$fence" "$fence"
-    cat "$dir/program.mmd"
-    printf '%s\n' "$fence"
-    if [ -e "$dir/canvas.excalidraw" ] && [ "$(scene_elements)" -gt 0 ]; then
-      printf '\n### Sketch\n\n'
-      deck_url=$(sed 's/?.*//; s|/*$||' "$FM_HOME/state/deck/url" 2>/dev/null | head -1 || true)
-      [ -z "$deck_url" ] || printf 'Live drawing, editable by the owner: %s/spec/%s\n\n' "$deck_url" "$id"
-      printf 'This forge cannot draw it. The scene is below: save it as sketch.excalidraw and open it at https://excalidraw.com.\n\n<details><summary>Scene JSON</summary>\n\n%sjson\n' "$fence"
-      python3 -c '
-import json, sys
-s = json.dumps(json.load(open(sys.argv[1])), separators=(",", ":"))
-print(s if len(s) <= 50000 else "(too large to inline; open it on the deck page)")' "$dir/canvas.excalidraw"
-      printf '%s\n\n</details>\n' "$fence"
+    post="$dir/post"
+    rm -rf "$post"
+    mkdir -p "$post"
+    deck_url=$(sed 's/?.*//; s|/*$||' "$FM_HOME/state/deck/url" 2>/dev/null | head -1 || true)
+    attach=()
+    {
+      printf '<!-- qm-spec:%s -->\n' "$id"
+      printf '## Spec: %s\n\n' "$(meta title)"
+      cat "$dir/spec.md"
+      while IFS=$'\t' read -r did dtitle; do
+        # A drawing with nothing on it (a fresh extra diagram) has nothing to show.
+        [ "$(scene_elements "$dir/$did.excalidraw")" -gt 0 ] || continue
+        python3 "$SELF_DIR/fm-spec-render.py" "$dir/$did.excalidraw" "$post/$did.svg" || die "could not render $did.excalidraw"
+        attach+=(--attach "./$did.svg")
+        printf '\n\n### %s\n\n![%s](./%s.svg)' "$dtitle" "$dtitle" "$did"
+      done < <(diagrams)
+      printf '\n'
+      if [ -n "$deck_url" ]; then
+        printf '\nLive drawings, editable by the owner: %s/spec/%s\n' "$deck_url" "$id"
+      fi
+    } >"$post/comment.md"
+    cat "$post/comment.md"
+    if [[ "$(meta issue)" =~ ^https://github\.com/([^/]+/[^/]+)/issues/([0-9]+)$ ]]; then
+      printf 'post it with: (cd %q && gh-axi issue comment %s -R %s --body-file comment.md %s)\n' "$post" "${BASH_REMATCH[2]}" "${BASH_REMATCH[1]}" "${attach[*]}" >&2
+    else
+      printf 'post %s/comment.md on the issue, and attach the SVG files beside it if the tracker takes attachments\n' "$post" >&2
     fi
     ;;
   request)
@@ -216,7 +247,7 @@ print(s if len(s) <= 50000 else "(too large to inline; open it on the deck page)
     fi
     repo=$(meta project)
     args=(hold "$hold" --title "Approve spec: $(meta title)" --origin "$id"
-      --reason "Review the spec and its two diagrams on the deck's Spec page, then approve it or ask for changes. The worker waits for this."
+      --reason "Review the spec and its diagrams on the deck's Spec page, then approve it or ask for changes. The worker waits for this."
       --option "Approve spec=Spec approved. Start the implementation.")
     [ -z "$repo" ] || args+=(--repo "$repo")
     "$SELF_DIR/fm-captain-hold.sh" "${args[@]}"

@@ -3,7 +3,6 @@
 // A draft saves on a short pause, naming the hash it started from; if the agent changed the
 // file meanwhile the draft is held back (`conflict`) and the captain chooses a side.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { SpecFileName } from '../lib/types';
 
 const SAVE_AFTER_MS = 700;
 
@@ -17,7 +16,7 @@ export interface SpecFile {
   keepMine: () => void;
 }
 
-export function useSpecFile(id: string, name: SpecFileName, server: { content: string; hash: string } | undefined, onSaved: () => void): SpecFile {
+export function useSpecFile(id: string, name: string, server: { content: string; hash: string } | undefined, onSaved: () => void): SpecFile {
   const [draft, setDraft] = useState<string | null>(null);
   const [base, setBase] = useState('');
   const [error, setError] = useState<string | null>(null);

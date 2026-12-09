@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -15,11 +15,13 @@ describe('spec pages', () => {
   let ctx;
   const specDir = () => join(ctx.fixture.home, 'data', 'sso-login', 'spec');
   const spec = (...args) => execFileSync(join(ROOT, 'bin', 'fm-spec.sh'), args, { env: ctx.fixture.env, stdio: 'pipe' }).toString();
+  const scene = (...elements) => JSON.stringify({ type: 'excalidraw', version: 2, elements });
+  const box = (id, label, x = 0) => ({ type: 'rectangle', id, x, y: 0, width: 120, height: 60, label: { text: label } });
   const finish = () => {
-    // What the worker does: replace the starter text, record the issue.
+    // What the worker does: replace the starter text and drawings, record the issue.
     writeFileSync(join(specDir(), 'spec.md'), '# Add SSO\n\n## What changes\nLogin goes through the identity provider.\n');
-    writeFileSync(join(specDir(), 'architecture.mmd'), 'flowchart LR\n  Browser --> App --> IdP\n');
-    writeFileSync(join(specDir(), 'program.mmd'), 'sequenceDiagram\n  App->>IdP: redirect\n');
+    writeFileSync(join(specDir(), 'architecture.excalidraw'), scene(box('b', 'Browser'), box('a', 'App', 300), { type: 'arrow', x: 0, y: 0, width: 1, height: 1, start: { id: 'b' }, end: { id: 'a' } }));
+    writeFileSync(join(specDir(), 'program.excalidraw'), scene(box('r', 'redirect')));
     spec('issue', 'sso-login', 'https://github.com/acme/webapp/issues/7');
   };
 
@@ -45,16 +47,25 @@ describe('spec pages', () => {
     assert.equal(res.status, 409);
   });
 
-  test('check refuses a missing issue and a non-diagram, then passes; comment carries both diagrams', () => {
+  test('check refuses an empty or malformed drawing and a missing issue, then passes; comment attaches every drawing as an image', () => {
     finish();
-    writeFileSync(join(specDir(), 'program.mmd'), 'just some words\n');
-    assert.throws(() => spec('check', 'sso-login'), /Mermaid diagram keyword/);
-    writeFileSync(join(specDir(), 'program.mmd'), '%% calls\nsequenceDiagram\n  App->>IdP: redirect\n');
+    writeFileSync(join(specDir(), 'program.excalidraw'), scene());
+    assert.throws(() => spec('check', 'sso-login'), /nothing drawn/);
+    writeFileSync(join(specDir(), 'program.excalidraw'), 'not json');
+    assert.throws(() => spec('check', 'sso-login'), /nothing drawn, or is not an Excalidraw scene/);
+    writeFileSync(join(specDir(), 'program.excalidraw'), scene(box('r', 'redirect')));
     assert.match(spec('check', 'sso-login'), /ok:/);
-    const body = spec('comment', 'sso-login');
+    const out = spawnSync(join(ROOT, 'bin', 'fm-spec.sh'), ['comment', 'sso-login'], { env: ctx.fixture.env });
+    const body = out.stdout.toString();
     assert.match(body, /^<!-- qm-spec:sso-login -->/);
-    assert.equal(body.match(/```mermaid/g).length, 2);
     assert.match(body, /Login goes through the identity provider/);
+    assert.ok(body.includes('### Architecture\n\n![Architecture](./architecture.svg)'));
+    assert.ok(body.includes('### Program design\n\n![Program design](./program.svg)'));
+    assert.doesNotMatch(body, /mermaid|"elements"/);
+    const svg = readFileSync(join(specDir(), 'post', 'architecture.svg'), 'utf8');
+    assert.match(svg, /^<svg /);
+    assert.ok(svg.includes('>Browser<') && svg.includes('>App<'));
+    assert.match(out.stderr.toString(), /gh-axi issue comment 7 -R acme\/webapp --body-file comment\.md --attach \.\/architecture\.svg --attach \.\/program\.svg/);
   });
 
   test('request holds one Approve spec decision for the captain, and a repeat changes nothing', async () => {
@@ -76,48 +87,110 @@ describe('spec pages', () => {
     assert.equal(ok.status, 200);
     assert.equal(readFileSync(join(specDir(), 'spec.md'), 'utf8'), edited);
     // The agent edits the file on disk; the captain's next read sees it.
-    writeFileSync(join(specDir(), 'architecture.mmd'), 'flowchart LR\n  Browser --> App --> IdP --> Directory\n');
+    writeFileSync(join(specDir(), 'architecture.excalidraw'), scene(box('d', 'Directory')));
     const b = await (await ctx.get('/api/specs/sso-login')).json();
-    assert.match(b.files.architecture.content, /Directory/);
+    const arch = (x) => x.diagrams.find((d) => d.id === 'architecture');
+    assert.match(arch(b).content, /Directory/);
     assert.notEqual(b.rev, a.rev);
     // A save built on the old hash loses to the agent's newer file.
-    const stale = await ctx.send('PUT', '/api/specs/sso-login/files/architecture', { content: 'flowchart LR\n  X --> Y\n', baseHash: a.files.architecture.hash });
+    const stale = await ctx.send('PUT', '/api/specs/sso-login/files/architecture', { content: scene(box('x', 'X')), baseHash: arch(a).hash });
     assert.equal(stale.status, 409);
-    assert.match(readFileSync(join(specDir(), 'architecture.mmd'), 'utf8'), /Directory/);
+    assert.match(readFileSync(join(specDir(), 'architecture.excalidraw'), 'utf8'), /Directory/);
     assert.equal((await ctx.send('PUT', '/api/specs/sso-login/files/..%2Fspec.json', { content: 'x', baseHash: 'y' })).status, 404);
     assert.equal((await ctx.send('PUT', '/api/specs/sso-login/files/spec', { content: 'x', baseHash: a.files.spec.hash }, {})).status, 403);
   });
 
-  test('the drawing: an agent-written scene shows up, a captain save round-trips, a stale or malformed save is refused, and approval covers it', async () => {
-    const file = join(specDir(), 'canvas.excalidraw');
-    const empty = await (await ctx.get('/api/specs/sso-login')).json();
-    assert.equal(empty.files.canvas.content, '');
-    // The agent draws by writing the scene file.
-    const agent = JSON.stringify({ type: 'excalidraw', version: 2, elements: [{ type: 'rectangle', id: 'a', x: 0, y: 0, width: 80, height: 40, label: { text: 'App' } }] });
-    writeFileSync(file, agent);
-    const a = await (await ctx.get('/api/specs/sso-login')).json();
-    assert.equal(a.files.canvas.content, agent);
-    assert.notEqual(a.rev, empty.rev);
-    // The captain's save names what they saw and lands on disk.
-    const mine = JSON.stringify({ type: 'excalidraw', version: 2, elements: [{ type: 'ellipse', id: 'b' }] });
-    const ok = await ctx.send('PUT', '/api/specs/sso-login/files/canvas', { content: mine, baseHash: a.files.canvas.hash });
+  test('a spec holds several drawings: add, save, stale and malformed saves, reorder, rename, remove, and approval covers all of it', async () => {
+    const get = async () => (await ctx.get('/api/specs/sso-login')).json();
+    const base = await get();
+    assert.deepEqual(base.diagrams.map((d) => [d.id, d.title, d.required]), [['architecture', 'Architecture', true], ['program', 'Program design', true]]);
+    // Add a second (third) drawing: an empty scene file, last in the order, titled as typed.
+    const added = await ctx.send('POST', '/api/specs/sso-login/diagrams', { title: 'Login flow' });
+    assert.equal(added.status, 201);
+    const { id: flow } = await added.json();
+    assert.equal(flow, 'login-flow');
+    assert.ok(existsSync(join(specDir(), 'login-flow.excalidraw')));
+    assert.equal((await ctx.send('POST', '/api/specs/sso-login/diagrams', { title: 'Login Flow' })).status, 201); // same slug: a second one, never an overwrite
+    assert.equal((await ctx.send('POST', '/api/specs/sso-login/diagrams', { title: '   ' })).status, 400);
+    assert.equal((await ctx.send('POST', '/api/specs/sso-login/diagrams', { title: 'x'.repeat(61) })).status, 400);
+    const a = await get();
+    assert.deepEqual(a.diagrams.map((d) => d.id), ['architecture', 'program', 'login-flow', 'login-flow-2']);
+    assert.notEqual(a.rev, base.rev);
+    // The captain's save to it lands on disk; a save built on an older hash is refused and the agent's file survives.
+    const mine = scene(box('m', 'Mine'));
+    const ok = await ctx.send('PUT', `/api/specs/sso-login/files/${flow}`, { content: mine, baseHash: a.diagrams[2].hash });
     assert.equal(ok.status, 200);
+    const file = join(specDir(), `${flow}.excalidraw`);
     assert.equal(readFileSync(file, 'utf8'), mine);
-    // The agent redraws; a save built on the captain's earlier view is refused and the agent's file survives.
-    writeFileSync(file, agent);
-    const stale = await ctx.send('PUT', '/api/specs/sso-login/files/canvas', { content: mine, baseHash: (await ok.json()).hash });
-    assert.equal(stale.status, 409);
-    assert.equal(readFileSync(file, 'utf8'), agent);
-    // Anything that is not a scene would blank the canvas, so it is refused.
-    const now = await (await ctx.get('/api/specs/sso-login')).json();
+    const theirs = scene(box('t', 'Theirs'));
+    writeFileSync(file, theirs);
+    assert.equal((await ctx.send('PUT', `/api/specs/sso-login/files/${flow}`, { content: mine, baseHash: (await ok.json()).hash })).status, 409);
+    assert.equal(readFileSync(file, 'utf8'), theirs);
+    // Anything that is not a scene would blank the canvas, a name that is not a drawing is a 404.
+    const now = await get();
     for (const bad of ['not json', '{"type":"other","elements":[]}', '{"type":"excalidraw"}']) {
-      assert.equal((await ctx.send('PUT', '/api/specs/sso-login/files/canvas', { content: bad, baseHash: now.files.canvas.hash })).status, 400);
+      assert.equal((await ctx.send('PUT', `/api/specs/sso-login/files/${flow}`, { content: bad, baseHash: now.diagrams[2].hash })).status, 400);
     }
-    assert.equal(readFileSync(file, 'utf8'), agent);
-    // Approval names a revision that includes the drawing: an edit to it alone makes the old revision stale.
-    writeFileSync(file, mine);
-    assert.equal((await ctx.send('POST', '/api/specs/sso-login/approve', { rev: now.rev })).status, 409);
-    writeFileSync(file, agent);
+    assert.equal((await ctx.send('PUT', '/api/specs/sso-login/files/nope', { content: scene(), baseHash: '' })).status, 404);
+    assert.equal(readFileSync(file, 'utf8'), theirs);
+    // Approval names a revision covering every drawing: an edit to any one of them makes the old one stale.
+    for (const [name, content] of [['program', scene(box('r2', 'changed'))], [flow, mine]]) {
+      const before = await get();
+      writeFileSync(join(specDir(), `${name}.excalidraw`), content);
+      assert.equal((await ctx.send('POST', '/api/specs/sso-login/approve', { rev: before.rev })).status, 409, name);
+    }
+    // Reorder and rename go through the layout, which refuses a stale or incomplete one.
+    const l0 = await get();
+    const titles = Object.fromEntries(l0.diagrams.map((d) => [d.id, d.title]));
+    const order = [flow, 'architecture', 'program', 'login-flow-2'];
+    const moved = await ctx.send('PUT', '/api/specs/sso-login/layout', { order, titles: { ...titles, [flow]: 'Sign-in flow' }, baseHash: l0.layout.hash });
+    assert.equal(moved.status, 200);
+    const l1 = await get();
+    assert.deepEqual(l1.diagrams.map((d) => [d.id, d.title]), [[flow, 'Sign-in flow'], ['architecture', 'Architecture'], ['program', 'Program design'], ['login-flow-2', 'Login Flow']]);
+    assert.notEqual(l1.rev, l0.rev);
+    assert.equal((await ctx.send('PUT', '/api/specs/sso-login/layout', { order, titles, baseHash: l0.layout.hash })).status, 409);
+    assert.equal((await ctx.send('PUT', '/api/specs/sso-login/layout', { order: order.slice(1), titles, baseHash: l1.layout.hash })).status, 409);
+    assert.equal((await ctx.send('PUT', '/api/specs/sso-login/layout', { order, titles: { ...titles, [flow]: ' ' }, baseHash: l1.layout.hash })).status, 400);
+    // fm-spec.sh puts the images in the same order, and skips the drawing with nothing on it.
+    assert.deepEqual([...spec('comment', 'sso-login').matchAll(/^### (.+)$/gm)].map((m) => m[1]), ['Sign-in flow', 'Architecture', 'Program design']);
+    // A drawing dropped into the folder without touching the manifest still shows, after the listed ones.
+    writeFileSync(join(specDir(), 'zzz-notes.excalidraw'), scene(box('z', 'Z')));
+    assert.equal((await get()).diagrams.at(-1).id, 'zzz-notes');
+    // Remove: the two required drawings stay, a stale one is refused, then it goes from disk and the order.
+    const l2 = await get();
+    assert.equal((await ctx.send('POST', '/api/specs/sso-login/diagrams/architecture/remove', { baseHash: l2.diagrams[1].hash })).status, 400);
+    assert.equal((await ctx.send('POST', '/api/specs/sso-login/diagrams/login-flow-2/remove', { baseHash: 'stale' })).status, 409);
+    assert.equal((await ctx.send('POST', '/api/specs/sso-login/diagrams/login-flow-2/remove', { baseHash: l2.diagrams.find((d) => d.id === 'login-flow-2').hash })).status, 200);
+    assert.ok(!existsSync(join(specDir(), 'login-flow-2.excalidraw')));
+    assert.equal((await ctx.send('POST', '/api/specs/sso-login/diagrams/login-flow-2/remove', { baseHash: 'x' })).status, 404);
+    assert.deepEqual((await get()).diagrams.map((d) => d.id), [flow, 'architecture', 'program', 'zzz-notes']);
+    assert.equal((await ctx.send('POST', '/api/specs/sso-login/diagrams', { title: 'x' }, {})).status, 403);
+    // Put the spec back to what the later tests expect.
+    for (const n of ['zzz-notes', flow]) {
+      const d = (await get()).diagrams.find((x) => x.id === n);
+      assert.equal((await ctx.send('POST', `/api/specs/sso-login/diagrams/${n}/remove`, { baseHash: d.hash })).status, 200);
+    }
+  });
+
+  test('a spec from before drawings opens: .mmd files read-only, the Sketch as a drawing, and check says what to draw', async () => {
+    const old = join(ctx.fixture.home, 'data', 'old-spec', 'spec');
+    mkdirSync(old, { recursive: true });
+    writeFileSync(join(old, 'spec.json'), JSON.stringify({ schema: 'qm-spec.v1', task: 'old-spec', title: 'Old', project: 'webapp', issue: null, decision: null }));
+    writeFileSync(join(old, 'spec.md'), '# Old\n');
+    writeFileSync(join(old, 'architecture.mmd'), 'flowchart LR\n  A --> B\n');
+    writeFileSync(join(old, 'program.mmd'), 'sequenceDiagram\n  A->>B: hi\n');
+    writeFileSync(join(old, 'canvas.excalidraw'), scene(box('s', 'Old sketch')));
+    const one = await (await ctx.get('/api/specs/old-spec')).json();
+    assert.deepEqual(one.legacy.map((l) => l.name), ['architecture.mmd', 'program.mmd']);
+    assert.match(one.legacy[0].content, /A --> B/);
+    assert.deepEqual(one.diagrams.map((d) => [d.id, d.title, d.required]), [['canvas', 'Sketch', false]]);
+    assert.equal(one.state, 'draft');
+    assert.ok((await (await ctx.get('/api/specs')).json()).items.some((i) => i.id === 'old-spec'));
+    assert.throws(() => spec('check', 'old-spec'), /architecture\.excalidraw is missing/);
+    // The sketch is an ordinary drawing now: it saves and approves like any other, and the .mmd files are never written.
+    const ok = await ctx.send('PUT', '/api/specs/old-spec/files/canvas', { content: scene(box('s2', 'Edited')), baseHash: one.diagrams[0].hash });
+    assert.equal(ok.status, 200);
+    assert.equal(readFileSync(join(old, 'architecture.mmd'), 'utf8'), 'flowchart LR\n  A --> B\n');
   });
 
   test('asking for changes files a note for Quartermaster and leaves the approval open', async () => {
@@ -144,10 +217,11 @@ describe('spec pages', () => {
   test('a new spec from the page: draft saved with the captain\'s files, one note sent, bad requests refused with nothing saved', async () => {
     const before = await (await ctx.get('/api/specs')).json();
     assert.deepEqual(before.projects, ['webapp', 'storefront', 'notes']);
-    const scene = JSON.stringify({ type: 'excalidraw', version: 2, elements: [{ type: 'rectangle', id: 'r', x: 0, y: 0, width: 50, height: 30 }] });
+    const drawn = scene({ type: 'rectangle', id: 'r', x: 0, y: 0, width: 50, height: 30 });
     const ok = await ctx.send('POST', '/api/specs', {
       project: 'webapp', title: 'Export to CSV', description: 'Let me download the report.\nAs CSV.',
-      files: { spec: '# Export to CSV\n\nMy words.\n', architecture: 'flowchart LR\n  A --> B\n', program: '', canvas: scene },
+      files: { spec: '# Export to CSV\n\nMy words.\n' },
+      diagrams: [{ id: 'architecture', title: 'Architecture', content: drawn }, { id: 'program', title: 'Program design', content: '' }, { title: 'Report layout', content: drawn }],
     });
     assert.equal(ok.status, 201);
     const { id, warning } = await ok.json();
@@ -156,9 +230,12 @@ describe('spec pages', () => {
     const dir = join(ctx.fixture.home, 'data', id, 'spec');
     assert.equal(JSON.parse(readFileSync(join(dir, 'spec.json'), 'utf8')).draft, true);
     assert.equal(readFileSync(join(dir, 'spec.md'), 'utf8'), '# Export to CSV\n\nMy words.\n');
-    assert.equal(readFileSync(join(dir, 'canvas.excalidraw'), 'utf8'), scene);
-    assert.match(readFileSync(join(dir, 'program.mmd'), 'utf8'), /TODO\(spec\)/); // left empty: starter
+    assert.equal(readFileSync(join(dir, 'architecture.excalidraw'), 'utf8'), drawn);
+    assert.equal(readFileSync(join(dir, 'report-layout.excalidraw'), 'utf8'), drawn);
+    assert.match(readFileSync(join(dir, 'program.excalidraw'), 'utf8'), /TODO\(spec\)/); // left empty: starter
+    assert.ok(!existsSync(join(dir, 'architecture.mmd')));
     const one = await (await ctx.get(`/api/specs/${id}`)).json();
+    assert.deepEqual(one.diagrams.map((d) => [d.id, d.title]), [['architecture', 'Architecture'], ['program', 'Program design'], ['report-layout', 'Report layout']]);
     assert.deepEqual([one.state, one.queued, one.project, one.title], ['draft', true, 'webapp', 'Export to CSV']);
     // Exactly one note for Quartermaster, naming the title, project and where the draft is.
     const notes = (await (await ctx.get('/api/inbox')).json()).pending.filter((n) => JSON.stringify(n).includes('Export to CSV'));
@@ -181,8 +258,8 @@ describe('spec pages', () => {
       { project: 'nope', title: 'X' },
       { project: 'webapp', title: '   ' },
       { title: 'No project' },
-      { project: 'webapp', title: 'Bad drawing', files: { canvas: 'not json' } },
-      { project: 'webapp', title: 'Bad file name', files: { 'spec.json': 'x' } },
+      { project: 'webapp', title: 'Bad drawing', diagrams: [{ title: 'D', content: 'not json' }] },
+      { project: 'webapp', title: 'Unnamed drawing', diagrams: [{ title: ' ', content: drawn }] },
     ]) {
       assert.equal((await ctx.send('POST', '/api/specs', bad)).status, 400, JSON.stringify(bad));
     }

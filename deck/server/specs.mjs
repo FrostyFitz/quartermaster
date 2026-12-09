@@ -1,23 +1,30 @@
 // Spec/Design pages: one per task, read from and written to <data>/<task>/spec/.
 // bin/fm-spec.sh creates the directory and docs/specs.md owns the format.
 //
-// The files ARE the record: the agent edits spec.md, architecture.mmd, program.mmd and the
-// canvas.excalidraw drawing (plain Excalidraw scene JSON) directly, the captain edits them here, and every read goes to disk, so a change from
-// either side shows up on the other's next poll. Each file has a content hash; a save
+// The files ARE the record: the agent edits spec.md and the freehand drawings (<id>.excalidraw, plain
+// Excalidraw scene JSON, any number per spec) directly, the captain edits them here, and every read goes to disk, so a change from
+// either side shows up on the other's next poll. diagrams.json orders and titles the drawings; one
+// dropped into the folder without it still shows. Older specs' architecture.mmd / program.mmd are
+// shown read-only and never written. Each file has a content hash; a save
 // names the hash it started from and is refused when the file moved on, so neither side
 // silently overwrites the other. Approval is the task's captain-held decision closing
 // (the same keyed-answer path as every other answer), never a state the deck keeps.
 import { createHash } from 'node:crypto';
-import { access, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { access, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HttpError } from './records.mjs';
 
 const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-const FILES = { spec: 'spec.md', architecture: 'architecture.mmd', program: 'program.mmd', canvas: 'canvas.excalidraw' };
+const DIAGRAM = /^[a-z0-9][a-z0-9-]{0,39}$/; // a drawing's id, which is its file name <id>.excalidraw
+const REQUIRED = ['architecture', 'program']; // the drawings the spec phase needs; they can be retitled and moved, not removed
+const NAMED = { architecture: 'Architecture', program: 'Program design', canvas: 'Sketch' }; // canvas: the pre-diagrams Sketch
+const LEGACY = ['architecture.mmd', 'program.mmd'];
 const MAX_FILE = 200 * 1024;
-const MAX_CANVAS = 1024 * 1024; // freehand strokes are many points
+const MAX_DIAGRAM = 1024 * 1024; // freehand strokes are many points
+const MAX_DIAGRAMS = 20;
 const MAX_COMMENT = 1500;
 const MAX_TITLE = 120;
+const MAX_DIAGRAM_TITLE = 60;
 const MAX_DESCRIPTION = 4000;
 
 // A drawing is empty (no file yet) or an Excalidraw scene; anything else would blank the captain's canvas.
@@ -30,6 +37,8 @@ const isScene = (s) => {
     return false;
   }
 };
+const EMPTY_SCENE = JSON.stringify({ type: 'excalidraw', version: 2, source: 'quartermaster-deck', elements: [], appState: { viewBackgroundColor: '#ffffff' }, files: {} }, null, 2) + '\n';
+const SCENE_ERROR = 'the drawing must be an Excalidraw scene: JSON with "type": "excalidraw" and an "elements" array';
 
 const hashOf = (s) => createHash('sha256').update(s).digest('hex').slice(0, 12);
 
@@ -50,21 +59,51 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
     return m;
   }
 
-  async function readFiles(id) {
-    const out = {};
-    let updated = 0;
-    for (const [key, name] of Object.entries(FILES)) {
-      const file = join(dir(id), name);
-      let content = '';
-      try {
-        content = await readFile(file, 'utf8');
-        updated = Math.max(updated, (await stat(file)).mtimeMs);
-      } catch (e) {
-        if (e.code !== 'ENOENT') throw e;
-      }
-      out[key] = { content, hash: hashOf(content) };
+  const readText = async (file) => {
+    try {
+      return await readFile(file, 'utf8');
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+      return '';
     }
-    return { files: out, updated: updated ? new Date(updated).toISOString() : null };
+  };
+  const mtime = (file) => stat(file).then((st) => st.mtimeMs, () => 0);
+
+  // The page order, which fm-spec.sh applies too (docs/specs.md): diagrams.json order, then architecture, program, the rest A-Z.
+  const ordered = (ids, order) => {
+    const first = (Array.isArray(order) ? order : []).filter((i) => ids.includes(i));
+    const rank = (i) => REQUIRED.indexOf(i) === -1 ? 2 : REQUIRED.indexOf(i);
+    return [...new Set([...first, ...ids.filter((i) => !first.includes(i)).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1))])];
+  };
+  const cleanTitle = (t) => (typeof t === 'string' ? t.replace(/\s+/g, ' ').trim() : '');
+  const titleOf = (i, titles) => cleanTitle(titles?.[i]).slice(0, MAX_DIAGRAM_TITLE) || NAMED[i] || i.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
+
+  async function readFiles(id) {
+    const d = dir(id);
+    const spec = await readText(join(d, 'spec.md'));
+    const names = (await readdir(d)).filter((n) => n.endsWith('.excalidraw') && DIAGRAM.test(n.slice(0, -11)));
+    const raw = await readText(join(d, 'diagrams.json'));
+    let manifest = {};
+    try {
+      manifest = JSON.parse(raw) ?? {};
+    } catch {
+      /* no manifest, or a half-written one: the default order */
+    }
+    const byId = {};
+    let updated = Math.max(await mtime(join(d, 'spec.md')), await mtime(join(d, 'diagrams.json')));
+    for (const n of names) {
+      const content = await readText(join(d, n));
+      byId[n.slice(0, -11)] = { content, hash: hashOf(content) };
+      updated = Math.max(updated, await mtime(join(d, n)));
+    }
+    const ids = ordered(Object.keys(byId), manifest.order);
+    const diagrams = ids.map((i) => ({ id: i, title: titleOf(i, manifest.titles), required: REQUIRED.includes(i), ...byId[i] }));
+    const legacy = [];
+    for (const n of LEGACY) {
+      const content = await readText(join(d, n));
+      if (content) legacy.push({ name: n, content });
+    }
+    return { spec: { content: spec, hash: hashOf(spec) }, diagrams, legacy, layout: { hash: hashOf(raw), order: ids }, updated: updated ? new Date(updated).toISOString() : null };
   }
 
   // draft: no approval requested yet; awaiting: the captain-held approval is open; approved: it closed.
@@ -76,7 +115,7 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
 
   async function get(id) {
     const m = await meta(id);
-    const { files, updated } = await readFiles(id);
+    const { spec, diagrams, legacy, layout, updated } = await readFiles(id);
     return {
       id,
       title: m.title,
@@ -85,9 +124,13 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
       decision: m.decision ?? null,
       queued: m.draft === true, // started in the deck; no worker has taken it over yet
       state: await stateOf(m),
-      rev: hashOf(Object.values(files).map((f) => f.hash).join('.')),
+      // The approval names this: it changes when the text, any drawing, or their order or titles change.
+      rev: hashOf([spec.hash, layout.hash, ...diagrams.map((d) => d.id + d.hash)].join('.')),
       updated,
-      files,
+      files: { spec },
+      diagrams,
+      layout,
+      legacy, // older Mermaid diagrams, shown read-only
     };
   }
 
@@ -101,7 +144,7 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
     const items = [];
     for (const id of names.filter((n) => ID.test(n))) {
       try {
-        const { files, ...rest } = await get(id);
+        const { files, diagrams, layout, legacy, ...rest } = await get(id);
         items.push(rest);
       } catch {
         // A task without a spec, or one unreadable spec, must not hide the others.
@@ -111,29 +154,95 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
     return { items, open: items.filter((i) => i.state === 'awaiting').length, projects: (await projects()).items };
   }
 
-  // Writes to one file are chained; the hash check and the rename happen together.
+  // Writes are chained; each hash check and the write that follows it happen together. `name` is spec or a drawing's id.
   let writeChain = Promise.resolve();
-  function save(id, name, content, baseHash) {
-    const next = writeChain.then(async () => {
-      await meta(id);
-      if (!Object.hasOwn(FILES, name)) throw new HttpError(404, 'no such spec file');
-      const max = name === 'canvas' ? MAX_CANVAS : MAX_FILE;
-      if (typeof content !== 'string' || Buffer.byteLength(content) > max) throw new HttpError(400, `the file must be text of at most ${max} bytes`);
-      if (name === 'canvas' && !isScene(content)) throw new HttpError(400, 'the drawing must be an Excalidraw scene: JSON with "type": "excalidraw" and an "elements" array');
-      const file = join(dir(id), FILES[name]);
-      let current = '';
-      try {
-        current = await readFile(file, 'utf8');
-      } catch (e) {
-        if (e.code !== 'ENOENT') throw e;
-      }
-      if (hashOf(current) !== baseHash) throw new HttpError(409, 'this file was changed by the agent since you opened it; take its version or copy yours first');
-      await writeFile(`${file}.tmp`, content);
-      await rename(`${file}.tmp`, file);
-      return { hash: hashOf(content) };
-    });
+  const chained = (fn) => {
+    const next = writeChain.then(fn);
     writeChain = next.catch(() => {});
     return next;
+  };
+  const atomic = async (file, content) => {
+    await writeFile(`${file}.tmp`, content);
+    await rename(`${file}.tmp`, file);
+  };
+  const manifestFile = (id) => join(dir(id), 'diagrams.json');
+  const writeLayout = (id, order, titles) => atomic(manifestFile(id), JSON.stringify({ order, titles }, null, 2) + '\n');
+
+  function save(id, name, content, baseHash) {
+    return chained(async () => {
+      await meta(id);
+      const drawing = name !== 'spec';
+      if (typeof name !== 'string' || (drawing && !DIAGRAM.test(name))) throw new HttpError(404, 'no such spec file');
+      const max = drawing ? MAX_DIAGRAM : MAX_FILE;
+      if (typeof content !== 'string' || Buffer.byteLength(content) > max) throw new HttpError(400, `the file must be text of at most ${max} bytes`);
+      if (drawing && !isScene(content)) throw new HttpError(400, SCENE_ERROR);
+      const file = join(dir(id), drawing ? `${name}.excalidraw` : 'spec.md');
+      if (drawing && !(await exists(file))) throw new HttpError(404, 'no such diagram');
+      if (hashOf(await readText(file)) !== baseHash) throw new HttpError(409, 'this file was changed by the agent since you opened it; take its version or copy yours first');
+      await atomic(file, content);
+      return { hash: hashOf(content) };
+    });
+  }
+
+  // The drawings now on disk and the manifest the page started from, for add / retitle / reorder / remove.
+  async function current(id) {
+    await meta(id);
+    const { diagrams, layout } = await readFiles(id);
+    return { diagrams, layout, titles: Object.fromEntries(diagrams.map((d) => [d.id, d.title])) };
+  }
+  const slugId = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36).replace(/-+$/, '') || 'diagram';
+  const freeId = (base, taken) => {
+    let i = base;
+    for (let n = 2; taken.includes(i); n++) i = `${base.slice(0, 36)}-${n}`;
+    return i;
+  };
+
+  // Add an empty drawing named `title`, last in the order.
+  function addDiagram(id, { title } = {}) {
+    return chained(async () => {
+      const { diagrams, layout, titles } = await current(id);
+      title = cleanTitle(title);
+      if (!title || title.length > MAX_DIAGRAM_TITLE) throw new HttpError(400, `a name of 1 to ${MAX_DIAGRAM_TITLE} characters is required`);
+      if (diagrams.length >= MAX_DIAGRAMS) throw new HttpError(400, `a spec holds at most ${MAX_DIAGRAMS} diagrams`);
+      const did = freeId(slugId(title), diagrams.map((d) => d.id));
+      await writeFile(join(dir(id), `${did}.excalidraw`), EMPTY_SCENE, { flag: 'wx' });
+      await writeLayout(id, [...layout.order, did], { ...titles, [did]: title });
+      return { id: did, hash: hashOf(EMPTY_SCENE) };
+    });
+  }
+
+  // Rename and reorder: the page sends the whole layout it was showing, refused when diagrams.json or the set of drawings moved on.
+  function saveLayout(id, { order, titles, baseHash } = {}) {
+    return chained(async () => {
+      const cur = await current(id);
+      if (cur.layout.hash !== baseHash || !Array.isArray(order) || order.length !== cur.diagrams.length || !cur.diagrams.every((d) => order.includes(d.id))) {
+        throw new HttpError(409, 'the diagrams changed since you opened this page; the page now shows the current ones');
+      }
+      const out = {};
+      for (const i of order) {
+        const t = cleanTitle(titles?.[i]);
+        if (!t || t.length > MAX_DIAGRAM_TITLE) throw new HttpError(400, `every diagram needs a name of 1 to ${MAX_DIAGRAM_TITLE} characters`);
+        out[i] = t;
+      }
+      await writeLayout(id, order, out);
+      return { hash: hashOf(await readText(manifestFile(id))) };
+    });
+  }
+
+  // Remove a drawing, refused when it changed since the page showed it, and for the two the spec phase needs.
+  function removeDiagram(id, did, { baseHash } = {}) {
+    return chained(async () => {
+      const { layout, titles } = await current(id);
+      if (!DIAGRAM.test(did)) throw new HttpError(404, 'no such diagram');
+      if (REQUIRED.includes(did)) throw new HttpError(400, `the ${did} diagram is part of every spec; draw in it instead`);
+      const file = join(dir(id), `${did}.excalidraw`);
+      if (!(await exists(file))) throw new HttpError(404, 'no such diagram');
+      if (hashOf(await readText(file)) !== baseHash) throw new HttpError(409, 'this diagram was changed since you opened it; look at it again before removing it');
+      await unlink(file);
+      const { [did]: _gone, ...rest } = titles;
+      await writeLayout(id, layout.order.filter((i) => i !== did), rest);
+      return { ok: true };
+    });
   }
 
   async function approve(id, { rev } = {}) {
@@ -189,13 +298,18 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
       const description = text(body?.description, MAX_DESCRIPTION, 'the description', false);
       const project = typeof body?.project === 'string' ? body.project : '';
       if (!(await projects()).items.includes(project)) throw new HttpError(400, 'pick one of the registered projects');
-      const given = {};
-      for (const [name, content] of Object.entries(body?.files ?? {})) {
-        if (!Object.hasOwn(FILES, name) || typeof content !== 'string') throw new HttpError(400, 'no such spec file');
+      const spec = typeof body?.files?.spec === 'string' ? body.files.spec : '';
+      if (Buffer.byteLength(spec) > MAX_FILE) throw new HttpError(400, 'the spec text is too large');
+      const given = []; // drawings the captain drew: { id?, title, content }
+      for (const d of Array.isArray(body?.diagrams) ? body.diagrams : []) {
+        const content = typeof d?.content === 'string' ? d.content : '';
         if (!content.trim()) continue;
-        if (Buffer.byteLength(content) > (name === 'canvas' ? MAX_CANVAS : MAX_FILE)) throw new HttpError(400, `the ${name} text is too large`);
-        if (name === 'canvas' && !isScene(content)) throw new HttpError(400, 'the drawing must be an Excalidraw scene: JSON with "type": "excalidraw" and an "elements" array');
-        given[name] = content;
+        if (Buffer.byteLength(content) > MAX_DIAGRAM) throw new HttpError(400, 'a drawing is too large');
+        if (!isScene(content)) throw new HttpError(400, SCENE_ERROR);
+        const dt = cleanTitle(d.title);
+        if (!dt || dt.length > MAX_DIAGRAM_TITLE) throw new HttpError(400, `every diagram needs a name of 1 to ${MAX_DIAGRAM_TITLE} characters`);
+        if (given.length >= MAX_DIAGRAMS) throw new HttpError(400, `a spec holds at most ${MAX_DIAGRAMS} diagrams`);
+        given.push({ id: REQUIRED.includes(d.id) ? d.id : undefined, title: dt, content });
       }
       let id = slug(title) === 'new' ? 'new-spec' : slug(title); // /spec/new is the form
       for (let n = 2; await exists(join(dataDir, id)); n++) id = `${slug(title).slice(0, 36)}-${n}`;
@@ -204,7 +318,18 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
       } catch (e) {
         throw new HttpError(502, `could not save the draft: ${e.message}`);
       }
-      for (const [name, content] of Object.entries(given)) await writeFile(join(dir(id), FILES[name]), content);
+      if (spec.trim()) await writeFile(join(dir(id), 'spec.md'), spec);
+      if (given.length) {
+        const ids = [...REQUIRED]; // fm-spec.sh draft wrote their starters
+        const titles = Object.fromEntries(REQUIRED.map((r) => [r, NAMED[r]]));
+        for (const g of given) {
+          const did = g.id ?? freeId(slugId(g.title), ids);
+          if (!ids.includes(did)) ids.push(did);
+          titles[did] = g.title;
+          await writeFile(join(dir(id), `${did}.excalidraw`), g.content);
+        }
+        await writeLayout(id, ids, titles);
+      }
       const lines = [
         `The owner started a new spec from the deck's Spec page and wants a worker started on it: draft "${title}" for project ${project}, task id ${id}.`,
         `Draft files (the owner keeps editing them live): ${join(dir(id))}`,
@@ -219,5 +344,5 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
     return next;
   }
 
-  return { list, get, save, approve, requestChanges, create };
+  return { list, get, save, addDiagram, saveLayout, removeDiagram, approve, requestChanges, create };
 }

@@ -1,4 +1,4 @@
-// The freehand drawing pane: Excalidraw, loaded only on a spec page, editing canvas.excalidraw.
+// One freehand drawing: Excalidraw, loaded only on a spec page, editing the <id>.excalidraw file it is given.
 // The file is plain Excalidraw scene JSON, so the agent writes it too, and it may hold minimal
 // "skeleton" elements (type, x, y, width, height, label, arrow start/end) that Excalidraw fills in.
 // The scene shown is whatever the server holds until the captain draws; then their drawing is the
