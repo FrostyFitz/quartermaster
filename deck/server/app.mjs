@@ -21,7 +21,7 @@ const TYPES = {
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 const WILDCARD = new Set(['0.0.0.0', '::', '[::]', '0:0:0:0:0:0:0:0']);
 const COOKIE = 'qm_deck_token';
-const MAX_BODY = 256 * 1024; // a spec file may be up to 200 KB
+const MAX_BODY = 1536 * 1024; // a spec file may be up to 200 KB, a drawing up to 1 MB (JSON-escaped in the body)
 
 export const isLoopback = (host) => LOOPBACK.has(host) || /^127\./.test(host);
 

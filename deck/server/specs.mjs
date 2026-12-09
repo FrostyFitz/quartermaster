@@ -1,8 +1,8 @@
 // Spec/Design pages: one per task, read from and written to <data>/<task>/spec/.
 // bin/fm-spec.sh creates the directory and docs/specs.md owns the format.
 //
-// The files ARE the record: the agent edits spec.md, architecture.mmd and program.mmd
-// directly, the captain edits them here, and every read goes to disk, so a change from
+// The files ARE the record: the agent edits spec.md, architecture.mmd, program.mmd and the
+// canvas.excalidraw drawing (plain Excalidraw scene JSON) directly, the captain edits them here, and every read goes to disk, so a change from
 // either side shows up on the other's next poll. Each file has a content hash; a save
 // names the hash it started from and is refused when the file moved on, so neither side
 // silently overwrites the other. Approval is the task's captain-held decision closing
@@ -13,9 +13,21 @@ import { join } from 'node:path';
 import { HttpError } from './records.mjs';
 
 const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-const FILES = { spec: 'spec.md', architecture: 'architecture.mmd', program: 'program.mmd' };
+const FILES = { spec: 'spec.md', architecture: 'architecture.mmd', program: 'program.mmd', canvas: 'canvas.excalidraw' };
 const MAX_FILE = 200 * 1024;
+const MAX_CANVAS = 1024 * 1024; // freehand strokes are many points
 const MAX_COMMENT = 1500;
+
+// A drawing is empty (no file yet) or an Excalidraw scene; anything else would blank the captain's canvas.
+const isScene = (s) => {
+  if (s === '') return true;
+  try {
+    const d = JSON.parse(s);
+    return d?.type === 'excalidraw' && Array.isArray(d.elements);
+  } catch {
+    return false;
+  }
+};
 
 const hashOf = (s) => createHash('sha256').update(s).digest('hex').slice(0, 12);
 
@@ -102,7 +114,9 @@ export function createSpecs({ home, env, sendNote, holds, notifyDecision }) {
     const next = writeChain.then(async () => {
       await meta(id);
       if (!Object.hasOwn(FILES, name)) throw new HttpError(404, 'no such spec file');
-      if (typeof content !== 'string' || Buffer.byteLength(content) > MAX_FILE) throw new HttpError(400, `the file must be text of at most ${MAX_FILE} bytes`);
+      const max = name === 'canvas' ? MAX_CANVAS : MAX_FILE;
+      if (typeof content !== 'string' || Buffer.byteLength(content) > max) throw new HttpError(400, `the file must be text of at most ${max} bytes`);
+      if (name === 'canvas' && !isScene(content)) throw new HttpError(400, 'the drawing must be an Excalidraw scene: JSON with "type": "excalidraw" and an "elements" array');
       const file = join(dir(id), FILES[name]);
       let current = '';
       try {
