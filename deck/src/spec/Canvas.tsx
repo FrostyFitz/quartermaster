@@ -3,14 +3,12 @@
 // "skeleton" elements (type, x, y, width, height, label, arrow start/end) that Excalidraw fills in.
 // The scene shown is whatever the server holds until the captain draws; then their drawing is the
 // draft that useSpecFile saves, and an agent edit in the meantime becomes a take-theirs / keep-mine choice.
+import './assetPath';
 import { Excalidraw, convertToExcalidrawElements } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import { useEffect, useRef, useState } from 'react';
 import type { SpecFile } from './useSpecFile';
-
-// Excalidraw fetches its fonts from a CDN unless told where they live; the deck's CSP allows only itself.
-(window as unknown as { EXCALIDRAW_ASSET_PATH: string }).EXCALIDRAW_ASSET_PATH = '/excalidraw/';
 
 type Scene = Parameters<typeof convertToExcalidrawElements>[0];
 type Elements = ReturnType<typeof convertToExcalidrawElements>;

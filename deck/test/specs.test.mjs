@@ -88,6 +88,38 @@ describe('spec pages', () => {
     assert.equal((await ctx.send('PUT', '/api/specs/sso-login/files/spec', { content: 'x', baseHash: a.files.spec.hash }, {})).status, 403);
   });
 
+  test('the drawing: an agent-written scene shows up, a captain save round-trips, a stale or malformed save is refused, and approval covers it', async () => {
+    const file = join(specDir(), 'canvas.excalidraw');
+    const empty = await (await ctx.get('/api/specs/sso-login')).json();
+    assert.equal(empty.files.canvas.content, '');
+    // The agent draws by writing the scene file.
+    const agent = JSON.stringify({ type: 'excalidraw', version: 2, elements: [{ type: 'rectangle', id: 'a', x: 0, y: 0, width: 80, height: 40, label: { text: 'App' } }] });
+    writeFileSync(file, agent);
+    const a = await (await ctx.get('/api/specs/sso-login')).json();
+    assert.equal(a.files.canvas.content, agent);
+    assert.notEqual(a.rev, empty.rev);
+    // The captain's save names what they saw and lands on disk.
+    const mine = JSON.stringify({ type: 'excalidraw', version: 2, elements: [{ type: 'ellipse', id: 'b' }] });
+    const ok = await ctx.send('PUT', '/api/specs/sso-login/files/canvas', { content: mine, baseHash: a.files.canvas.hash });
+    assert.equal(ok.status, 200);
+    assert.equal(readFileSync(file, 'utf8'), mine);
+    // The agent redraws; a save built on the captain's earlier view is refused and the agent's file survives.
+    writeFileSync(file, agent);
+    const stale = await ctx.send('PUT', '/api/specs/sso-login/files/canvas', { content: mine, baseHash: (await ok.json()).hash });
+    assert.equal(stale.status, 409);
+    assert.equal(readFileSync(file, 'utf8'), agent);
+    // Anything that is not a scene would blank the canvas, so it is refused.
+    const now = await (await ctx.get('/api/specs/sso-login')).json();
+    for (const bad of ['not json', '{"type":"other","elements":[]}', '{"type":"excalidraw"}']) {
+      assert.equal((await ctx.send('PUT', '/api/specs/sso-login/files/canvas', { content: bad, baseHash: now.files.canvas.hash })).status, 400);
+    }
+    assert.equal(readFileSync(file, 'utf8'), agent);
+    // Approval names a revision that includes the drawing: an edit to it alone makes the old revision stale.
+    writeFileSync(file, mine);
+    assert.equal((await ctx.send('POST', '/api/specs/sso-login/approve', { rev: now.rev })).status, 409);
+    writeFileSync(file, agent);
+  });
+
   test('asking for changes files a note for Quartermaster and leaves the approval open', async () => {
     const res = await ctx.send('POST', '/api/specs/sso-login/changes', { comment: 'Add a rollback step.', requestId: 'req-spec-1' });
     assert.equal(res.status, 201);

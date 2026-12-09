@@ -4,7 +4,9 @@
 # Every ship task writes a spec before implementing; docs/specs.md owns the format and
 # the phase, and the deck's Spec page shows and edits these files live. A spec is the
 # directory data/<task-id>/spec/ holding spec.json (task, title, project, issue,
-# decision), spec.md, architecture.mmd and program.mmd (Mermaid).
+# decision), spec.md, architecture.mmd and program.mmd (Mermaid), and optionally
+# canvas.excalidraw (a freehand drawing the captain and the worker both edit: plain
+# Excalidraw scene JSON, format in docs/specs.md).
 #
 # Usage:
 #   fm-spec.sh init <task-id> --title <title> [--project <name>] [--issue <url>]   (worker)
@@ -16,9 +18,13 @@
 # init writes starter files that still carry TODO(spec) markers; edit the three
 # files in place (the captain edits the same files in the deck), then run check,
 # which refuses leftover markers, an empty file, a diagram that does not open with a
-# Mermaid diagram keyword, and a missing issue url. comment prints the markdown to
+# Mermaid diagram keyword, a canvas.excalidraw that is not an Excalidraw scene, and a
+# missing issue url. comment prints the markdown to
 # post on the task's issue or work item (the spec text and both diagrams as mermaid
-# blocks; GitHub renders them, Azure DevOps shows them as code), led by a marker line
+# blocks; GitHub renders them, Azure DevOps shows them as code; a drawing cannot be
+# rendered by either, so it goes in as the scene JSON in a collapsed block that
+# excalidraw.com opens, plus a link to the deck's Spec page when the deck is running),
+# led by a marker line
 # so a re-post is recognisable. issue records the issue url once the worker has
 # created or found it; `none` is for a project with no forge issue tracker (local-only).
 #
@@ -70,6 +76,15 @@ PY
 }
 need_spec() { [ -f "$dir/spec.json" ] || die "no spec for $id (run: fm-spec.sh init $id --title ...)"; }
 
+# scene_elements: the number of drawn (not deleted) elements in canvas.excalidraw; fails when it is not a scene.
+scene_elements() {
+  python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["type"] == "excalidraw" and isinstance(d["elements"], list)
+print(sum(1 for e in d["elements"] if not e.get("isDeleted")))' "$dir/canvas.excalidraw" 2>/dev/null
+}
+
 check() {
   need_spec
   local f
@@ -84,6 +99,7 @@ check() {
       | grep -Eq '^[[:space:]]*(flowchart|graph|sequenceDiagram|classDiagram|stateDiagram|stateDiagram-v2|erDiagram|journey|gantt|pie|mindmap|timeline|gitGraph|C4Context|C4Container|C4Component|C4Dynamic|C4Deployment|block-beta|architecture-beta|requirementDiagram|quadrantChart|sankey-beta|xychart-beta|packet-beta|kanban)([[:space:]]|$)' \
       || die "$d must open with a Mermaid diagram keyword such as flowchart or sequenceDiagram"
   done
+  [ ! -e "$dir/canvas.excalidraw" ] || scene_elements >/dev/null || die "canvas.excalidraw must be an Excalidraw scene: JSON with \"type\": \"excalidraw\" and an \"elements\" array"
   [ -n "$(meta issue)" ] || die "no issue url recorded (create or find the issue, then: fm-spec.sh issue $id <url>)"
 }
 
@@ -159,6 +175,17 @@ PY
     printf '%s\n\n### Program design\n\n%smermaid\n' "$fence" "$fence"
     cat "$dir/program.mmd"
     printf '%s\n' "$fence"
+    if [ -e "$dir/canvas.excalidraw" ] && [ "$(scene_elements)" -gt 0 ]; then
+      printf '\n### Sketch\n\n'
+      deck_url=$(sed 's/?.*//; s|/*$||' "$FM_HOME/state/deck/url" 2>/dev/null | head -1 || true)
+      [ -z "$deck_url" ] || printf 'Live drawing, editable by the owner: %s/spec/%s\n\n' "$deck_url" "$id"
+      printf 'This forge cannot draw it. The scene is below: save it as sketch.excalidraw and open it at https://excalidraw.com.\n\n<details><summary>Scene JSON</summary>\n\n%sjson\n' "$fence"
+      python3 -c '
+import json, sys
+s = json.dumps(json.load(open(sys.argv[1])), separators=(",", ":"))
+print(s if len(s) <= 50000 else "(too large to inline; open it on the deck page)")' "$dir/canvas.excalidraw"
+      printf '%s\n\n</details>\n' "$fence"
+    fi
     ;;
   request)
     check
