@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# tests/fm-spec.test.sh - bin/fm-spec.sh scaffolds, checks and posts a task's spec.
+#
+# Pins the worker-facing contract through the command itself: init writes the three files
+# with TODO markers, check refuses an unfinished spec, a missing issue and a diagram that
+# is not Mermaid, a finished spec passes, and comment prints the markdown for the issue.
+set -euo pipefail
+
+# shellcheck source=tests/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+command -v python3 >/dev/null 2>&1 || { echo "skip: python3 not found"; exit 0; }
+
+TMP_ROOT=$(fm_test_tmproot fm-spec)
+trap fm_test_cleanup EXIT
+HOME_DIR="$TMP_ROOT/home"
+mkdir -p "$HOME_DIR/data"
+SPEC="$ROOT/bin/fm-spec.sh"
+spec() { FM_HOME="$HOME_DIR" "$SPEC" "$@"; }
+DIR="$HOME_DIR/data/demo-task/spec"
+
+spec init demo-task --title "Add a thing" --project alpha >/dev/null || fail "init failed"
+for f in spec.md architecture.mmd program.mmd spec.json; do
+  [ -s "$DIR/$f" ] || fail "init did not write $f"
+done
+assert_grep "TODO(spec)" "$DIR/spec.md" "init left no TODO marker in the spec"
+assert_grep "qm-spec.v1" "$DIR/spec.json" "init did not stamp the schema"
+pass "fm-spec.sh init writes the three files and the record"
+
+spec init demo-task --title "Again" >/dev/null 2>&1 && fail "init overwrote an existing spec"
+pass "fm-spec.sh init refuses to overwrite"
+
+spec check demo-task >/dev/null 2>&1 && fail "check passed an unfinished spec"
+pass "fm-spec.sh check refuses TODO markers"
+
+printf '# Add a thing\n\nWhat, why, acceptance.\n' >"$DIR/spec.md"
+printf 'flowchart LR\n  A --> B\n' >"$DIR/architecture.mmd"
+printf 'not a diagram\n' >"$DIR/program.mmd"
+spec issue demo-task https://github.com/acme/alpha/issues/1 >/dev/null || fail "issue refused an https url"
+spec check demo-task >/dev/null 2>&1 && fail "check passed a program diagram that is not Mermaid"
+pass "fm-spec.sh check refuses a file that is not a Mermaid diagram"
+
+printf 'sequenceDiagram\n  A->>B: hi\n' >"$DIR/program.mmd"
+spec check demo-task >/dev/null 2>&1 || fail "check refused a finished spec"
+out=$(spec comment demo-task) || fail "comment failed"
+case "$out" in "<!-- qm-spec:demo-task -->"*) ;; *) fail "comment lacks its marker" ;; esac
+printf '%s' "$out" | grep -c '```mermaid' | grep -qx 2 || fail "comment does not carry both diagrams"
+pass "fm-spec.sh check passes a finished spec and comment renders it"
+
+spec issue demo-task ftp://nope >/dev/null 2>&1 && fail "issue accepted a non-https url"
+spec issue demo-task none >/dev/null || fail "issue refused none"
+spec check demo-task >/dev/null 2>&1 || fail "check refused a spec for a project with no issue tracker"
+pass "fm-spec.sh issue takes an https url or none"

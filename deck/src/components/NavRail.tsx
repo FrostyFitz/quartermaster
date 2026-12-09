@@ -6,7 +6,7 @@
  * affiliates, Apache License 2.0; see ../../licenses/Apache-2.0 and ../../NOTICE).
  * Modified: no router, store, i18n or drag-and-drop; rows are plain links.
  */
-import { Anchor, Bell, BellRing, ClipboardCheck, Hammer, PackageOpen, ListOrdered, MessageSquare, Radar, Ship, type LucideIcon } from 'lucide-react';
+import { Anchor, Bell, BellRing, ClipboardCheck, Hammer, PenLine, PackageOpen, ListOrdered, MessageSquare, Radar, Ship, type LucideIcon } from 'lucide-react';
 import extensions from 'virtual:deck-extensions';
 import { deckPaths } from '../lib/paths';
 import { Link } from '../lib/router';
@@ -27,6 +27,7 @@ export interface NavCounts {
   queue: number;
   messages: number;
   review: number;
+  spec: number;
 }
 
 export function navEntries(counts: NavCounts): { main: NavEntry[]; soon: NavEntry[] } {
@@ -36,6 +37,7 @@ export function navEntries(counts: NavCounts): { main: NavEntry[]; soon: NavEntr
       { path: deckPaths.workers, label: 'Workers', icon: Ship, count: counts.workers },
       { path: deckPaths.queue, label: 'Queue', icon: ListOrdered, count: counts.queue },
       { path: deckPaths.review, label: 'Review', icon: ClipboardCheck, count: counts.review },
+      { path: deckPaths.spec, label: 'Spec', icon: PenLine, count: counts.spec },
       { path: deckPaths.messages, label: 'Messages', icon: MessageSquare, count: counts.messages },
       { path: deckPaths.radar, label: 'Radar', icon: Radar },
       { path: deckPaths.deliverables, label: 'Deliverables', icon: PackageOpen },
