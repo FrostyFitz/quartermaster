@@ -543,6 +543,7 @@ FM_DOD_BIN=$(cd "${BASH_SOURCE[0]%/*}" && pwd)
 fm_dod_approved_tests_intact() {  # <id> <worktree>
   local out
   [ -n "$1" ] && [ -d "${2:-}" ] || return 0
+  printf '%s' "$1" | grep -Eq '^[a-z0-9][a-z0-9._-]{0,63}$' || return 0   # not an id a spec can carry
   out=$("$FM_DOD_BIN/fm-spec.sh" verify-tests "$1" --if-spec --repo "$2" 2>&1) && return 0
   printf '%s\n' "$out" | tr '\n' ' ' | sed 's/fm-spec: //g; s/ *$//'
   printf '\n'

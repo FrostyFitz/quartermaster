@@ -92,6 +92,8 @@ test_changed_approved_test_blocks_a_ready_done() {
   case "$reason" in *$'\n'*) fail "the refusal is not one line: $reason" ;; esac
   accept_done ship no-mistakes "$wt" "$repo" "done: PR https://example.test/o/r/pull/9 checks green" none other-task none \
     || fail "a task with no spec was refused"
+  accept_done ship no-mistakes "$wt" "$repo" "done: PR https://example.test/o/r/pull/9 checks green" none _noncanonical none \
+    || fail "a legacy task id that no spec can carry was refused"
   unset FM_DATA_OVERRIDE FM_CAPTAIN_HOLD_OVERRIDE
   pass "a ship done: is refused when an approved test changed, and accepted when intact or when there is no spec"
 }
