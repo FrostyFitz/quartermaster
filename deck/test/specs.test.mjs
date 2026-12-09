@@ -214,6 +214,9 @@ describe('spec pages', () => {
     assert.equal(after.state, 'approved');
     const shown = execFileSync(join(ROOT, 'bin', 'fm-tasks-axi.sh'), ['show', 'sso-login-spec-approval', '--full'], { env: ctx.fixture.env }).toString();
     assert.match(shown, new RegExp(`Spec approved \\(revision ${cur.rev}\\)`));
+    // This spec needs tests, so approving it authorizes only the tests, not the implementation.
+    assert.match(shown, /only the unit tests; do not implement yet/);
+    assert.doesNotMatch(shown, /Start the implementation\./);
     assert.equal((await ctx.send('POST', '/api/specs/sso-login/approve', { rev: cur.rev })).status, 409);
     assert.throws(() => spec('request', 'sso-login'), /no longer open/);
   });
@@ -328,6 +331,42 @@ describe('spec pages', () => {
     assert.equal(await count(), n);
     assert.equal(await noteCount(), notesBefore);
     assert.throws(() => spec('draft', 'export-to-csv', '--title', 'again'), /already exists/);
+  });
+
+  test('a dropped tests-approval hold is not an approval', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'deck-drop-repo-'));
+    const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@example.com', '-c', 'user.name=t', ...a], { stdio: 'pipe' });
+    const inRepo = (...a) => execFileSync(join(ROOT, 'bin', 'fm-spec.sh'), a, { cwd: repo, env: ctx.fixture.env, stdio: 'pipe' }).toString();
+    git('init', '-q');
+    writeFileSync(join(repo, 'a.test'), 'assert 1\n');
+    git('add', '.'); git('commit', '-qm', 'tests');
+    spec('init', 'drop-case', '--title', 'Drop case', '--project', 'webapp');
+    const d = join(ctx.fixture.home, 'data', 'drop-case', 'spec');
+    writeFileSync(join(d, 'spec.md'), '# Drop case\n');
+    writeFileSync(join(d, 'testing.md'), 'A test.\n');
+    for (const n of ['architecture', 'program']) writeFileSync(join(d, `${n}.excalidraw`), scene(box('x', n)));
+    writeFileSync(join(d, 'test-report.md'), '- a.test proves a thing\n');
+    spec('issue', 'drop-case', 'https://github.com/acme/webapp/issues/9');
+    inRepo('tests', 'drop-case', 'a.test');
+    inRepo('request', 'drop-case', '--tests');
+    const refused = (...a) => spawnSync(join(ROOT, 'bin', 'fm-spec.sh'), a, { cwd: repo, env: ctx.fixture.env }).stderr.toString();
+    assert.match(refused('verify-tests', 'drop-case'), /not approved the recorded tests yet/);
+    // The Waiting page's Drop closes the hold with no approval.
+    execFileSync(join(ROOT, 'bin', 'fm-captain-hold.sh'), ['answers', '--any-origin', '--source', 'test'], { env: ctx.fixture.env, input: 'drop-case-tests-approval\tDrop this; no longer needed.\tDropped\tdone\n' });
+    assert.match(refused('verify-tests', 'drop-case'), /never approved/);
+  });
+
+  test('a maximum-length description is kept whole in the draft and the worker-start note still files', async () => {
+    const description = 'word '.repeat(800).trim();
+    assert.equal(description.length, 3999);
+    const res = await ctx.send('POST', '/api/specs', { project: 'webapp', title: 'Long ask', description, files: { testing: 'N/A: docs' } });
+    assert.equal(res.status, 201);
+    const { id, warning } = await res.json();
+    assert.equal(warning, undefined);
+    assert.equal(readFileSync(join(ctx.fixture.home, 'data', id, 'spec', 'description.md'), 'utf8').trim(), description);
+    const notes = (await (await ctx.get('/api/inbox')).json()).pending.filter((n) => JSON.stringify(n).includes('Long ask'));
+    assert.equal(notes.length, 1);
+    assert.match(JSON.stringify(notes[0]), /description\.md/);
   });
 
   test('ids that are not specs are plain 404s', async () => {

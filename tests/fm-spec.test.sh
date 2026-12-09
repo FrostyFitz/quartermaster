@@ -173,7 +173,7 @@ cat >"$STUB" <<'EOF'
 #!/usr/bin/env bash
 case "$1" in
   hold) printf '%s\n' "$*" >>"$HOLD_LOG"; : >"$HOLD_STATE/$2" ;;
-  open) [ -e "$HOLD_STATE/$2" ] ;;
+  open) [ -e "$HOLD_STATE/$2.gone" ] && exit 3; [ -e "$HOLD_STATE/$2" ] ;;
 esac
 EOF
 chmod +x "$STUB"
@@ -259,6 +259,15 @@ case "$LEG" in *"N/A"*|*"do not apply"*) ;; *) fail "unexpected legacy answer: $
 printf 'A test per branch.\n' >"$DIR/testing.md"
 rm -f "$HOLD_STATE"/*
 pass "fm-spec.sh verify-tests passes an N/A spec and a legacy one"
+
+# A missing hold is not an approval, and a caller that only sets FM_ROOT_OVERRIDE must still find the spec.
+msg=$(vt) || fail "verify-tests refused tests whose hold closed"
+touch "$HOLD_STATE/demo-task-tests-approval.gone"
+vt >/dev/null 2>&1 && fail "verify-tests accepted tests whose approval hold is missing"
+rm -f "$HOLD_STATE"/*
+msg=$(cd "$REPO" && env -u FM_HOME FM_ROOT_OVERRIDE="$HOME_DIR" FM_CAPTAIN_HOLD_OVERRIDE="$STUB" "$SPEC" verify-tests demo-task --if-spec 2>&1) || fail "verify-tests --if-spec failed under FM_ROOT_OVERRIDE: $msg"
+case "$msg" in *"no spec"*) fail "verify-tests --if-spec ignored FM_ROOT_OVERRIDE and found no spec: $msg" ;; esac
+pass "fm-spec.sh treats a missing approval hold as unapproved and honours FM_ROOT_OVERRIDE"
 
 # The renderer on its own: a scene it cannot read is refused with a reason, never an empty image.
 printf '{"hello":1}\n' >"$TMP_ROOT/bad.excalidraw"

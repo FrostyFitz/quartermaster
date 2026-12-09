@@ -76,7 +76,8 @@ Otherwise, once approval arrives, write only the unit tests `testing.md` promise
   It holds one captain task with an Approve spec button, which the deck's Spec page and Waiting page both answer.
   Tell the captain the spec is ready, naming the project and the issue link, then follow `captain-hold-lifecycle`; the worker stays parked.
   A revised spec re-uses the open hold, so tell the captain it was revised instead of requesting again.
-- When the approval answer arrives (a deck note beginning "The owner answered the decision held on backlog item <task>-spec-approval"), steer the worker with `fm-send` and `--resolve-key spec-approval`: the spec is approved, start implementing.
+- When the approval answer arrives (a deck note beginning "The owner answered the decision held on backlog item <task>-spec-approval"), steer the worker with `fm-send` and `--resolve-key spec-approval`: the spec is approved.
+  When `testing.md` says N/A, start implementing; otherwise tell it to write, record and publish only the unit tests, with no implementation until the tests are approved.
   Never start or steer implementation before that answer.
 - On a `needs-decision` keyed `tests-approval`, run `fm-spec.sh request <task-id> --tests`.
   It holds `<task-id>-tests-approval` with an Approve tests button on the same deck pages; tell the captain the tests are ready, then follow `captain-hold-lifecycle`.

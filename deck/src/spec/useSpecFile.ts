@@ -1,10 +1,10 @@
 // One editable spec file shared between the captain's browser and the agent's disk edits.
 // The text shown is the captain's draft while they are typing, else whatever the server has.
-// A draft saves on a short pause, naming the hash it started from; if the agent changed the
-// file meanwhile the draft is held back (`conflict`) and the captain chooses a side.
-import { useCallback, useEffect, useRef, useState } from 'react';
-
-const SAVE_AFTER_MS = 700;
+// A draft saves on a short pause through a queue (saver.ts) that sends one save at a time, naming
+// the hash the last one returned; if the agent changed the file meanwhile the draft is held back
+// (`conflict`) and the captain chooses a side. Leaving the page saves what is pending first.
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { createSaver } from './saver';
 
 export interface SpecFile {
   text: string;
@@ -18,64 +18,64 @@ export interface SpecFile {
 
 export function useSpecFile(id: string, name: string, server: { content: string; hash: string } | undefined, onSaved: () => void): SpecFile {
   const [draft, setDraft] = useState<string | null>(null);
-  const [base, setBase] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>();
-  const live = useRef({ draft, base, server, onSaved });
-  live.current = { draft, base, server, onSaved };
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  const live = useRef({ server, onSaved });
+  live.current = { server, onSaved };
+  const saver = useMemo(
+    () =>
+      createSaver(async (content, baseHash) => {
+        const res = await fetch(`/api/specs/${encodeURIComponent(id)}/files/${name}`, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ content, baseHash }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw Object.assign(new Error(body.error ?? `save failed (${res.status})`), { status: res.status });
+        live.current.onSaved();
+        return body;
+      }, rerender),
+    [id, name],
+  );
 
-  const conflict = draft !== null && !!server && server.hash !== base && server.content !== draft;
+  // Leaving the page (or the file changing) saves the pending draft; an unsaved or held one asks before the tab closes.
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => {
+      if (saver.busy || saver.conflict) e.preventDefault();
+    };
+    addEventListener('beforeunload', warn);
+    return () => {
+      removeEventListener('beforeunload', warn);
+      void saver.flush();
+    };
+  }, [saver]);
+
+  // Once the server holds exactly the draft and nothing is still being saved, follow the server again.
+  useEffect(() => {
+    if (draft !== null && server?.content === draft && !saver.busy) {
+      saver.reset();
+      setDraft(null);
+    }
+  });
+
+  const conflict = draft !== null && saver.conflict;
   const dirty = draft !== null && server?.content !== draft;
 
-  const save = useCallback(async () => {
-    const { draft: text, base: baseHash, server: s } = live.current;
-    if (text === null || !s || s.hash !== baseHash) return;
-    try {
-      const res = await fetch(`/api/specs/${encodeURIComponent(id)}/files/${name}`, {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ content: text, baseHash }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error ?? `save failed (${res.status})`);
-      setBase(body.hash);
-      setError(null);
-      live.current.onSaved();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }, [id, name]);
-
-  // Once the server holds exactly the draft, the draft has done its job: follow the server again.
-  useEffect(() => {
-    if (draft !== null && server?.content === draft) setDraft(null);
-  }, [draft, server?.content]);
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  const schedule = () => {
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => void save(), SAVE_AFTER_MS);
-  };
   return {
     text: draft ?? server?.content ?? '',
     dirty,
     conflict,
-    error,
+    error: saver.error,
     edit: (text) => {
-      if (draft === null && server) setBase(server.hash);
+      if (!server) return;
+      saver.edit(text, server);
       setDraft(text);
-      schedule();
     },
     takeTheirs: () => {
-      clearTimeout(timer.current);
+      saver.reset();
       setDraft(null);
-      setError(null);
     },
     keepMine: () => {
-      if (server) setBase(server.hash);
-      setError(null);
-      // The base only updates on the next render, so save from there.
-      setTimeout(() => void save(), 0);
+      if (server) saver.keepMine(server.hash);
     },
   };
 }

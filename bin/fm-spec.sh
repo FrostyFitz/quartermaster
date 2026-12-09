@@ -71,7 +71,8 @@ set -euo pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FM_ROOT="$(cd "$SELF_DIR/.." && pwd)"
-FM_HOME="${FM_HOME:-$FM_ROOT}"
+FM_HOME="${FM_HOME:-${FM_ROOT_OVERRIDE:-$FM_ROOT}}"
+export FM_HOME
 DATA="${FM_DATA_OVERRIDE:-$FM_HOME/data}"
 HOLD="${FM_CAPTAIN_HOLD_OVERRIDE:-$SELF_DIR/fm-captain-hold.sh}"
 
@@ -112,11 +113,20 @@ testing_state() {
   [ -e "$dir/testing.md" ] || { echo legacy; return; }
   python3 -c 'import re,sys; t = open(sys.argv[1]).read().strip(); print("na" if re.match(r"N/A:\s*\S", t, re.I) else "bare" if re.fullmatch(r"N/A:?", t, re.I) else "yes")' "$dir/testing.md"
 }
-# hold_state <hold-id>: open (the owner has not answered), closed (answered or dropped), or unknown (could not be read).
+# hold_state <hold-id>: open (the owner has not answered), closed (the owner answered), dropped (closed
+# by Drop, which is not an approval), gone (no such hold), or unknown (could not be read).
 hold_state() {
-  local rc=0
-  "$HOLD" open "$1" >/dev/null 2>&1 || rc=$?
-  case $rc in 0) echo open ;; 1) echo closed ;; *) echo unknown ;; esac
+  local rc=0 body
+  "$HOLD" open "$1" --distinguish-absent >/dev/null 2>&1 || rc=$?
+  case $rc in
+    0) echo open ;;
+    1)
+      body=$("$SELF_DIR/fm-tasks-axi.sh" show "$1" --full 2>/dev/null || true)
+      case "$body" in *'Answer as shown to the captain: Dropped'*) echo dropped ;; *) echo closed ;; esac
+      ;;
+    3) echo gone ;;
+    *) echo unknown ;;
+  esac
 }
 held() { [ "$(hold_state "$1")" = open ]; }
 # recorded_tests [blobs]: the repo-relative path of each recorded test file, one per line (blobs: "<blob id><TAB><path>").
@@ -331,8 +341,10 @@ PY
       die "the approval hold $hold is no longer open (answered or dropped); a revision of $what needs the captain's call, not a new hold"
     fi
     repo=$(meta project)
+    next=" Start the implementation."
+    [ "$tests" = 1 ] || [ "$(testing_state)" = na ] || next=" Write, record and publish only the unit tests; do not implement yet."
     args=(hold "$hold" --title "$label: $(meta title)" --origin "$id" --reason "$reason"
-      --option "$label=$what approved. Start the implementation.")
+      --option "$label=$what approved.$next")
     [ -z "$repo" ] || args+=(--repo "$repo")
     "$HOLD" "${args[@]}"
     set_meta "$field" "$hold"
@@ -412,6 +424,7 @@ PY
     [ -n "$dec" ] || die "the recorded tests were never put to the owner (fm-spec.sh request $id --tests)"
     case "$(hold_state "$dec")" in
       open) die "the owner has not approved the recorded tests yet ($dec is still open)" ;;
+      dropped|gone) die "the owner never approved the recorded tests ($dec was dropped or is missing)" ;;
       unknown) die "cannot read whether the owner approved the tests ($dec); try again" ;;
     esac
     bad=0
