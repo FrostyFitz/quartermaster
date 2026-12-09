@@ -132,6 +132,7 @@ fm_spec_phase_block() {  # <firstmate-root>
 Every ship task gets its spec approved before any implementation, even a small fix.
 After setup and any investigation, and before you change project code, read and follow \`$1/.agents/skills/spec-phase/SKILL.md\`; it ends with a \`needs-decision\` line keyed \`spec-approval\` and you stop.
 Start implementing only when approval arrives in your steering inbox; an owner edit or comment instead means revise the spec, publish it again, and ask again.
+After the spec is approved you still write only the unit tests its Unit testing section describes: record them, wait for the owner's second approval, and never change an approved test to make it pass without asking the owner first (the skill has the steps).
 EOF
 }
 
@@ -535,6 +536,19 @@ fm_dod_note_reports_published_change() {  # <note>
   return 1
 }
 
+# 0 unless the task's spec records approved unit tests that the worker copy's HEAD no longer
+# holds as approved (bin/fm-spec.sh verify-tests owns the rule). A done: on such a copy is not
+# ready: stdout then holds a one-line reason. A task with no id, no spec or no worker copy passes.
+FM_DOD_BIN=$(cd "${BASH_SOURCE[0]%/*}" && pwd)
+fm_dod_approved_tests_intact() {  # <id> <worktree>
+  local out
+  [ -n "$1" ] && [ -d "${2:-}" ] || return 0
+  out=$("$FM_DOD_BIN/fm-spec.sh" verify-tests "$1" --if-spec --repo "$2" 2>&1) && return 0
+  printf '%s\n' "$out" | tr '\n' ' ' | sed 's/fm-spec: //g; s/ *$//'
+  printf '\n'
+  return 1
+}
+
 # 0 when this ship done: is one the named-head gate must accept or refuse.
 # no-mistakes pre-validation done: is the pipeline handoff and is not gated.
 # Empty mode is treated as no-mistakes, the unregistered-project default.
@@ -690,6 +704,7 @@ fm_dod_named_head_reachable_outside_worktree() {  # <worktree> <project> <mode> 
 fm_dod_accept_ship_done() {  # <kind> <mode> <worktree> <project> <line> [<state> <id> <meta>]
   local kind=$1 mode=$2 wt=$3 project=$4 line=$5 state=${6:-} id=${7:-} meta=${8:-} url sha gerrit
   fm_dod_should_gate_ship_done "$kind" "$mode" "$line" || return 0
+  fm_dod_approved_tests_intact "$id" "$wt" || return 1
   if url=$(fm_dod_pr_url_from_done_note "$(status_line_note "$line")") \
     && fm_dod_recorded_pr_on_forge "$state" "$id" "$meta" "$mode" "$url"; then
     return 0

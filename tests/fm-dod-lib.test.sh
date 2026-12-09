@@ -62,6 +62,40 @@ test_remote_containing_named_head_is_accepted() {
   pass "named head on a remote-tracking ref is accepted"
 }
 
+test_changed_approved_test_blocks_a_ready_done() {
+  local repo wt sha blob data stub reason rc
+  repo="$TMP_ROOT/spec-tests-repo"
+  wt="$TMP_ROOT/spec-tests-wt"
+  data="$TMP_ROOT/spec-tests-data"
+  stub="$TMP_ROOT/spec-tests-hold.sh"
+  fm_git_worktree "$repo" "$wt" fm/spec-tests
+  mkdir -p "$wt/tests" "$data/spec-tests/spec"
+  printf 'assert 1 == 1\n' > "$wt/tests/a.test"
+  git -C "$wt" add tests && git -C "$wt" commit -q -m 'approved tests'
+  blob=$(git -C "$wt" rev-parse HEAD:tests/a.test)
+  printf '# spec\n' > "$data/spec-tests/spec/spec.md"
+  printf 'one test\n' > "$data/spec-tests/spec/testing.md"
+  printf '{"schema":"qm-spec.v1","task":"spec-tests","tests_decision":"spec-tests-tests-approval","tests":{"files":{"tests/a.test":"%s"}}}\n' "$blob" > "$data/spec-tests/spec/spec.json"
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$stub" && chmod +x "$stub"   # the approval hold is closed
+  export FM_DATA_OVERRIDE=$data FM_CAPTAIN_HOLD_OVERRIDE=$stub
+  sha=$(git -C "$wt" rev-parse HEAD)
+  git -C "$wt" update-ref refs/remotes/origin/fm/spec-tests "$sha"
+  accept_done ship no-mistakes "$wt" "$repo" "done: PR https://example.test/o/r/pull/9 checks green" none spec-tests none \
+    || fail "a done: with intact approved tests was refused"
+  printf 'assert True\n' > "$wt/tests/a.test"
+  git -C "$wt" commit -q -am 'make the test pass'
+  git -C "$wt" update-ref refs/remotes/origin/fm/spec-tests "$(git -C "$wt" rev-parse HEAD)"
+  reason=$(accept_done ship no-mistakes "$wt" "$repo" "done: PR https://example.test/o/r/pull/9 checks green" none spec-tests none)
+  rc=$?
+  [ "$rc" -eq 1 ] || fail "a done: with a changed approved test was accepted (exit $rc)"
+  case "$reason" in *"tests/a.test was changed"*) ;; *) fail "the refusal does not name the changed test: $reason" ;; esac
+  case "$reason" in *$'\n'*) fail "the refusal is not one line: $reason" ;; esac
+  accept_done ship no-mistakes "$wt" "$repo" "done: PR https://example.test/o/r/pull/9 checks green" none other-task none \
+    || fail "a task with no spec was refused"
+  unset FM_DATA_OVERRIDE FM_CAPTAIN_HOLD_OVERRIDE
+  pass "a ship done: is refused when an approved test changed, and accepted when intact or when there is no spec"
+}
+
 test_gate_mirror_only_named_head_is_refused() {
   local repo wt sha reason rc
   repo="$TMP_ROOT/mirror-repo"
@@ -449,6 +483,7 @@ test_scout_done_is_not_gated
 test_unpushed_ship_done_is_refused
 test_no_mistakes_prevalidation_done_is_not_gated
 test_remote_containing_named_head_is_accepted
+test_changed_approved_test_blocks_a_ready_done
 test_gate_mirror_only_named_head_is_refused
 test_moved_branch_without_named_head_is_refused
 test_free_text_sha_is_not_the_named_head

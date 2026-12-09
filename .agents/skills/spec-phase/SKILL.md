@@ -2,7 +2,7 @@
 name: spec-phase
 description: >-
   Agent-only procedure for the spec phase every ship task runs before implementing.
-  Load as the worker before changing project code on a ship task (your brief's "Spec phase" section says so), and as the supervisor on a `needs-decision` keyed `spec-approval`, on any note beginning "Spec feedback for task" or "The owner started a new spec", and when a spec approval is answered.
+  Load as the worker before changing project code on a ship task (your brief's "Spec phase" section says so), and as the supervisor on a `needs-decision` keyed `spec-approval`, `tests-approval` or `test-change`, on any note beginning "Spec feedback for task" or "The owner started a new spec", and when a spec approval is answered.
 user-invocable: false
 metadata:
   internal: true
@@ -10,7 +10,8 @@ metadata:
 
 # Spec phase
 
-Every ship task gets a written spec, an architecture diagram and a program diagram approved by the captain before any implementation, even a small fix.
+Every ship task gets a written spec, a unit-testing section, an architecture diagram and a program diagram approved by the captain before any implementation, even a small fix.
+Once the spec is approved the worker builds the unit tests first, and the captain approves those too before any implementation.
 Scouts produce knowledge, not builds, so they skip it.
 `docs/specs.md` owns the files and the deck page, `bin/fm-spec.sh` owns the mechanics, and this skill owns the order of steps and who does each.
 
@@ -22,6 +23,8 @@ Run `fm-spec.sh` from the firstmate root as `FM_HOME=<home that holds your steer
    When the captain started the spec in the deck, `data/<task-id>/spec/` already exists and `init` adopts it, keeping the captain's title, project and files; the next step then completes it instead of starting blank.
 2. Replace every `TODO(spec)` in the spec and the two drawings, keeping any text and drawing the captain already wrote.
    `spec.md` says what changes, why, the acceptance criteria and what stays out of scope.
+   `testing.md` is required: the unit tests this change needs and what each one proves, so the captain can judge them before they exist.
+   When unit tests genuinely do not apply (a docs-only or content change), its first line is `N/A: <reason>`; the captain approves that like any other content, and a bare `N/A` is refused.
    `architecture.excalidraw` shows the parts of the system the change touches and how they connect.
    `program.excalidraw` shows the modules, functions or calls inside the change.
    Diagrams are freehand Excalidraw scenes, never Mermaid: write the few hand-written fields `docs/specs.md` lists under "Diagrams", and the page fills in the rest.
@@ -34,6 +37,33 @@ Run `fm-spec.sh` from the firstmate root as `FM_HOME=<home that holds your steer
 5. Append `needs-decision [at=<epoch>] [key=spec-approval]: spec ready for approval in the deck's Spec page` and end your turn.
 6. Do not touch project code until a steering message says the spec is approved.
    A message carrying an owner edit or comment means: re-read the spec and every drawing, revise them, repeat steps 3-5 (the same `spec-approval` key is fine), and wait again.
+
+## Worker steps: tests first
+
+When the spec says `N/A`, skip this section and implement.
+Otherwise, once approval arrives, write only the unit tests `testing.md` promised, before any implementation, and expect them to fail (red).
+
+1. Commit the tests in your worktree, then write `data/<task-id>/spec/test-report.md`: the list of tests, the file each is in, and what each one proves.
+   Say plainly which are expected to fail and why.
+2. Run `fm-spec.sh tests <task-id> <test-file>...`.
+   It records each file's committed content (a git blob id) in `spec.json` and refuses an uncommitted or modified file, a missing report, or a spec that says N/A.
+3. Run `fm-spec.sh comment <task-id>` and post it again; it now carries a "Tests built" section with the report and the recorded files.
+4. Append `needs-decision [at=<epoch>] [key=tests-approval]: unit tests ready for approval in the deck's Spec page` and end your turn.
+   A steering message carrying an owner comment means: revise the tests and report, run `fm-spec.sh tests` again (free until the owner approves), post again, and wait again.
+5. Implement only after a steering message says the tests are approved.
+
+## Worker rules: approved tests are the owner's
+
+- Never weaken, delete, skip or rewrite an approved test, or change what it asserts, to make it pass.
+  A failing approved test means the code is wrong, until the owner says otherwise.
+- When an approved test really is wrong or must change, stop: append `needs-decision [at=<epoch>] [key=test-change]:` naming the test and why, and wait for the owner's answer through Quartermaster.
+  Only after a steer that carries the owner's OK, change the test, commit it, and run `fm-spec.sh tests <task-id> --amend "<why, in the owner's words>" <test-file>...`; the amendment is logged in `spec.json`.
+- New tests beyond the approved ones are fine; they are not locked until you record them.
+- Run `fm-spec.sh verify-tests <task-id>` before reporting done and after every no-mistakes round.
+  It exits non-zero and names each approved test file that changed or vanished.
+  The `done:` gate (`fm_dod_accept_ship_done`) runs it too, so a changed approved test blocks the report whatever you intended.
+- No-mistakes fix rounds: its fix agent edits whatever a finding points at, tests included, and the project's `protected_paths` is static and cannot name this task's files.
+  So pass `--instructions` on every `respond --action fix` naming the recorded test files as read-only and saying a failing approved test is the code's fault, run `verify-tests` after each round before answering the next gate, and treat a changed approved test as the `test-change` decision above, never as something to approve through.
 
 ## Supervisor steps
 
@@ -48,6 +78,13 @@ Run `fm-spec.sh` from the firstmate root as `FM_HOME=<home that holds your steer
   A revised spec re-uses the open hold, so tell the captain it was revised instead of requesting again.
 - When the approval answer arrives (a deck note beginning "The owner answered the decision held on backlog item <task>-spec-approval"), steer the worker with `fm-send` and `--resolve-key spec-approval`: the spec is approved, start implementing.
   Never start or steer implementation before that answer.
+- On a `needs-decision` keyed `tests-approval`, run `fm-spec.sh request <task-id> --tests`.
+  It holds `<task-id>-tests-approval` with an Approve tests button on the same deck pages; tell the captain the tests are ready, then follow `captain-hold-lifecycle`.
+  When the answer arrives (a note about `<task-id>-tests-approval`), steer with `fm-send` and `--resolve-key tests-approval`: the tests are approved, implement.
+- On a `needs-decision` keyed `test-change`, put the worker's question to the captain as a held decision (`captain-hold-lifecycle`).
+  Steer the worker to change the test only after the captain says yes, and quote their words so the worker can pass them to `--amend`.
+- On a note beginning "Spec feedback for task <task-id> (unit tests", relay it the same way: revise the tests, record again, wait again.
+- Before reporting a PR ready, read `tests.amendments` in `spec.json`; when approved tests were amended, say so with the reasons.
 - On a note beginning "Spec feedback for task <task-id>", relay its text to the worker as a steer: revise, re-publish, wait again.
   The hold stays open; do not answer it for the captain.
 - A hold that was answered another way, or dropped, is the captain's call: read the recorded words, and steer the worker accordingly rather than requesting a new hold.

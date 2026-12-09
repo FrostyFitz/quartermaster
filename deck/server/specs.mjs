@@ -5,7 +5,9 @@
 // Excalidraw scene JSON, any number per spec) directly, the captain edits them here, and every read goes to disk, so a change from
 // either side shows up on the other's next poll. diagrams.json orders and titles the drawings; one
 // dropped into the folder without it still shows. Older specs' architecture.mmd / program.mmd are
-// shown read-only and never written. Each file has a content hash; a save
+// shown read-only and never written. testing.md is the required unit-testing section (or "N/A: <reason>"),
+// and test-report.md is the worker's tests-first report, shown read-only; the tests' approval is a second
+// captain-held decision, "<task>-tests-approval". Each file has a content hash; a save
 // names the hash it started from and is refused when the file moved on, so neither side
 // silently overwrites the other. Approval is the task's captain-held decision closing
 // (the same keyed-answer path as every other answer), never a state the deck keeps.
@@ -19,6 +21,8 @@ const DIAGRAM = /^[a-z0-9][a-z0-9-]{0,39}$/; // a drawing's id, which is its fil
 const REQUIRED = ['architecture', 'program']; // the drawings the spec phase needs; they can be retitled and moved, not removed
 const NAMED = { architecture: 'Architecture', program: 'Program design', canvas: 'Sketch' }; // canvas: the pre-diagrams Sketch
 const LEGACY = ['architecture.mmd', 'program.mmd'];
+const TEXT = { spec: 'spec.md', testing: 'testing.md' }; // the two text files the captain edits; 'testing' is the required unit-testing section
+const RESERVED = Object.keys(TEXT); // names a drawing's id must not take, since a save names its file
 const MAX_FILE = 200 * 1024;
 const MAX_DIAGRAM = 1024 * 1024; // freehand strokes are many points
 const MAX_DIAGRAMS = 20;
@@ -81,6 +85,8 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
   async function readFiles(id) {
     const d = dir(id);
     const spec = await readText(join(d, 'spec.md'));
+    const testing = await readText(join(d, 'testing.md'));
+    const report = await readText(join(d, 'test-report.md'));
     const names = (await readdir(d)).filter((n) => n.endsWith('.excalidraw') && DIAGRAM.test(n.slice(0, -11)));
     const raw = await readText(join(d, 'diagrams.json'));
     let manifest = {};
@@ -90,7 +96,7 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
       /* no manifest, or a half-written one: the default order */
     }
     const byId = {};
-    let updated = Math.max(await mtime(join(d, 'spec.md')), await mtime(join(d, 'diagrams.json')));
+    let updated = Math.max(await mtime(join(d, 'spec.md')), await mtime(join(d, 'testing.md')), await mtime(join(d, 'test-report.md')), await mtime(join(d, 'diagrams.json')));
     for (const n of names) {
       const content = await readText(join(d, n));
       byId[n.slice(0, -11)] = { content, hash: hashOf(content) };
@@ -103,7 +109,7 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
       const content = await readText(join(d, n));
       if (content) legacy.push({ name: n, content });
     }
-    return { spec: { content: spec, hash: hashOf(spec) }, diagrams, legacy, layout: { hash: hashOf(raw), order: ids }, updated: updated ? new Date(updated).toISOString() : null };
+    return { spec: { content: spec, hash: hashOf(spec) }, testing: { content: testing, hash: hashOf(testing) }, report: { content: report, hash: hashOf(report) }, diagrams, legacy, layout: { hash: hashOf(raw), order: ids }, updated: updated ? new Date(updated).toISOString() : null };
   }
 
   // draft: no approval requested yet; awaiting: the captain-held approval is open; approved: it closed.
@@ -113,9 +119,30 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
     return s === 'open' ? 'awaiting' : s === 'closed' ? 'approved' : 'draft';
   }
 
+  // The unit tests' own approval: na (the section says N/A), none (not posted yet), draft (posted, not requested), awaiting, approved.
+  async function testsOf(m, testing, report) {
+    const files = Object.keys(m.tests?.files ?? {});
+    const na = /^N\/A:\s*\S/i.test(testing.content.trim());
+    let state = 'none';
+    if (na) state = 'na';
+    else if (files.length) {
+      const s = m.tests_decision ? await holds.state(m.tests_decision) : null;
+      state = s === 'open' ? 'awaiting' : s === 'closed' ? 'approved' : 'draft';
+    }
+    return {
+      state,
+      decision: m.tests_decision ?? null,
+      files, // the recorded, locked test files
+      amendments: Array.isArray(m.tests?.amendments) ? m.tests.amendments : [],
+      report,
+      // The approval names this: it changes when the section, the report or the recorded files change.
+      rev: hashOf([testing.hash, report.hash, JSON.stringify(m.tests?.files ?? {})].join('.')),
+    };
+  }
+
   async function get(id) {
     const m = await meta(id);
-    const { spec, diagrams, legacy, layout, updated } = await readFiles(id);
+    const { spec, testing, report, diagrams, legacy, layout, updated } = await readFiles(id);
     return {
       id,
       title: m.title,
@@ -125,9 +152,10 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
       queued: m.draft === true, // started in the deck; no worker has taken it over yet
       state: await stateOf(m),
       // The approval names this: it changes when the text, any drawing, or their order or titles change.
-      rev: hashOf([spec.hash, layout.hash, ...diagrams.map((d) => d.id + d.hash)].join('.')),
+      rev: hashOf([spec.hash, testing.hash, layout.hash, ...diagrams.map((d) => d.id + d.hash)].join('.')),
       updated,
-      files: { spec },
+      files: { spec, testing },
+      tests: await testsOf(m, testing, report),
       diagrams,
       layout,
       legacy, // older Mermaid diagrams, shown read-only
@@ -144,14 +172,14 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
     const items = [];
     for (const id of names.filter((n) => ID.test(n))) {
       try {
-        const { files, diagrams, layout, legacy, ...rest } = await get(id);
-        items.push(rest);
+        const { files, diagrams, layout, legacy, tests, ...rest } = await get(id);
+        items.push({ ...rest, tests: { state: tests.state } });
       } catch {
         // A task without a spec, or one unreadable spec, must not hide the others.
       }
     }
     items.sort((a, b) => (b.updated ?? '').localeCompare(a.updated ?? ''));
-    return { items, open: items.filter((i) => i.state === 'awaiting').length, projects: (await projects()).items };
+    return { items, open: items.filter((i) => i.state === 'awaiting' || i.tests.state === 'awaiting').length, projects: (await projects()).items };
   }
 
   // Writes are chained; each hash check and the write that follows it happen together. `name` is spec or a drawing's id.
@@ -171,12 +199,12 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
   function save(id, name, content, baseHash) {
     return chained(async () => {
       await meta(id);
-      const drawing = name !== 'spec';
+      const drawing = !RESERVED.includes(name);
       if (typeof name !== 'string' || (drawing && !DIAGRAM.test(name))) throw new HttpError(404, 'no such spec file');
       const max = drawing ? MAX_DIAGRAM : MAX_FILE;
       if (typeof content !== 'string' || Buffer.byteLength(content) > max) throw new HttpError(400, `the file must be text of at most ${max} bytes`);
       if (drawing && !isScene(content)) throw new HttpError(400, SCENE_ERROR);
-      const file = join(dir(id), drawing ? `${name}.excalidraw` : 'spec.md');
+      const file = join(dir(id), drawing ? `${name}.excalidraw` : TEXT[name]);
       if (drawing && !(await exists(file))) throw new HttpError(404, 'no such diagram');
       if (hashOf(await readText(file)) !== baseHash) throw new HttpError(409, 'this file was changed by the agent since you opened it; take its version or copy yours first');
       await atomic(file, content);
@@ -204,7 +232,7 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
       title = cleanTitle(title);
       if (!title || title.length > MAX_DIAGRAM_TITLE) throw new HttpError(400, `a name of 1 to ${MAX_DIAGRAM_TITLE} characters is required`);
       if (diagrams.length >= MAX_DIAGRAMS) throw new HttpError(400, `a spec holds at most ${MAX_DIAGRAMS} diagrams`);
-      const did = freeId(slugId(title), diagrams.map((d) => d.id));
+      const did = freeId(slugId(title), [...diagrams.map((d) => d.id), ...RESERVED]);
       await writeFile(join(dir(id), `${did}.excalidraw`), EMPTY_SCENE, { flag: 'wx' });
       await writeLayout(id, [...layout.order, did], { ...titles, [did]: title });
       return { id: did, hash: hashOf(EMPTY_SCENE) };
@@ -254,14 +282,27 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
     return { ok: true, ...(await notifyDecision({ task: cur.decision, label: 'Approve spec', answer, from: `the deck's spec page for ${id}` })) };
   }
 
+  // The unit tests the worker wrote first: approving closes the "<task>-tests-approval" hold, like Approve spec.
+  async function approveTests(id, { rev } = {}) {
+    const cur = await get(id);
+    if (cur.tests.state !== 'awaiting') throw new HttpError(409, 'no approval of the unit tests has been requested for this spec');
+    if (rev !== cur.tests.rev) throw new HttpError(409, 'the tests changed since you opened them; read the new version, then approve');
+    const answer = `Unit tests approved (revision ${cur.tests.rev}). Start the implementation; do not change an approved test without asking.`;
+    await holds.record({ task: cur.tests.decision, answer, label: 'Approve tests', source: `the Quartermaster deck, spec ${id}` });
+    return { ok: true, ...(await notifyDecision({ task: cur.tests.decision, label: 'Approve tests', answer, from: `the deck's spec page for ${id}` })) };
+  }
+
   // The captain edited or has a comment instead of approving: tell Quartermaster so the worker revises and re-publishes.
-  async function requestChanges(id, { comment, requestId } = {}) {
+  async function requestChanges(id, { comment, requestId, stage } = {}) {
     const m = await meta(id);
     comment = typeof comment === 'string' ? comment.trim() : '';
     if (comment.length > MAX_COMMENT) throw new HttpError(400, `the comment must be at most ${MAX_COMMENT} characters`);
     if (typeof requestId !== 'string') throw new HttpError(400, 'invalid requestId');
+    const tests = stage === 'tests';
     const lines = [
-      `Spec feedback for task ${id} ("${m.title}"): the owner did not approve the spec and wants changes. Relay this to the worker's steering inbox: revise the spec files (the owner's edits are already in them), re-publish, and wait for approval again.`,
+      tests
+        ? `Spec feedback for task ${id} (unit tests, "${m.title}"): the owner did not approve the unit tests and wants changes. Relay this to the worker's steering inbox: revise the tests and test-report.md, record them again with fm-spec.sh tests, re-publish, and wait for approval again. No implementation yet.`
+        : `Spec feedback for task ${id} ("${m.title}"): the owner did not approve the spec and wants changes. Relay this to the worker's steering inbox: revise the spec files (the owner's edits are already in them), re-publish, and wait for approval again.`,
       comment ? `Owner's comment: ${comment}` : "No comment; read the owner's edits in the spec files.",
     ];
     const note = await sendNote(lines.join('\n'), requestId);
@@ -298,6 +339,7 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
       const description = text(body?.description, MAX_DESCRIPTION, 'the description', false);
       const project = typeof body?.project === 'string' ? body.project : '';
       if (!(await projects()).items.includes(project)) throw new HttpError(400, 'pick one of the registered projects');
+      const testing = text(body?.files?.testing, MAX_FILE, 'the unit testing section', true);
       const spec = typeof body?.files?.spec === 'string' ? body.files.spec : '';
       if (Buffer.byteLength(spec) > MAX_FILE) throw new HttpError(400, 'the spec text is too large');
       const given = []; // drawings the captain drew: { id?, title, content }
@@ -319,11 +361,12 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
         throw new HttpError(502, `could not save the draft: ${e.message}`);
       }
       if (spec.trim()) await writeFile(join(dir(id), 'spec.md'), spec);
+      await writeFile(join(dir(id), 'testing.md'), testing + '\n');
       if (given.length) {
         const ids = [...REQUIRED]; // fm-spec.sh draft wrote their starters
         const titles = Object.fromEntries(REQUIRED.map((r) => [r, NAMED[r]]));
         for (const g of given) {
-          const did = g.id ?? freeId(slugId(g.title), ids);
+          const did = g.id ?? freeId(slugId(g.title), [...ids, ...RESERVED]);
           if (!ids.includes(did)) ids.push(did);
           titles[did] = g.title;
           await writeFile(join(dir(id), `${did}.excalidraw`), g.content);
@@ -344,5 +387,5 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
     return next;
   }
 
-  return { list, get, save, addDiagram, saveLayout, removeDiagram, approve, requestChanges, create };
+  return { list, get, save, addDiagram, saveLayout, removeDiagram, approve, approveTests, requestChanges, create };
 }
