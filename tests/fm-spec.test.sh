@@ -94,7 +94,7 @@ pass "fm-spec.sh check requires the unit-testing section, or N/A with a reason"
 scene "$(box z 0 Zed)" >"$DIR/zeta.excalidraw"
 scene "$(box a 0 Alpha)" >"$DIR/alpha-flow.excalidraw"
 scene >"$DIR/blank.excalidraw"
-sections() { spec comment demo-task 2>/dev/null | grep '^### ' | paste -sd'|'; }
+sections() { spec comment demo-task 2>/dev/null | grep '^### ' | paste -sd'|' -; }
 [ "$(sections)" = "### Architecture|### Program design|### Alpha flow|### Zeta" ] || fail "default page order is wrong: $(sections)"
 printf '{"order":["zeta","architecture"],"titles":{"zeta":"The big picture","program":"  Program  "}}\n' >"$DIR/diagrams.json"
 [ "$(sections)" = "### The big picture|### Architecture|### Program|### Alpha flow" ] || fail "diagrams.json order and titles ignored: $(sections)"
@@ -177,6 +177,16 @@ case "$1" in
 esac
 EOF
 chmod +x "$STUB"
+# A stand-in tasks-axi shows a closed hold with the answer label in "$HOLD_STATE/<id>.label".
+FAKEBIN=$(fm_fakebin "$TMP_ROOT")
+cat >"$FAKEBIN/tasks-axi" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = show ] && [ -e "$HOLD_STATE/$2.label" ] || exit 1
+printf 'task:\n  id: %s\n  body: "Resolution recorded by fm-captain-hold.\\nCaptain decision:\\nAnswer: ok\\nAnswer as shown to the captain: %s"\n' "$2" "$(cat "$HOLD_STATE/$2.label")"
+EOF
+chmod +x "$FAKEBIN/tasks-axi"
+export PATH="$FAKEBIN:$PATH"
+approve() { rm -f "$HOLD_STATE/$1"; printf '%s' "$2" >"$HOLD_STATE/$1.label"; }
 export HOLD_LOG="$TMP_ROOT/hold.log" HOLD_STATE="$TMP_ROOT/hold-state"
 mkdir -p "$HOLD_STATE"
 tspec() { FM_CAPTAIN_HOLD_OVERRIDE="$STUB" spec "$@"; }
@@ -224,8 +234,18 @@ grep 'test-change' "$HOLD_LOG" | grep -q -- '--option Allow=' || fail "request -
 grep 'test-change' "$HOLD_LOG" | grep -q -- '--option Show me first=' || fail "request --test-change has no Show me first button"
 pass "fm-spec.sh request --test-change holds one decision with Allow and Show me first, and needs --reason"
 
-rm "$HOLD_STATE/demo-task-tests-approval"   # the owner approved: the hold closed
 vt() { in_repo env FM_HOME="$HOME_DIR" "$SPEC" verify-tests demo-task "$@"; }
+# Closed without the Approve tests answer (a reply asking for changes, a drop, no record) is not an approval.
+for label in 'Replied' 'Dropped' ''; do
+  approve demo-task-tests-approval "$label"
+  [ -n "$label" ] || rm "$HOLD_STATE/demo-task-tests-approval.label"
+  msg=$(vt 2>&1) && fail "verify-tests accepted tests whose hold closed as '${label:-unrecorded}'"
+  case "$msg" in *"never approved"*) ;; *) fail "verify-tests does not say the tests were never approved: $msg" ;; esac
+done
+in_repo env FM_HOME="$HOME_DIR" "$SPEC" tests demo-task tests/a.test tests/b.test >/dev/null || fail "tests locked tests the owner replied to without approving"
+approve demo-task-tests-approval 'Chose “Approve tests”'
+vt >/dev/null 2>&1 || fail "verify-tests refused tests approved on the Waiting page"
+approve demo-task-tests-approval 'Approve tests'   # the owner approved on the Spec page
 vt >/dev/null 2>&1 || fail "verify-tests refused approved, unchanged tests"
 printf 'assert True\n' >"$REPO/tests/a.test"
 vt >/dev/null 2>&1 || fail "verify-tests read the working tree, not the commit"
@@ -261,10 +281,11 @@ rm -f "$HOLD_STATE"/*
 pass "fm-spec.sh verify-tests passes an N/A spec and a legacy one"
 
 # A missing hold is not an approval, and a caller that only sets FM_ROOT_OVERRIDE must still find the spec.
-msg=$(vt) || fail "verify-tests refused tests whose hold closed"
+approve demo-task-tests-approval 'Approve tests'
+msg=$(vt) || fail "verify-tests refused tests whose hold closed as approved"
 touch "$HOLD_STATE/demo-task-tests-approval.gone"
 vt >/dev/null 2>&1 && fail "verify-tests accepted tests whose approval hold is missing"
-rm -f "$HOLD_STATE"/*
+rm -f "$HOLD_STATE"/*.gone
 msg=$(cd "$REPO" && env -u FM_HOME FM_ROOT_OVERRIDE="$HOME_DIR" FM_CAPTAIN_HOLD_OVERRIDE="$STUB" "$SPEC" verify-tests demo-task --if-spec 2>&1) || fail "verify-tests --if-spec failed under FM_ROOT_OVERRIDE: $msg"
 case "$msg" in *"no spec"*) fail "verify-tests --if-spec ignored FM_ROOT_OVERRIDE and found no spec: $msg" ;; esac
 pass "fm-spec.sh treats a missing approval hold as unapproved and honours FM_ROOT_OVERRIDE"

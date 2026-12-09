@@ -58,8 +58,8 @@
 # spec is approved the worker writes the tests first plus test-report.md (the tests and what each
 # proves), commits them, and runs `tests`, which records each file's path and committed content
 # hash in spec.json; `comment` posts the report and `request --tests` holds "<task-id>-tests-approval"
-# with an "Approve tests" button. Once that hold has closed the recorded hashes are the approved
-# tests: `tests` refuses to re-record without --amend (the owner's OK, with the reason, which is
+# with an "Approve tests" button. Once that hold has closed with that answer (any other close, such as
+# Drop or a reply asking for changes, is not an approval) the recorded hashes are the approved tests: `tests` refuses to re-record without --amend (the owner's OK, with the reason, which is
 # logged in spec.json), and `verify-tests` fails when a recorded file is changed or missing at the
 # ref (default HEAD) in the repo (default the current directory; --if-spec passes a task with no
 # spec), or when the spec needs tests that
@@ -113,16 +113,22 @@ testing_state() {
   [ -e "$dir/testing.md" ] || { echo legacy; return; }
   python3 -c 'import re,sys; t = open(sys.argv[1]).read().strip(); print("na" if re.match(r"N/A:\s*\S", t, re.I) else "bare" if re.fullmatch(r"N/A:?", t, re.I) else "yes")' "$dir/testing.md"
 }
-# hold_state <hold-id>: open (the owner has not answered), closed (the owner answered), dropped (closed
-# by Drop, which is not an approval), gone (no such hold), or unknown (could not be read).
+# hold_state <hold-id>: open (the owner has not answered), approved (closed by the "Approve tests"
+# answer), closed (closed any other way: dropped, replied, released), gone (no such hold), or unknown.
 hold_state() {
-  local rc=0 body
+  local rc=0
   "$HOLD" open "$1" --distinguish-absent >/dev/null 2>&1 || rc=$?
   case $rc in
     0) echo open ;;
     1)
-      body=$("$SELF_DIR/fm-tasks-axi.sh" show "$1" --full 2>/dev/null || true)
-      case "$body" in *'Answer as shown to the captain: Dropped'*) echo dropped ;; *) echo closed ;; esac
+      if "$SELF_DIR/fm-tasks-axi.sh" show "$1" --full 2>/dev/null | python3 -c '
+import json, re, sys
+m = re.search(r"^\s*body: (.*)$", sys.stdin.buffer.read().decode("utf-8", "replace"), re.M)
+b = m.group(1) if m else ""
+b = json.loads(b) if b.startswith("\"") else b
+newest = (b.split("Resolution recorded by fm-") + [""])[1].splitlines()
+ok = {"Answer as shown to the captain: Approve tests", "Answer as shown to the captain: Chose \u201cApprove tests\u201d"}
+sys.exit(0 if ok & set(newest) else 1)' 2>/dev/null; then echo approved; else echo closed; fi
       ;;
     3) echo gone ;;
     *) echo unknown ;;
@@ -368,7 +374,7 @@ PY
     dec=$(meta tests_decision)
     if [ -n "$dec" ]; then
       case "$(hold_state "$dec")" in
-        closed) locked=1 ;;
+        approved) locked=1 ;;
         unknown) die "cannot read whether the owner approved the tests ($dec); try again" ;;
       esac
     fi
@@ -424,7 +430,7 @@ PY
     [ -n "$dec" ] || die "the recorded tests were never put to the owner (fm-spec.sh request $id --tests)"
     case "$(hold_state "$dec")" in
       open) die "the owner has not approved the recorded tests yet ($dec is still open)" ;;
-      dropped|gone) die "the owner never approved the recorded tests ($dec was dropped or is missing)" ;;
+      closed|gone) die "the owner never approved the recorded tests ($dec closed without Approve tests, or is missing)" ;;
       unknown) die "cannot read whether the owner approved the tests ($dec); try again" ;;
     esac
     bad=0
