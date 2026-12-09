@@ -25,12 +25,14 @@ scene() { local IFS=,; printf '{"type":"excalidraw","version":2,"elements":[%s]}
 box() { printf '{"type":"rectangle","id":"%s","x":%s,"y":0,"width":120,"height":50,"label":{"text":"%s"}}' "$1" "$2" "$3"; }
 
 spec init demo-task --title "Add a thing" --project alpha >/dev/null || fail "init failed"
-for f in spec.md architecture.excalidraw program.excalidraw spec.json; do
+for f in spec.md testing.md architecture.excalidraw program.excalidraw spec.json; do
   [ -s "$DIR/$f" ] || fail "init did not write $f"
 done
 [ -e "$DIR/architecture.mmd" ] && fail "init wrote a Mermaid file"
 assert_grep "TODO(spec)" "$DIR/spec.md" "init left no TODO marker in the spec"
 assert_grep "TODO(spec)" "$DIR/architecture.excalidraw" "init left no TODO marker in the architecture drawing"
+assert_grep "TODO(spec)" "$DIR/testing.md" "init left no TODO marker in the unit-testing section"
+[ "$(head -n1 "$DIR/spec.md")" = "# Add a thing" ] || fail "init did not write the title as the spec heading: $(head -n1 "$DIR/spec.md")"
 assert_grep "qm-spec.v1" "$DIR/spec.json" "init did not stamp the schema"
 pass "fm-spec.sh init writes the spec, both drawings and the record"
 
@@ -41,6 +43,7 @@ spec check demo-task >/dev/null 2>&1 && fail "check passed an unfinished spec"
 pass "fm-spec.sh check refuses TODO markers"
 
 printf '# Add a thing\n\nWhat, why, acceptance.\n' >"$DIR/spec.md"
+printf 'A test per branch of the new parser.\n' >"$DIR/testing.md"
 spec issue demo-task https://github.com/acme/alpha/issues/1 >/dev/null || fail "issue refused an https url"
 spec check demo-task >/dev/null 2>&1 && fail "check passed drawings that still carry the starter text"
 scene "$(box a 0 App)" >"$DIR/architecture.excalidraw"
@@ -70,6 +73,22 @@ assert_grep "Server" "$DIR/post/program.svg" "the rendered drawing lost its labe
 assert_grep "HTTPS" "$DIR/post/program.svg" "the rendered drawing lost the arrow label"
 assert_grep "gh-axi issue comment 1 -R acme/alpha --body-file comment.md" "$TMP_ROOT/hint" "the posting command names the issue"
 pass "fm-spec.sh check passes a finished spec and comment attaches every drawing as an image"
+
+# The unit-testing section is required: missing, empty, still a starter, or a bare N/A is refused; text or N/A with a reason passes.
+cp "$DIR/testing.md" "$TMP_ROOT/testing.keep"
+rm "$DIR/testing.md"
+msg=$(spec check demo-task 2>&1) && fail "check passed a spec with no unit-testing section"
+case "$msg" in *testing.md*) ;; *) fail "check does not name testing.md: $msg" ;; esac
+: >"$DIR/testing.md"
+spec check demo-task >/dev/null 2>&1 && fail "check passed an empty unit-testing section"
+printf 'TODO(spec) write the tests\n' >"$DIR/testing.md"
+spec check demo-task >/dev/null 2>&1 && fail "check passed a unit-testing starter"
+printf 'N/A\n' >"$DIR/testing.md"
+spec check demo-task >/dev/null 2>&1 && fail "check passed N/A without a reason"
+printf 'N/A: docs-only change, nothing to unit test\n' >"$DIR/testing.md"
+spec check demo-task >/dev/null 2>&1 || fail "check refused N/A with a reason"
+cp "$TMP_ROOT/testing.keep" "$DIR/testing.md"
+pass "fm-spec.sh check requires the unit-testing section, or N/A with a reason"
 
 # Several drawings: page order is diagrams.json first, then architecture, program, A-Z; a drawing with nothing on it is skipped; a rename shows in the heading.
 scene "$(box z 0 Zed)" >"$DIR/zeta.excalidraw"
@@ -101,6 +120,9 @@ printf '# Old\n\nWords.\n' >"$OLD/spec.md"
 printf 'flowchart LR\n  A --> B\n' >"$OLD/architecture.mmd"
 printf 'sequenceDiagram\n  A->>B: hi\n' >"$OLD/program.mmd"
 printf '{"schema":"qm-spec.v1","task":"old-task","title":"Old","project":"alpha","issue":"https://github.com/acme/alpha/issues/2","decision":null}\n' >"$OLD/spec.json"
+msg=$(spec check old-task 2>&1) && fail "check passed a legacy spec with no unit-testing section"
+case "$msg" in *testing.md*) ;; *) fail "check does not ask a legacy spec for testing.md: $msg" ;; esac
+printf 'N/A: legacy\n' >"$OLD/testing.md"
 msg=$(spec check old-task 2>&1) && fail "check passed a legacy spec that has no freehand drawings"
 case "$msg" in *architecture.excalidraw*) ;; *) fail "check does not say to draw the architecture: $msg" ;; esac
 scene "$(box a 0 Old)" >"$OLD/architecture.excalidraw"
@@ -123,7 +145,14 @@ DD="$HOME_DIR/data/deck-idea/spec"
 spec draft deck-idea --title "Idea" --project alpha --description "Make exports faster" >/dev/null || fail "draft failed"
 assert_grep '"draft": true' "$DD/spec.json" "draft did not mark spec.json"
 assert_grep "Make exports faster" "$DD/spec.md" "draft lost the description"
+[ "$(head -n1 "$DD/spec.md")" = "# Idea" ] || fail "draft wrote the wrong spec heading: $(head -n1 "$DD/spec.md")"
 spec draft deck-idea --title "Again" >/dev/null 2>&1 && fail "draft overwrote an existing draft"
+# A draft written before the heading fix: adopting it replaces the placeholder line and nothing else.
+OLDD="$HOME_DIR/data/old-draft/spec"
+spec draft old-draft --title "Older" --project alpha >/dev/null || fail "draft failed"
+{ printf '# TODO(spec) title\n'; tail -n +2 "$OLDD/spec.md"; } >"$OLDD/spec.tmp" && mv "$OLDD/spec.tmp" "$OLDD/spec.md"
+spec init old-draft --title "Ignored" >/dev/null || fail "init refused an old draft"
+[ "$(head -n1 "$OLDD/spec.md")" = "# Older" ] || fail "init kept the placeholder heading: $(head -n1 "$OLDD/spec.md")"
 printf '# Idea\n\nMy own words.\n' >"$DD/spec.md"
 scene "$(box m 0 Mine)" >"$DD/architecture.excalidraw"
 scene "$(box e 0 Extra)" >"$DD/extra.excalidraw"
@@ -136,7 +165,90 @@ assert_grep '"title": "Idea"' "$DD/spec.json" "init replaced the captain's title
 assert_grep '"project": "alpha"' "$DD/spec.json" "init replaced the captain's project"
 grep -q '"draft"' "$DD/spec.json" && fail "init left the draft flag on"
 spec init deck-idea --title "Third" >/dev/null 2>&1 && fail "init adopted a spec twice"
-pass "fm-spec.sh draft + init carries the captain's draft over to the worker"
+pass "fm-spec.sh draft + init carries the captain's draft over to the worker and writes the real title"
+
+# Approved tests: record, request, verify, lock, amend. A stand-in for fm-captain-hold.sh keeps the hold open or closed by file.
+STUB="$TMP_ROOT/hold-stub.sh"
+cat >"$STUB" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+  hold) printf '%s\n' "$*" >>"$HOLD_LOG"; : >"$HOLD_STATE/$2" ;;
+  open) [ -e "$HOLD_STATE/$2" ] ;;
+esac
+EOF
+chmod +x "$STUB"
+export HOLD_LOG="$TMP_ROOT/hold.log" HOLD_STATE="$TMP_ROOT/hold-state"
+mkdir -p "$HOLD_STATE"
+tspec() { FM_CAPTAIN_HOLD_OVERRIDE="$STUB" spec "$@"; }
+REPO="$TMP_ROOT/repo"
+git init -q "$REPO" && git -C "$REPO" config user.email t@example.com && git -C "$REPO" config user.name t
+mkdir -p "$REPO/tests"
+printf 'assert 1 == 1\n' >"$REPO/tests/a.test"
+printf 'assert 2 == 2\n' >"$REPO/tests/b.test"
+git -C "$REPO" add . && git -C "$REPO" commit -qm tests
+in_repo() { (cd "$REPO" && FM_CAPTAIN_HOLD_OVERRIDE="$STUB" "$@"); }
+tspec issue demo-task https://github.com/acme/alpha/issues/1 >/dev/null
+
+in_repo env FM_HOME="$HOME_DIR" "$SPEC" tests demo-task tests/a.test >/dev/null 2>&1 && fail "tests recorded files with no test report"
+printf '## Tests\n- tests/a.test proves the parser rejects empty input\n' >"$DIR/test-report.md"
+in_repo env FM_HOME="$HOME_DIR" "$SPEC" tests demo-task tests/missing.test >/dev/null 2>&1 && fail "tests recorded a file that does not exist"
+printf 'assert 3 == 3\n' >"$REPO/tests/c.test"
+in_repo env FM_HOME="$HOME_DIR" "$SPEC" tests demo-task tests/c.test >/dev/null 2>&1 && fail "tests recorded a file that is not committed"
+rm "$REPO/tests/c.test"
+in_repo env FM_HOME="$HOME_DIR" "$SPEC" tests demo-task tests/a.test tests/b.test >/dev/null || fail "tests refused committed files"
+assert_grep "tests/a.test" "$DIR/spec.json" "tests did not record the file"
+spec comment demo-task 2>/dev/null | grep -q '^## Tests built' || fail "comment does not post the test report"
+spec comment demo-task 2>/dev/null | grep -q '^## Unit testing' || fail "comment does not post the unit-testing section"
+spec comment demo-task 2>/dev/null | grep -q -- '- tests/b.test' || fail "comment does not list the recorded files"
+in_repo env FM_HOME="$HOME_DIR" "$SPEC" verify-tests demo-task >/dev/null 2>&1 && fail "verify-tests passed tests the owner never saw"
+msg=$(in_repo env FM_HOME="$HOME_DIR" "$SPEC" verify-tests demo-task 2>&1) || true
+case "$msg" in *"never put to the owner"*) ;; *) fail "verify-tests does not say the tests were not requested: $msg" ;; esac
+pass "fm-spec.sh tests records committed files and comment posts the report; verify-tests refuses unrequested tests"
+
+tspec request demo-task --tests >/dev/null || fail "request --tests failed"
+grep -q 'tests-approval' "$HOLD_LOG" || fail "request --tests did not hold <task>-tests-approval"
+grep -q 'Approve tests' "$HOLD_LOG" || fail "request --tests has no Approve tests button"
+tspec request demo-task --tests | grep -q 'already awaiting' || fail "a repeat request --tests did not reuse the open hold"
+in_repo env FM_HOME="$HOME_DIR" "$SPEC" verify-tests demo-task >/dev/null 2>&1 && fail "verify-tests passed while the owner has not approved"
+# Revised before approval: re-recording is free while the hold is open.
+in_repo env FM_HOME="$HOME_DIR" "$SPEC" tests demo-task tests/a.test tests/b.test >/dev/null || fail "tests refused a re-record before approval"
+pass "fm-spec.sh request --tests holds one Approve tests decision and allows revision until it closes"
+
+rm "$HOLD_STATE/demo-task-tests-approval"   # the owner approved: the hold closed
+vt() { in_repo env FM_HOME="$HOME_DIR" "$SPEC" verify-tests demo-task "$@"; }
+vt >/dev/null 2>&1 || fail "verify-tests refused approved, unchanged tests"
+printf 'assert True\n' >"$REPO/tests/a.test"
+vt >/dev/null 2>&1 || fail "verify-tests read the working tree, not the commit"
+git -C "$REPO" commit -qam "weaken a test"
+msg=$(vt 2>&1) && fail "verify-tests passed a weakened approved test"
+case "$msg" in *tests/a.test*) ;; *) fail "verify-tests does not name the changed file: $msg" ;; esac
+case "$msg" in *tests/b.test*) fail "verify-tests blamed an unchanged file: $msg" ;; esac
+vt --ref HEAD~1 >/dev/null 2>&1 || fail "verify-tests --ref did not read the earlier commit"
+git -C "$REPO" revert --no-edit HEAD >/dev/null 2>&1
+vt >/dev/null 2>&1 || fail "verify-tests refused tests restored to what the owner approved"
+git -C "$REPO" rm -q tests/b.test && git -C "$REPO" commit -qm "delete a test"
+msg=$(vt 2>&1) && fail "verify-tests passed a deleted approved test"
+case "$msg" in *"tests/b.test is missing"*) ;; *) fail "verify-tests does not say the file is missing: $msg" ;; esac
+git -C "$REPO" revert --no-edit HEAD >/dev/null 2>&1
+pass "fm-spec.sh verify-tests fails on a changed or deleted approved test and names it"
+
+# Approved tests are locked: changing them needs --amend (the owner's OK), which is logged.
+printf 'assert 9 == 9\n' >"$REPO/tests/a.test" && git -C "$REPO" commit -qam "owner-approved change"
+in_repo env FM_HOME="$HOME_DIR" "$SPEC" tests demo-task tests/a.test tests/b.test >/dev/null 2>&1 && fail "tests re-recorded approved tests without --amend"
+in_repo env FM_HOME="$HOME_DIR" "$SPEC" tests demo-task --amend "owner agreed to fix the expected value" tests/a.test tests/b.test >/dev/null || fail "tests --amend refused"
+vt | grep -q 'owner agreed to fix the expected value' || fail "verify-tests does not report the amendment"
+tspec tests demo-task --amend x >/dev/null 2>&1 && fail "tests --amend accepted no files"
+pass "fm-spec.sh locks approved tests behind a logged --amend"
+
+# A spec that says unit tests do not apply records and verifies nothing.
+printf 'N/A: docs-only change\n' >"$DIR/testing.md"
+vt | grep -q 'do not apply' || fail "verify-tests did not pass an N/A spec"
+in_repo env FM_HOME="$HOME_DIR" "$SPEC" tests demo-task tests/a.test >/dev/null 2>&1 && fail "tests recorded files for an N/A spec"
+LEG=$(spec verify-tests old-task) || fail "verify-tests refused a spec from before the section"
+case "$LEG" in *"N/A"*|*"do not apply"*) ;; *) fail "unexpected legacy answer: $LEG" ;; esac
+printf 'A test per branch.\n' >"$DIR/testing.md"
+rm -f "$HOLD_STATE"/*
+pass "fm-spec.sh verify-tests passes an N/A spec and a legacy one"
 
 # The renderer on its own: a scene it cannot read is refused with a reason, never an empty image.
 printf '{"hello":1}\n' >"$TMP_ROOT/bad.excalidraw"

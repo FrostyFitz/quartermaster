@@ -228,6 +228,9 @@ export interface Builds {
 }
 
 export type SpecState = 'draft' | 'awaiting' | 'approved';
+// The unit tests have their own approval, after the spec's: na (the spec says tests do not apply), none (not recorded yet),
+// draft (recorded, not yet put to the captain), awaiting, approved.
+export type TestsState = 'na' | 'none' | 'draft' | 'awaiting' | 'approved';
 export interface SpecSummary {
   id: string;
   title: string;
@@ -236,6 +239,7 @@ export interface SpecSummary {
   decision: string | null;
   queued: boolean; // started in the deck; no worker has taken it over yet
   state: SpecState;
+  tests: { state: TestsState };
   rev: string;
   updated: string | null;
 }
@@ -252,7 +256,15 @@ export interface SpecDiagram {
   hash: string;
 }
 export interface SpecItem extends SpecSummary {
-  files: { spec: { content: string; hash: string } };
+  files: { spec: { content: string; hash: string }; testing: { content: string; hash: string } };
+  tests: {
+    state: TestsState;
+    decision: string | null;
+    files: string[]; // the recorded, locked test files
+    amendments: { at: string; why: string }[]; // approved tests the captain agreed to change
+    report: { content: string; hash: string }; // the worker's list of tests and what each proves
+    rev: string;
+  };
   diagrams: SpecDiagram[]; // in page order
   layout: { hash: string; order: string[] }; // diagrams.json as read; a rename or reorder names its hash
   legacy: { name: string; content: string }[]; // older Mermaid diagrams, read-only

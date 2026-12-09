@@ -88,6 +88,7 @@ describe('spec page in a real browser', { skip }, () => {
     deck = await startServer({ records: createRecords({ root: ROOT, home: fixture.home, env: fixture.env }), distDir: DIST, host: '127.0.0.1', port: 0 });
     spec('init', 'sso-login', '--title', 'Add single sign-on', '--project', 'webapp');
     writeFileSync(join(specDir(), 'spec.md'), '# Add SSO\n\n## What changes\nLogin goes through the identity provider.\n');
+    writeFileSync(join(specDir(), 'testing.md'), 'One test per redirect branch.\n');
     const box = (id, label, x) => ({ type: 'rectangle', id, x, y: 0, width: 140, height: 60, label: { text: label } });
     const scene = (...els) => JSON.stringify({ type: 'excalidraw', version: 2, elements: els });
     writeFileSync(join(specDir(), 'architecture.excalidraw'), scene(box('b', 'Browser', 0), box('a', 'App', 320), { type: 'arrow', x: 0, y: 0, width: 1, height: 1, start: { id: 'b' }, end: { id: 'a' }, label: { text: 'OIDC' } }));
@@ -134,6 +135,58 @@ describe('spec page in a real browser', { skip }, () => {
     // The other drawings are untouched by it.
     assert.match(readFileSync(join(specDir(), 'architecture.excalidraw'), 'utf8'), /Browser/);
     assert.deepEqual(JSON.parse(readFileSync(join(specDir(), 'diagrams.json'), 'utf8')).order, ['architecture', 'program', 'login-flow']);
+  });
+
+  test('the page has a Unit testing box, then the worker\'s tests wait for a second approval that the Approve tests button gives', async () => {
+    const text = (sel) => b.eval(`document.querySelector(${JSON.stringify(sel)})?.value ?? null`);
+    const click = (label) => b.eval(`[...document.querySelectorAll('button')].find((x) => x.textContent.trim() === ${JSON.stringify(label)})?.click()`);
+    const button = (label) => b.eval(`!![...document.querySelectorAll('button')].find((x) => x.textContent.trim() === ${JSON.stringify(label)})`);
+    await b.go(`http://127.0.0.1:${deck.port}/spec/sso-login`);
+    await until(() => b.eval(`!!document.querySelector('textarea[aria-label="Unit testing source"]')`), 'the Unit testing box');
+    assert.equal(await text('textarea[aria-label="Unit testing source"]'), 'One test per redirect branch.\n');
+    assert.equal(await button('Approve tests'), false);
+
+    // Typing in the box saves to testing.md on disk.
+    await b.eval(`(() => { const t = document.querySelector('textarea[aria-label="Unit testing source"]'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, 'One test per branch, plus a bad state.'); t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await until(() => readFileSync(join(specDir(), 'testing.md'), 'utf8') === 'One test per branch, plus a bad state.', 'the testing box to save');
+
+    // Approve the spec, as the captain does, then the worker records tests and asks for the second approval.
+    spec('request', 'sso-login');
+    await b.go(`http://127.0.0.1:${deck.port}/spec/sso-login`);
+    await until(() => button('Approve spec'), 'Approve spec');
+    await click('Approve spec');
+    await until(() => b.eval(`document.body.innerText.includes('The worker is writing the unit tests first')`), 'the tests-first notice');
+    const repo = mkdtempSync(join(tmpdir(), 'deck-browser-tests-'));
+    const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@example.com', '-c', 'user.name=t', ...a], { stdio: 'pipe' });
+    git('init', '-q');
+    writeFileSync(join(repo, 'a.test'), 'assert 1 == 1\n');
+    git('add', '.'); git('commit', '-qm', 'tests');
+    writeFileSync(join(specDir(), 'test-report.md'), '- a.test proves a login with no session goes to the provider\n');
+    const inRepo = (...a) => execFileSync(join(ROOT, 'bin', 'fm-spec.sh'), a, { cwd: repo, env: fixture.env, stdio: 'pipe' }).toString();
+    inRepo('tests', 'sso-login', 'a.test');
+    inRepo('request', 'sso-login', '--tests');
+    await until(() => button('Approve tests'), 'Approve tests');
+    assert.equal(await b.eval(`document.body.innerText.includes('goes to the provider')`), true);
+    assert.equal(await b.eval(`document.body.innerText.includes('a.test')`), true);
+    assert.equal(await button('Ask for changes to the tests'), true);
+    await click('Approve tests');
+    await until(() => b.eval(`document.body.innerText.includes('You approved the spec and its unit tests')`), 'the approved notice');
+    assert.equal(await button('Approve tests'), false);
+    assert.match(inRepo('verify-tests', 'sso-login'), /ok/);
+  });
+
+  test('New spec needs the unit testing box before it can be created', async () => {
+    await b.go(`http://127.0.0.1:${deck.port}/spec/new`);
+    await until(() => b.eval(`!!document.querySelector('textarea[aria-label="Unit testing source"]')`), 'the Unit testing box');
+    assert.equal(await b.eval(`document.body.innerText.includes('Unit testing (required)')`), true);
+    const create = () => b.eval(`[...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Create spec')?.disabled`);
+    const set = (sel, proto, v) => b.eval(`(() => { const t = document.querySelector(${JSON.stringify(sel)}); Object.getOwnPropertyDescriptor(${proto}.prototype, 'value').set.call(t, ${JSON.stringify(v)}); t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await until(() => b.eval(`document.querySelector('#new-spec-project')?.options.length > 1`), 'the project list');
+    await set('#new-spec-title', 'HTMLInputElement', 'Something');
+    await b.eval(`(() => { const s = document.querySelector('#new-spec-project'); s.value = s.options[1].value; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    assert.equal(await create(), true);
+    await set('textarea[aria-label="Unit testing source"]', 'HTMLTextAreaElement', 'N/A: docs only');
+    await until(async () => (await create()) === false, 'Create spec to enable');
   });
 
   test('the SVG that comment attaches to the issue renders as an image with the drawing on it', async () => {

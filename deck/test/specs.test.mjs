@@ -20,6 +20,7 @@ describe('spec pages', () => {
   const finish = () => {
     // What the worker does: replace the starter text and drawings, record the issue.
     writeFileSync(join(specDir(), 'spec.md'), '# Add SSO\n\n## What changes\nLogin goes through the identity provider.\n');
+    writeFileSync(join(specDir(), 'testing.md'), 'One test per redirect branch: a login with no session goes to the provider; a callback with a bad state is refused.\n');
     writeFileSync(join(specDir(), 'architecture.excalidraw'), scene(box('b', 'Browser'), box('a', 'App', 300), { type: 'arrow', x: 0, y: 0, width: 1, height: 1, start: { id: 'b' }, end: { id: 'a' } }));
     writeFileSync(join(specDir(), 'program.excalidraw'), scene(box('r', 'redirect')));
     spec('issue', 'sso-login', 'https://github.com/acme/webapp/issues/7');
@@ -186,6 +187,9 @@ describe('spec pages', () => {
     assert.deepEqual(one.diagrams.map((d) => [d.id, d.title, d.required]), [['canvas', 'Sketch', false]]);
     assert.equal(one.state, 'draft');
     assert.ok((await (await ctx.get('/api/specs')).json()).items.some((i) => i.id === 'old-spec'));
+    assert.throws(() => spec('check', 'old-spec'), /testing\.md is missing or empty/);
+    writeFileSync(join(old, 'testing.md'), 'N/A: legacy spec\n');
+    assert.equal((await (await ctx.get('/api/specs/old-spec')).json()).tests.state, 'na');
     assert.throws(() => spec('check', 'old-spec'), /architecture\.excalidraw is missing/);
     // The sketch is an ordinary drawing now: it saves and approves like any other, and the .mmd files are never written.
     const ok = await ctx.send('PUT', '/api/specs/old-spec/files/canvas', { content: scene(box('s2', 'Edited')), baseHash: one.diagrams[0].hash });
@@ -214,13 +218,67 @@ describe('spec pages', () => {
     assert.throws(() => spec('request', 'sso-login'), /no longer open/);
   });
 
+  test('the unit tests are approved separately: record, request, revise, approve; an approved test cannot change quietly', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'deck-tests-repo-'));
+    const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@example.com', '-c', 'user.name=t', ...a], { stdio: 'pipe' });
+    const inRepo = (...a) => execFileSync(join(ROOT, 'bin', 'fm-spec.sh'), a, { cwd: repo, env: ctx.fixture.env, stdio: 'pipe' }).toString();
+    git('init', '-q');
+    mkdirSync(join(repo, 'tests'));
+    writeFileSync(join(repo, 'tests', 'a.test'), 'assert 1 == 1\n');
+    git('add', '.'); git('commit', '-qm', 'tests');
+    const get = async () => (await ctx.get('/api/specs/sso-login')).json();
+    assert.deepEqual([(await get()).tests.state, (await get()).tests.files], ['none', []]);
+    assert.equal((await ctx.send('POST', '/api/specs/sso-login/approve-tests', { rev: (await get()).tests.rev })).status, 409);
+    // A worker records tests without a report, then with one: only the second is accepted.
+    assert.throws(() => inRepo('tests', 'sso-login', 'tests/a.test'), /test-report\.md/);
+    writeFileSync(join(specDir(), 'test-report.md'), '- tests/a.test proves a login with no session goes to the provider\n');
+    inRepo('tests', 'sso-login', 'tests/a.test');
+    let cur = await get();
+    assert.deepEqual([cur.tests.state, cur.tests.files], ['draft', ['tests/a.test']]);
+    assert.match(cur.tests.report.content, /goes to the provider/);
+    assert.equal((await ctx.send('POST', '/api/specs/sso-login/approve-tests', { rev: cur.tests.rev })).status, 409); // not requested yet
+    inRepo('request', 'sso-login', '--tests');
+    cur = await get();
+    assert.equal(cur.tests.state, 'awaiting');
+    assert.equal(cur.tests.decision, 'sso-login-tests-approval');
+    assert.equal((await (await ctx.get('/api/specs')).json()).open, 1);
+    // Ask for changes: a note for Quartermaster that says it is about the tests, approval stays open.
+    assert.equal((await ctx.send('POST', '/api/specs/sso-login/changes', { stage: 'tests', comment: 'Also test a bad state.', requestId: 'req-tests-1' })).status, 201);
+    const notes = (await (await ctx.get('/api/inbox')).json()).pending.filter((n) => /Also test a bad state/.test(JSON.stringify(n)));
+    assert.equal(notes.length, 1);
+    assert.match(JSON.stringify(notes[0]), /unit tests/);
+    // The worker revises the report: the old revision is refused, the new one approves.
+    writeFileSync(join(specDir(), 'test-report.md'), '- tests/a.test proves a login with no session goes to the provider\n- and a bad state is refused\n');
+    assert.equal((await ctx.send('POST', '/api/specs/sso-login/approve-tests', { rev: cur.tests.rev })).status, 409);
+    const fresh = await get();
+    assert.notEqual(fresh.tests.rev, cur.tests.rev);
+    assert.equal((await ctx.send('POST', '/api/specs/sso-login/approve-tests', { rev: fresh.tests.rev })).status, 200);
+    assert.equal((await get()).tests.state, 'approved');
+    assert.match(execFileSync(join(ROOT, 'bin', 'fm-tasks-axi.sh'), ['show', 'sso-login-tests-approval', '--full'], { env: ctx.fixture.env }).toString(), new RegExp(`Unit tests approved \\(revision ${fresh.tests.rev}\\)`));
+    assert.equal((await ctx.send('POST', '/api/specs/sso-login/approve-tests', { rev: fresh.tests.rev })).status, 409);
+    // Approved tests are locked: passing the check needs them unchanged.
+    assert.match(inRepo('verify-tests', 'sso-login'), /ok/);
+    writeFileSync(join(repo, 'tests', 'a.test'), 'assert True\n');
+    git('commit', '-qam', 'weaken');
+    assert.throws(() => inRepo('verify-tests', 'sso-login'), /tests\/a\.test/);
+    assert.throws(() => inRepo('tests', 'sso-login', 'tests/a.test'), /--amend/);
+    // The section itself is a file the captain edits; its name is never a drawing's id.
+    const t = await get();
+    const saved = await ctx.send('PUT', '/api/specs/sso-login/files/testing', { content: 'N/A: changed my mind\n', baseHash: t.files.testing.hash });
+    assert.equal(saved.status, 200);
+    assert.equal((await get()).tests.state, 'na');
+    const added = await (await ctx.send('POST', '/api/specs/sso-login/diagrams', { title: 'Testing' })).json();
+    assert.notEqual(added.id, 'testing');
+    assert.equal((await ctx.send('PUT', '/api/specs/sso-login/files/testing', { content: 'x', baseHash: 'stale' })).status, 409);
+  });
+
   test('a new spec from the page: draft saved with the captain\'s files, one note sent, bad requests refused with nothing saved', async () => {
     const before = await (await ctx.get('/api/specs')).json();
     assert.deepEqual(before.projects, ['webapp', 'storefront', 'notes']);
     const drawn = scene({ type: 'rectangle', id: 'r', x: 0, y: 0, width: 50, height: 30 });
     const ok = await ctx.send('POST', '/api/specs', {
       project: 'webapp', title: 'Export to CSV', description: 'Let me download the report.\nAs CSV.',
-      files: { spec: '# Export to CSV\n\nMy words.\n' },
+      files: { spec: '# Export to CSV\n\nMy words.\n', testing: 'A test that the CSV has one row per report line.' },
       diagrams: [{ id: 'architecture', title: 'Architecture', content: drawn }, { id: 'program', title: 'Program design', content: '' }, { title: 'Report layout', content: drawn }],
     });
     assert.equal(ok.status, 201);
@@ -230,6 +288,7 @@ describe('spec pages', () => {
     const dir = join(ctx.fixture.home, 'data', id, 'spec');
     assert.equal(JSON.parse(readFileSync(join(dir, 'spec.json'), 'utf8')).draft, true);
     assert.equal(readFileSync(join(dir, 'spec.md'), 'utf8'), '# Export to CSV\n\nMy words.\n');
+    assert.equal(readFileSync(join(dir, 'testing.md'), 'utf8'), 'A test that the CSV has one row per report line.\n');
     assert.equal(readFileSync(join(dir, 'architecture.excalidraw'), 'utf8'), drawn);
     assert.equal(readFileSync(join(dir, 'report-layout.excalidraw'), 'utf8'), drawn);
     assert.match(readFileSync(join(dir, 'program.excalidraw'), 'utf8'), /TODO\(spec\)/); // left empty: starter
@@ -246,7 +305,7 @@ describe('spec pages', () => {
     const saved = await ctx.send('PUT', `/api/specs/${id}/files/spec`, { content: 'edited\n', baseHash: one.files.spec.hash });
     assert.equal(saved.status, 200);
     // The same title again is a second draft, never an overwrite.
-    const again = await (await ctx.send('POST', '/api/specs', { project: 'webapp', title: 'Export to CSV' })).json();
+    const again = await (await ctx.send('POST', '/api/specs', { project: 'webapp', title: 'Export to CSV', files: { testing: 'N/A: second draft' } })).json();
     assert.equal(again.id, 'export-to-csv-2');
     assert.equal(readFileSync(join(dir, 'spec.md'), 'utf8'), 'edited\n');
 
@@ -255,15 +314,17 @@ describe('spec pages', () => {
     const noteCount = async () => (await (await ctx.get('/api/inbox')).json()).pending.length;
     const notesBefore = await noteCount();
     for (const bad of [
-      { project: 'nope', title: 'X' },
-      { project: 'webapp', title: '   ' },
-      { title: 'No project' },
-      { project: 'webapp', title: 'Bad drawing', diagrams: [{ title: 'D', content: 'not json' }] },
-      { project: 'webapp', title: 'Unnamed drawing', diagrams: [{ title: ' ', content: drawn }] },
+      { project: 'nope', title: 'X', files: { testing: 'x' } },
+      { project: 'webapp', title: '   ', files: { testing: 'x' } },
+      { project: 'webapp', title: 'No testing section' },
+      { project: 'webapp', title: 'Blank testing section', files: { testing: '  \n ' } },
+      { title: 'No project', files: { testing: 'x' } },
+      { project: 'webapp', title: 'Bad drawing', files: { testing: 'x' }, diagrams: [{ title: 'D', content: 'not json' }] },
+      { project: 'webapp', title: 'Unnamed drawing', files: { testing: 'x' }, diagrams: [{ title: ' ', content: drawn }] },
     ]) {
       assert.equal((await ctx.send('POST', '/api/specs', bad)).status, 400, JSON.stringify(bad));
     }
-    assert.equal((await ctx.send('POST', '/api/specs', { project: 'webapp', title: 'Forged' }, {})).status, 403);
+    assert.equal((await ctx.send('POST', '/api/specs', { project: 'webapp', title: 'Forged', files: { testing: 'x' } }, {})).status, 403);
     assert.equal(await count(), n);
     assert.equal(await noteCount(), notesBefore);
     assert.throws(() => spec('draft', 'export-to-csv', '--title', 'again'), /already exists/);

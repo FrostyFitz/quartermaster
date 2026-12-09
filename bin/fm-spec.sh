@@ -16,7 +16,9 @@
 #   fm-spec.sh issue <task-id> <url|none>                                         (worker)
 #   fm-spec.sh check <task-id>                                                    (worker)
 #   fm-spec.sh comment <task-id>                                                  (worker)
-#   fm-spec.sh request <task-id>                                                  (supervisor)
+#   fm-spec.sh request <task-id> [--tests]                                        (supervisor)
+#   fm-spec.sh tests <task-id> [--amend <why>] <test-file>...                     (worker)
+#   fm-spec.sh verify-tests <task-id> [--if-spec] [--repo <dir>] [--ref <ref>]    (worker, supervisor)
 #
 # draft is the deck's New spec: the captain starts a spec before any worker exists. It writes
 # the same files as init and marks spec.json "draft": true; the deck then saves whatever text
@@ -46,13 +48,27 @@
 # button and the Waiting page answer that hold through the one keyed-answer intake.
 # Running it again while the hold is open changes nothing, so a revised spec re-uses it.
 #
-# Test seam: FM_DATA_OVERRIDE moves the data directory, as for the other tools.
+# Every spec carries testing.md, the required unit-testing section: the tests to build, or a
+# first line "N/A: <reason>" when unit tests do not apply (docs/specs.md owns the phase). After the
+# spec is approved the worker writes the tests first plus test-report.md (the tests and what each
+# proves), commits them, and runs `tests`, which records each file's path and committed content
+# hash in spec.json; `comment` posts the report and `request --tests` holds "<task-id>-tests-approval"
+# with an "Approve tests" button. Once that hold has closed the recorded hashes are the approved
+# tests: `tests` refuses to re-record without --amend (the owner's OK, with the reason, which is
+# logged in spec.json), and `verify-tests` fails when a recorded file is changed or missing at the
+# ref (default HEAD) in the repo (default the current directory; --if-spec passes a task with no
+# spec), or when the spec needs tests that
+# were never recorded and approved. bin/fm-dod-lib.sh runs it before accepting a ship `done:`.
+#
+# Test seam: FM_DATA_OVERRIDE moves the data directory, as for the other tools, and
+# FM_CAPTAIN_HOLD_OVERRIDE names a stand-in for fm-captain-hold.sh.
 set -euo pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FM_ROOT="$(cd "$SELF_DIR/.." && pwd)"
 FM_HOME="${FM_HOME:-$FM_ROOT}"
 DATA="${FM_DATA_OVERRIDE:-$FM_HOME/data}"
+HOLD="${FM_CAPTAIN_HOLD_OVERRIDE:-$SELF_DIR/fm-captain-hold.sh}"
 
 die() { printf 'fm-spec: %s\n' "$*" >&2; exit 1; }
 usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
@@ -85,6 +101,22 @@ with open(f + ".tmp", "w") as out:
     out.write("\n")
 os.replace(f + ".tmp", f)
 PY
+}
+# testing_state: legacy (no testing.md: a spec from before the section), na (starts "N/A: <reason>"), bare (N/A with no reason), or yes.
+testing_state() {
+  [ -e "$dir/testing.md" ] || { echo legacy; return; }
+  python3 -c 'import re,sys; t = open(sys.argv[1]).read().strip(); print("na" if re.match(r"N/A:\s*\S", t, re.I) else "bare" if re.fullmatch(r"N/A:?", t, re.I) else "yes")' "$dir/testing.md"
+}
+# hold_state <hold-id>: open (the owner has not answered), closed (answered or dropped), or unknown (could not be read).
+hold_state() {
+  local rc=0
+  "$HOLD" open "$1" >/dev/null 2>&1 || rc=$?
+  case $rc in 0) echo open ;; 1) echo closed ;; *) echo unknown ;; esac
+}
+held() { [ "$(hold_state "$1")" = open ]; }
+# recorded_tests [blobs]: the repo-relative path of each recorded test file, one per line (blobs: "<blob id><TAB><path>").
+recorded_tests() {
+  python3 -c 'import json,sys; [print((v + "\t" if sys.argv[2] else "") + k) for k, v in json.load(open(sys.argv[1])).get("tests",{}).get("files",{}).items()]' "$dir/spec.json" "${1:-}"
 }
 need_spec() { [ -f "$dir/spec.json" ] || die "no spec for $id (run: fm-spec.sh init $id --title ...)"; }
 
@@ -131,6 +163,9 @@ check() {
   [ -s "$dir/spec.md" ] || die "spec.md is missing or empty"
   ! grep -q 'TODO(spec)' "$dir/spec.md" || die "spec.md still has TODO(spec) markers"
   local d f
+  [ -s "$dir/testing.md" ] || die "testing.md is missing or empty: describe the unit tests, or write N/A: <reason> when they do not apply (docs/specs.md)"
+  ! grep -q 'TODO(spec)' "$dir/testing.md" || die "testing.md still has TODO(spec) markers"
+  [ "$(testing_state)" != bare ] || die "testing.md says N/A without a reason: write N/A: <reason>"
   for d in architecture program; do
     f="$dir/$d.excalidraw"
     [ -e "$f" ] || die "$d.excalidraw is missing: draw the $d diagram there (an older $d.mmd is read-only history, see docs/specs.md)"
@@ -171,11 +206,16 @@ case "$cmd" in
     # Starter files only where nothing is written yet, so a draft's text and drawings carry over untouched.
     if [ ! -s "$dir/spec.md" ]; then
       {
-        printf '# TODO(spec) title\n\n'
+        printf '# %s\n\n' "$title"
         [ -z "$description" ] || printf '## What the owner asked for\n%s\n\n' "$description"
         printf '## What changes\nTODO(spec)\n\n## Why\nTODO(spec)\n\n## Acceptance criteria\n- TODO(spec)\n\n## Out of scope\n- TODO(spec)\n'
       } >"$dir/spec.md"
     fi
+    # A draft from before the title fix still has the placeholder heading; give it the real one.
+    if [ "$(head -n1 "$dir/spec.md")" = "# TODO(spec) title" ]; then
+      { printf '# %s\n' "$title"; tail -n +2 "$dir/spec.md"; } >"$dir/spec.md.tmp" && mv "$dir/spec.md.tmp" "$dir/spec.md"
+    fi
+    [ -s "$dir/testing.md" ] || printf 'TODO(spec) Describe the unit tests this change needs and what each proves. If unit tests do not apply, replace this with a first line "N/A: <reason>".\n' >"$dir/testing.md"
     [ -s "$dir/architecture.excalidraw" ] || starter architecture "Architecture level: draw the parts of the system this change touches and how they connect."
     [ -s "$dir/program.excalidraw" ] || starter program "Program level: draw the modules, functions or calls inside the change."
     python3 - "$dir/spec.json" "$id" "$title" "$project" "$issue" "$cmd" "$adopt" <<'PY'
@@ -218,6 +258,16 @@ PY
       printf '<!-- qm-spec:%s -->\n' "$id"
       printf '## Spec: %s\n\n' "$(meta title)"
       cat "$dir/spec.md"
+      printf '\n\n## Unit testing\n\n'
+      cat "$dir/testing.md"
+      if [ -s "$dir/test-report.md" ]; then
+        printf '\n\n## Tests built\n\n'
+        cat "$dir/test-report.md"
+        if [ -n "$(recorded_tests)" ]; then
+          printf '\n\nRecorded test files (locked once approved):\n\n'
+          recorded_tests | sed 's/^/- /'
+        fi
+      fi
       while IFS=$'\t' read -r did dtitle; do
         # A drawing with nothing on it (a fresh extra diagram) has nothing to show.
         [ "$(scene_elements "$dir/$did.excalidraw")" -gt 0 ] || continue
@@ -238,21 +288,119 @@ PY
     fi
     ;;
   request)
+    tests=0
+    case "${1:-}" in --tests) tests=1 ;; '') ;; *) die "unknown option: $1" ;; esac
     check
-    hold="$id-spec-approval"
-    if [ -n "$(meta decision)" ]; then
-      "$SELF_DIR/fm-captain-hold.sh" open "$hold" >/dev/null 2>&1 \
-        && { echo "already awaiting approval: $hold"; exit 0; }
-      die "the approval hold $hold is no longer open (answered or dropped); a revised spec needs the captain's call, not a new hold"
+    if [ "$tests" = 1 ]; then
+      [ -n "$(recorded_tests)" ] || die "no tests are recorded for $id: run fm-spec.sh tests first"
+      hold="$id-tests-approval" field=tests_decision label="Approve tests" what="the tests"
+      reason="Review the unit tests the worker wrote first: the test list and what each proves are under Tests built on the deck's Spec page. Then approve them or ask for changes. The worker waits for this and will not change an approved test without asking you."
+    else
+      hold="$id-spec-approval" field=decision label="Approve spec" what="the spec"
+      reason="Review the spec and its diagrams on the deck's Spec page, then approve it or ask for changes. The worker waits for this."
+    fi
+    if [ -n "$(meta "$field")" ]; then
+      held "$hold" && { echo "already awaiting approval: $hold"; exit 0; }
+      die "the approval hold $hold is no longer open (answered or dropped); a revision of $what needs the captain's call, not a new hold"
     fi
     repo=$(meta project)
-    args=(hold "$hold" --title "Approve spec: $(meta title)" --origin "$id"
-      --reason "Review the spec and its diagrams on the deck's Spec page, then approve it or ask for changes. The worker waits for this."
-      --option "Approve spec=Spec approved. Start the implementation.")
+    args=(hold "$hold" --title "$label: $(meta title)" --origin "$id" --reason "$reason"
+      --option "$label=$what approved. Start the implementation.")
     [ -z "$repo" ] || args+=(--repo "$repo")
-    "$SELF_DIR/fm-captain-hold.sh" "${args[@]}"
-    set_meta decision "$hold"
+    "$HOLD" "${args[@]}"
+    set_meta "$field" "$hold"
     echo "awaiting approval: $hold"
+    ;;
+  tests)
+    need_spec
+    amend="" files=()
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --amend) [ "$#" -ge 2 ] || die "--amend needs the reason"; amend=$2; shift 2 ;;
+        -*) die "unknown option: $1" ;;
+        *) files+=("$1"); shift ;;
+      esac
+    done
+    [ "${#files[@]}" -gt 0 ] || die "usage: fm-spec.sh tests <task-id> [--amend <why>] <test-file>..."
+    [ "$(testing_state)" = yes ] || die "this spec's unit-testing section does not call for tests ($(testing_state)); nothing to record"
+    [ -s "$dir/test-report.md" ] || die "write test-report.md first: the tests, the file each is in, and what each proves"
+    ! grep -q 'TODO(spec)' "$dir/test-report.md" || die "test-report.md still has TODO(spec) markers"
+    locked=0
+    dec=$(meta tests_decision)
+    if [ -n "$dec" ]; then
+      case "$(hold_state "$dec")" in
+        closed) locked=1 ;;
+        unknown) die "cannot read whether the owner approved the tests ($dec); try again" ;;
+      esac
+    fi
+    [ "$locked" = 0 ] || [ -n "$amend" ] || die "the owner approved these tests; changing one needs the owner's OK first (needs-decision keyed test-change, then --amend <why>)"
+    [ -z "$amend" ] || [ "$locked" = 1 ] || die "--amend is only for tests the owner already approved"
+    pairs=()
+    for f in "${files[@]}"; do
+      abs=$(realpath -- "$f" 2>/dev/null) || die "no such file: $f"
+      top=$(git -C "$(dirname "$abs")" rev-parse --show-toplevel 2>/dev/null) || die "$f is not in a git repository"
+      rel=${abs#"$top"/}
+      blob=$(git -C "$top" rev-parse --verify -q "HEAD:$rel") || die "$rel is not committed: commit the tests, then record them"
+      git -C "$top" diff --quiet HEAD -- "$rel" || die "$rel has uncommitted changes: commit the tests, then record them"
+      pairs+=("$rel" "$blob")
+    done
+    python3 - "$dir/spec.json" "$amend" "${pairs[@]}" <<'PY'
+import datetime, json, os, sys
+f, why, *flat = sys.argv[1:]
+d = json.load(open(f))
+now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+t = d.get("tests") or {}
+t["files"] = dict(zip(flat[0::2], flat[1::2]))
+t["recorded"] = now
+t.setdefault("amendments", [])
+if why:
+    t["amendments"].append({"at": now, "why": why})
+d["tests"] = t
+with open(f + ".tmp", "w") as out:
+    json.dump(d, out, indent=2)
+    out.write("\n")
+os.replace(f + ".tmp", f)
+PY
+    if [ -n "$amend" ]; then echo "re-recorded ${#files[@]} approved test file(s), amendment logged: $amend"; else echo "recorded ${#files[@]} test file(s)"; fi
+    ;;
+  verify-tests)
+    repo=. ref=HEAD if_spec=0
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --if-spec) if_spec=1; shift; continue ;;
+        --repo) repo=${2:?--repo needs a value} ;;
+        --ref) ref=${2:?--ref needs a value} ;;
+        *) die "unknown option: $1" ;;
+      esac
+      shift 2
+    done
+    [ "$if_spec" = 0 ] || [ -f "$dir/spec.json" ] || { echo "ok: $id has no spec"; exit 0; }
+    need_spec
+    case "$(testing_state)" in
+      legacy) echo "ok: this spec predates the unit-testing section"; exit 0 ;;
+      na) echo "ok: the spec says unit tests do not apply"; exit 0 ;;
+    esac
+    [ -n "$(recorded_tests)" ] || die "the spec calls for unit tests but none were recorded and approved (write them first, fm-spec.sh tests, then the owner's Approve tests)"
+    dec=$(meta tests_decision)
+    [ -n "$dec" ] || die "the recorded tests were never put to the owner (fm-spec.sh request $id --tests)"
+    case "$(hold_state "$dec")" in
+      open) die "the owner has not approved the recorded tests yet ($dec is still open)" ;;
+      unknown) die "cannot read whether the owner approved the tests ($dec); try again" ;;
+    esac
+    bad=0
+    while IFS=$'\t' read -r want path; do
+      now=$(git -C "$repo" rev-parse --verify -q "$ref:$path" 2>/dev/null || true)
+      if [ -z "$now" ]; then
+        printf 'fm-spec: approved test %s is missing at %s\n' "$path" "$ref" >&2
+        bad=1
+      elif [ "$now" != "$want" ]; then
+        printf 'fm-spec: approved test %s was changed (at %s)\n' "$path" "$ref" >&2
+        bad=1
+      fi
+    done < <(recorded_tests blobs)
+    [ "$bad" = 0 ] || die "approved tests must not be changed to make them pass; ask the owner (needs-decision keyed test-change) and, once they agree, tests --amend <why>"
+    echo "ok: $(recorded_tests | wc -l | tr -d ' ') approved test file(s) unchanged at $ref"
+    python3 -c 'import json,sys; [print("amended with the owner'"'"'s OK: " + a["why"] + " (" + a["at"] + ")") for a in json.load(open(sys.argv[1])).get("tests",{}).get("amendments",[])]' "$dir/spec.json"
     ;;
   *) die "unknown command: $cmd" ;;
 esac

@@ -15,11 +15,11 @@ const local = (text: string, set: (t: string) => void): SpecFile => ({ text, dir
 
 const FIELD = 'w-full rounded-md border border-border bg-bg p-2.5 text-[13px] text-text';
 
-function Editor({ title, hint, file }: { title: string; hint: string; file: SpecFile }) {
+function Editor({ title, hint, file, required }: { title: string; hint: string; file: SpecFile; required?: boolean }) {
   return (
     <div className="space-y-2">
       <div>
-        <h2 className="text-[14px] font-semibold text-text-strong">{title} <span className="font-normal text-muted">(optional)</span></h2>
+        <h2 className="text-[14px] font-semibold text-text-strong">{title} <span className="font-normal text-muted">{required ? '(required)' : '(optional)'}</span></h2>
         <Meta>{hint}</Meta>
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
@@ -45,6 +45,7 @@ export function SpecNewView() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [spec, setSpec] = useState('');
+  const [testing, setTesting] = useState('');
   const [diagrams, setDiagrams] = useState<NewDiagram[]>([
     { key: 'architecture', id: 'architecture', title: 'Architecture', content: '' },
     { key: 'program', id: 'program', title: 'Program design', content: '' },
@@ -57,7 +58,7 @@ export function SpecNewView() {
     setBusy(true);
     setError(null);
     try {
-      const out = await postJson<{ id: string }>('/api/specs', { project, title, description, files: { spec }, diagrams: diagrams.map(({ id, title: name, content }) => ({ id, title: name, content })) });
+      const out = await postJson<{ id: string }>('/api/specs', { project, title, description, files: { spec, testing }, diagrams: diagrams.map(({ id, title: name, content }) => ({ id, title: name, content })) });
       specs.refresh();
       navigate(`${deckPaths.spec}/${encodeURIComponent(out.id)}`);
     } catch (e) {
@@ -98,6 +99,7 @@ export function SpecNewView() {
           <textarea id="new-spec-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What do you want, and why?" className={`${FIELD} min-h-28 resize-y`} />
         </div>
         <Editor title="Spec" hint="Your own spec text, if you want to start it. Markdown." file={local(spec, setSpec)} />
+        <Editor title="Unit testing" required hint="Which unit tests this change needs and what each one proves. The worker writes them first and you approve them before any implementation. If tests do not apply, write N/A: and the reason. Markdown." file={local(testing, setTesting)} />
         {diagrams.map((d) => (
           <div key={d.key} className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -122,7 +124,7 @@ export function SpecNewView() {
           Add diagram
         </Button>
         <div className="flex flex-wrap items-center gap-3">
-          <Button disabled={busy || !project || !title.trim()} onClick={() => void create()}>Create spec</Button>
+          <Button disabled={busy || !project || !title.trim() || !testing.trim()} onClick={() => void create()}>Create spec</Button>
           <Meta>The worker starts from this draft and keeps what you write. You can keep editing it after it is created.</Meta>
         </div>
         {error && <p role="alert" className="rounded-md bg-danger-subtle px-2.5 py-1.5 text-[12.5px] text-danger-text">{error}</p>}

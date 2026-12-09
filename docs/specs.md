@@ -1,6 +1,6 @@
 # Specs
 
-Every ship task writes a spec before it implements: what changes, why, and the acceptance criteria, plus freehand diagrams: an architecture and a program drawing, and as many more as help.
+Every ship task writes a spec before it implements: what changes, why, and the acceptance criteria, the unit tests it needs, plus freehand diagrams: an architecture and a program drawing, and as many more as help.
 The captain reads and edits it on the deck's Spec page, the worker edits the same files, and nothing is built until the captain approves.
 Scouts produce knowledge rather than builds, so they have no spec phase.
 
@@ -17,11 +17,41 @@ This page owns the files, the diagram format and the approval path.
    Approving closes the held task through `bin/fm-captain-hold.sh answers`, the same keyed-answer path every other channel feeds, and files a note so Quartermaster tells the worker to start.
    Asking for changes files a note carrying the captain's comment, and Quartermaster steers the worker to revise and publish again.
    The held task stays open until the captain approves.
+6. Once the spec is approved, the worker writes the unit tests first (they are expected to fail), records them with `fm-spec.sh tests`, posts them back, and reports `needs-decision` keyed `tests-approval`.
+   Quartermaster runs `fm-spec.sh request --tests`, which holds `<task-id>-tests-approval` with an `Approve tests` button, and the captain approves or asks for changes the same way.
+   The worker implements only after that second approval.
+
+## Unit testing
+
+Every spec has a required unit-testing section in `testing.md`: which unit tests the change needs and what each one proves.
+The New spec form and the Spec page both have the box, and a new spec cannot be created without it.
+`fm-spec.sh check` refuses a spec whose section is missing, empty or still the starter.
+When unit tests do not apply, such as a docs-only or content change, the first line is `N/A: <reason>`.
+The captain approves that with the spec, a bare `N/A` is refused, and an N/A spec skips the tests-first step.
+A spec written before this section existed has no `testing.md` and fails `check` until one is added; its approved tests are not enforced.
+
+The worker's report is `test-report.md`: the tests, the file each is in and what each proves.
+`fm-spec.sh tests <task-id> <test-file>...` records each committed, unmodified file in `spec.json` under `tests.files` as its git blob id, and refuses anything else.
+The Spec page shows the report and the recorded files under Tests built, and `fm-spec.sh comment` posts the same on the issue.
+The tests' approval is its own hold, `<task-id>-tests-approval`, whose revision covers the unit-testing section, the report and the recorded files, so the captain approves what they read.
+
+### Approved tests are locked
+
+An approved test is the owner's statement of intent.
+The worker never weakens, deletes, skips or rewrites one to make it pass; a failing approved test means the code is wrong until the owner says otherwise.
+When one must change, the worker reports `needs-decision` keyed `test-change`, Quartermaster puts the question to the captain, and only after the captain agrees does the worker change the test and record it again with `fm-spec.sh tests <task-id> --amend "<why>" <test-file>...`.
+The amendment is logged in `tests.amendments` and shown on the Spec page, and Quartermaster says so when it reports the PR ready.
+
+`fm-spec.sh verify-tests <task-id>` compares each recorded file's committed content at `HEAD` with what the owner approved, naming each one that changed or vanished.
+It also fails when tests are required but were never recorded, never put to the owner, or are still waiting for approval.
+The worker runs it before reporting done and after every no-mistakes round, and the `done:` gate (`fm_dod_accept_ship_done`, behind `fm-crew-state.sh` and `fm-pr-check.sh`) runs it too, so a `done:` on a branch whose approved tests changed is blocked with the reason.
+No-mistakes's `protected_paths` is a static list read from the default branch, so it cannot name one task's files.
+The worker therefore tells each fix round to treat the recorded files as read-only and checks afterwards, and a project may add its test directory to its own `protected_paths` for extra protection.
 
 ## Starting a spec from the deck
 
 The captain does not have to wait for a worker.
-New spec on the Spec page takes a registered project, a title and a description, and optionally the spec text and any number of drawings, using the same editors as a spec page.
+New spec on the Spec page takes a registered project, a title, a description and the required unit-testing section, and optionally the spec text and any number of drawings, using the same editors as a spec page.
 Creating it runs `fm-spec.sh draft`, which writes the files below with `"draft": true` in `spec.json`, then the deck saves what the captain entered into them.
 The draft shows in the list at once, opens on its own Spec page, and stays editable and live-synced.
 The deck then files one inbox note, in the shape of Radar's queue note, naming the title, project, task id and the draft's folder, and asking Quartermaster to start a worker.
@@ -35,8 +65,10 @@ Anything still marked `TODO(spec)` is the worker's to complete, and `check` refu
 
 ```text
 data/<task-id>/spec/
-  spec.json                 schema qm-spec.v1: task, title, project, issue, decision, draft (only while a deck-started spec waits for a worker)
+  spec.json                 schema qm-spec.v1: task, title, project, issue, decision, tests_decision, tests (files, amendments), draft (only while a deck-started spec waits for a worker)
   spec.md                   the spec, markdown
+  testing.md                the unit-testing section (required), or N/A: <reason>
+  test-report.md            the worker's tests-first report: each test, its file, what it proves
   architecture.excalidraw   the architecture-level drawing (required)
   program.excalidraw        the program-level drawing (required)
   <id>.excalidraw           any further drawings, one file each
@@ -117,4 +149,4 @@ The deck link is the way to see and edit the exact drawing.
 
 A spec is a draft until a request exists, awaiting approval while its held task is open, and approved once that task closes.
 The deck derives the state from the hold and stores none.
-The Approve button names the revision the captain was looking at and is refused when the spec text, the order and names in `diagrams.json`, or any drawing changed since, or a drawing was added or removed, so the approval always covers what they read.
+The Approve button names the revision the captain was looking at and is refused when the spec text, the unit-testing section, the order and names in `diagrams.json`, or any drawing changed since, or a drawing was added or removed, so the approval always covers what they read.

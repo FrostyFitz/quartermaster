@@ -12,7 +12,7 @@ import type { SpecItem } from '../lib/types';
 import { Diagrams } from '../spec/Diagrams';
 import { SyncNotices, SyncStatus } from '../spec/SyncNotice';
 import { useSpecFile, type SpecFile } from '../spec/useSpecFile';
-import { SPEC_STATE } from './SpecListView';
+import { SPEC_STATE, TESTS_STATE } from './SpecListView';
 
 export function Pane({ title, hint, file, preview }: { title: string; hint: string; file: SpecFile; preview: ReactNode }) {
   return (
@@ -49,6 +49,7 @@ export function SpecView({ id }: { id: string }) {
   };
   const item = res.data;
   const spec = useSpecFile(id, 'spec', item?.files.spec, refresh);
+  const testing = useSpecFile(id, 'testing', item?.files.testing, refresh);
   // Which drawings hold an edit that is not on the server yet; Approve waits for all of them.
   const [unsavedDiagrams, setUnsavedDiagrams] = useState<Record<string, boolean>>({});
   const onUnsaved = useCallback((did: string, unsaved: boolean) => setUnsavedDiagrams((cur) => (!!cur[did] === unsaved ? cur : { ...cur, [did]: unsaved })), []);
@@ -70,7 +71,7 @@ export function SpecView({ id }: { id: string }) {
     );
   }
 
-  const unsaved = spec.dirty || spec.conflict || Object.values(unsavedDiagrams).some(Boolean);
+  const unsaved = spec.dirty || spec.conflict || testing.dirty || testing.conflict || Object.values(unsavedDiagrams).some(Boolean);
   const [tone, label] = SPEC_STATE[item.state];
   const act = async (path: string, body: object, done: string) => {
     setBusy(true);
@@ -96,6 +97,7 @@ export function SpecView({ id }: { id: string }) {
         <div className="flex items-center gap-2">
           {back}
           <Badge tone={tone}>{label}</Badge>
+          {item.state === 'approved' && TESTS_STATE[item.tests.state] && <Badge tone={TESTS_STATE[item.tests.state]![0]}>{TESTS_STATE[item.tests.state]![1]}</Badge>}
         </div>
       }
     >
@@ -111,11 +113,58 @@ export function SpecView({ id }: { id: string }) {
       )}
       <div className="mt-3 space-y-4">
         <Pane title="Spec" hint="What changes, why, and how we will know it works. Markdown." file={spec} preview={<Markdown text={spec.text} />} />
+        <Pane title="Unit testing" hint="Which unit tests this change needs and what each one proves, or N/A and the reason. The worker writes the tests first and you approve them before any implementation." file={testing} preview={<Markdown text={testing.text} />} />
         <Diagrams item={item} refresh={refresh} onUnsaved={onUnsaved} />
+        {item.tests.report.content.trim() && (
+          <Card className="space-y-3">
+            <div>
+              <h2 className="text-[15px] font-semibold text-text-strong">Tests built</h2>
+              <Meta>The worker wrote these first. Once you approve them they are locked: the worker may not change one without asking you.</Meta>
+            </div>
+            <Markdown text={item.tests.report.content} />
+            {item.tests.files.length > 0 && (
+              <div>
+                <Meta>Recorded test files</Meta>
+                <ul className="mt-1 list-disc pl-5 font-mono text-[12.5px] text-text">
+                  {item.tests.files.map((f) => <li key={f}>{f}</li>)}
+                </ul>
+              </div>
+            )}
+            {item.tests.amendments.length > 0 && (
+              <div>
+                <Meta>Changes you agreed to after approving</Meta>
+                <ul className="mt-1 list-disc pl-5 text-[13px] text-text">
+                  {item.tests.amendments.map((a) => <li key={a.at}>{a.why}</li>)}
+                </ul>
+              </div>
+            )}
+          </Card>
+        )}
         <Card className="space-y-3">
           {item.state === 'draft' && item.queued && <Meta>Quartermaster has been asked to start a worker on this. You can keep editing anything above; the worker starts from your draft and keeps your text and drawings.</Meta>}
           {item.state === 'draft' && !item.queued && <Meta>The worker has not asked for approval yet. You can already edit anything above, and it sees your edits.</Meta>}
-          {item.state === 'approved' && <Meta>You approved this spec. The worker has been told to start building.</Meta>}
+          {item.state === 'approved' && item.tests.state === 'na' && <Meta>You approved this spec. It says unit tests do not apply, so the worker has been told to start building.</Meta>}
+          {item.state === 'approved' && ['none', 'draft'].includes(item.tests.state) && <Meta>You approved this spec. The worker is writing the unit tests first and will ask you to approve them before building.</Meta>}
+          {item.state === 'approved' && item.tests.state === 'approved' && <Meta>You approved the spec and its unit tests. The worker has been told to start building.</Meta>}
+          {item.tests.state === 'awaiting' && (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button disabled={busy || unsaved} onClick={() => void act('approve-tests', { rev: item.tests.rev }, 'Tests approved. Quartermaster will tell the worker to start building.')}>
+                  <Check size={16} aria-hidden />
+                  Approve tests
+                </Button>
+                {unsaved && <Meta>Waiting for your edits to save.</Meta>}
+              </div>
+              <div className="space-y-2">
+                <label htmlFor="tests-comment" className="text-[13px] font-medium text-text-strong">Tests not right? Send them back</label>
+                <textarea id="tests-comment" value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Optional: what the tests should prove instead." className="min-h-20 w-full resize-y rounded-md border border-border bg-bg p-2.5 text-[13px] text-text" />
+                <Button variant="ghost" className="border border-border-strong" disabled={busy || unsaved} onClick={() => void act('changes', { stage: 'tests', comment, requestId: crypto.randomUUID() }, 'Sent. The worker will revise the tests and ask again.')}>
+                  <Send size={15} aria-hidden />
+                  Ask for changes to the tests
+                </Button>
+              </div>
+            </>
+          )}
           {item.state === 'awaiting' && (
             <>
               <div className="flex flex-wrap items-center gap-2">
