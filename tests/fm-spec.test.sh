@@ -235,17 +235,27 @@ grep 'test-change' "$HOLD_LOG" | grep -q -- '--option Show me first=' || fail "r
 pass "fm-spec.sh request --test-change holds one decision with Allow and Show me first, and needs --reason"
 
 vt() { in_repo env FM_HOME="$HOME_DIR" "$SPEC" verify-tests demo-task "$@"; }
-# Closed without the Approve tests answer (a reply asking for changes, a drop, no record) is not an approval.
-for label in 'Replied' 'Dropped' ''; do
+# Closed without the Approve tests answer (a drop, no label, a reply asking for changes) is not an approval.
+for label in 'Dropped' '' 'Replied'; do
   approve demo-task-tests-approval "$label"
-  [ -n "$label" ] || rm "$HOLD_STATE/demo-task-tests-approval.label"
-  msg=$(vt 2>&1) && fail "verify-tests accepted tests whose hold closed as '${label:-unrecorded}'"
+  msg=$(vt 2>&1) && fail "verify-tests accepted tests whose hold closed as '${label:-unlabelled}'"
   case "$msg" in *"never approved"*) ;; *) fail "verify-tests does not say the tests were never approved: $msg" ;; esac
 done
+# After a reply asking for changes the worker revises, and asking again opens a fresh hold.
 in_repo env FM_HOME="$HOME_DIR" "$SPEC" tests demo-task tests/a.test tests/b.test >/dev/null || fail "tests locked tests the owner replied to without approving"
-approve demo-task-tests-approval 'Chose “Approve tests”'
+tspec request demo-task --tests >/dev/null || fail "request --tests refused to re-ask after a reply asking for changes"
+[ -e "$HOLD_STATE/demo-task-tests-approval-2" ] || fail "request --tests did not open a fresh hold after a reply"
+assert_grep '"tests_decision": "demo-task-tests-approval-2"' "$DIR/spec.json" "request --tests did not record the fresh hold"
+vt >/dev/null 2>&1 && fail "verify-tests passed while the fresh hold is open"
+approve demo-task-tests-approval-2 'Chose “Approve tests”'
 vt >/dev/null 2>&1 || fail "verify-tests refused tests approved on the Waiting page"
-approve demo-task-tests-approval 'Approve tests'   # the owner approved on the Spec page
+tspec request demo-task --tests >/dev/null 2>&1 && fail "request --tests re-asked about tests the owner approved"
+# A hold whose record cannot be read is not unlocked: re-recording refuses and verify-tests asks to try again.
+rm "$HOLD_STATE/demo-task-tests-approval-2.label"
+in_repo env FM_HOME="$HOME_DIR" "$SPEC" tests demo-task tests/a.test tests/b.test >/dev/null 2>&1 && fail "tests re-recorded approved tests when the hold could not be read"
+msg=$(vt 2>&1) && fail "verify-tests passed when the hold could not be read"
+case "$msg" in *"try again"*) ;; *) fail "verify-tests does not ask to try again on an unreadable hold: $msg" ;; esac
+approve demo-task-tests-approval-2 'Approve tests'   # the owner approved on the Spec page
 vt >/dev/null 2>&1 || fail "verify-tests refused approved, unchanged tests"
 printf 'assert True\n' >"$REPO/tests/a.test"
 vt >/dev/null 2>&1 || fail "verify-tests read the working tree, not the commit"
@@ -281,9 +291,9 @@ rm -f "$HOLD_STATE"/*
 pass "fm-spec.sh verify-tests passes an N/A spec and a legacy one"
 
 # A missing hold is not an approval, and a caller that only sets FM_ROOT_OVERRIDE must still find the spec.
-approve demo-task-tests-approval 'Approve tests'
+approve demo-task-tests-approval-2 'Approve tests'
 msg=$(vt) || fail "verify-tests refused tests whose hold closed as approved"
-touch "$HOLD_STATE/demo-task-tests-approval.gone"
+touch "$HOLD_STATE/demo-task-tests-approval-2.gone"
 vt >/dev/null 2>&1 && fail "verify-tests accepted tests whose approval hold is missing"
 rm -f "$HOLD_STATE"/*.gone
 msg=$(cd "$REPO" && env -u FM_HOME FM_ROOT_OVERRIDE="$HOME_DIR" FM_CAPTAIN_HOLD_OVERRIDE="$STUB" "$SPEC" verify-tests demo-task --if-spec 2>&1) || fail "verify-tests --if-spec failed under FM_ROOT_OVERRIDE: $msg"

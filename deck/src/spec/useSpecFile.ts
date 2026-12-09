@@ -51,7 +51,8 @@ export function useSpecFile(id: string, name: string, server: { content: string;
     return () => {
       removeEventListener('beforeunload', warn);
       unguard();
-      void saver.flush();
+      if (stuck.current) saver.reset();
+      else void saver.flush();
     };
   }, [saver, name]);
 
