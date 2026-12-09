@@ -16,7 +16,7 @@ import { SPEC_STATE } from './SpecListView';
 // Excalidraw is large, so it is its own chunk and only a spec page asks for it.
 const Canvas = lazy(() => import('../spec/Canvas'));
 
-function Pane({ title, hint, file, preview }: { title: string; hint: string; file: SpecFile; preview?: ReactNode }) {
+export function Pane({ title, hint, file, preview }: { title: string; hint: string; file: SpecFile; preview?: ReactNode }) {
   return (
     <Card className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -132,7 +132,8 @@ export function SpecView({ id }: { id: string }) {
         <Pane title="Program design" hint="The modules and calls inside the change. Mermaid." file={files.program} preview={<Mermaid source={files.program.text} />} />
         <Pane title="Sketch" hint="Draw boxes, arrows, text and freehand strokes. The worker can draw here too." file={files.canvas} />
         <Card className="space-y-3">
-          {item.state === 'draft' && <Meta>The worker has not asked for approval yet. You can already edit anything above, and it sees your edits.</Meta>}
+          {item.state === 'draft' && item.queued && <Meta>Quartermaster has been asked to start a worker on this. You can keep editing anything above; the worker starts from your draft and keeps your text and drawings.</Meta>}
+          {item.state === 'draft' && !item.queued && <Meta>The worker has not asked for approval yet. You can already edit anything above, and it sees your edits.</Meta>}
           {item.state === 'approved' && <Meta>You approved this spec. The worker has been told to start building.</Meta>}
           {item.state === 'awaiting' && (
             <>

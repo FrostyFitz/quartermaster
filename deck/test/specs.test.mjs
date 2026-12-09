@@ -141,6 +141,57 @@ describe('spec pages', () => {
     assert.throws(() => spec('request', 'sso-login'), /no longer open/);
   });
 
+  test('a new spec from the page: draft saved with the captain\'s files, one note sent, bad requests refused with nothing saved', async () => {
+    const before = await (await ctx.get('/api/specs')).json();
+    assert.deepEqual(before.projects, ['webapp', 'storefront', 'notes']);
+    const scene = JSON.stringify({ type: 'excalidraw', version: 2, elements: [{ type: 'rectangle', id: 'r', x: 0, y: 0, width: 50, height: 30 }] });
+    const ok = await ctx.send('POST', '/api/specs', {
+      project: 'webapp', title: 'Export to CSV', description: 'Let me download the report.\nAs CSV.',
+      files: { spec: '# Export to CSV\n\nMy words.\n', architecture: 'flowchart LR\n  A --> B\n', program: '', canvas: scene },
+    });
+    assert.equal(ok.status, 201);
+    const { id, warning } = await ok.json();
+    assert.equal(id, 'export-to-csv');
+    assert.equal(warning, undefined);
+    const dir = join(ctx.fixture.home, 'data', id, 'spec');
+    assert.equal(JSON.parse(readFileSync(join(dir, 'spec.json'), 'utf8')).draft, true);
+    assert.equal(readFileSync(join(dir, 'spec.md'), 'utf8'), '# Export to CSV\n\nMy words.\n');
+    assert.equal(readFileSync(join(dir, 'canvas.excalidraw'), 'utf8'), scene);
+    assert.match(readFileSync(join(dir, 'program.mmd'), 'utf8'), /TODO\(spec\)/); // left empty: starter
+    const one = await (await ctx.get(`/api/specs/${id}`)).json();
+    assert.deepEqual([one.state, one.queued, one.project, one.title], ['draft', true, 'webapp', 'Export to CSV']);
+    // Exactly one note for Quartermaster, naming the title, project and where the draft is.
+    const notes = (await (await ctx.get('/api/inbox')).json()).pending.filter((n) => JSON.stringify(n).includes('Export to CSV'));
+    assert.equal(notes.length, 1);
+    assert.match(JSON.stringify(notes[0]), /project webapp/);
+    assert.ok(JSON.stringify(notes[0]).includes(dir));
+    // The captain keeps editing the draft before dispatch, like any spec.
+    const saved = await ctx.send('PUT', `/api/specs/${id}/files/spec`, { content: 'edited\n', baseHash: one.files.spec.hash });
+    assert.equal(saved.status, 200);
+    // The same title again is a second draft, never an overwrite.
+    const again = await (await ctx.send('POST', '/api/specs', { project: 'webapp', title: 'Export to CSV' })).json();
+    assert.equal(again.id, 'export-to-csv-2');
+    assert.equal(readFileSync(join(dir, 'spec.md'), 'utf8'), 'edited\n');
+
+    const count = async () => (await (await ctx.get('/api/specs')).json()).items.length;
+    const n = await count();
+    const noteCount = async () => (await (await ctx.get('/api/inbox')).json()).pending.length;
+    const notesBefore = await noteCount();
+    for (const bad of [
+      { project: 'nope', title: 'X' },
+      { project: 'webapp', title: '   ' },
+      { title: 'No project' },
+      { project: 'webapp', title: 'Bad drawing', files: { canvas: 'not json' } },
+      { project: 'webapp', title: 'Bad file name', files: { 'spec.json': 'x' } },
+    ]) {
+      assert.equal((await ctx.send('POST', '/api/specs', bad)).status, 400, JSON.stringify(bad));
+    }
+    assert.equal((await ctx.send('POST', '/api/specs', { project: 'webapp', title: 'Forged' }, {})).status, 403);
+    assert.equal(await count(), n);
+    assert.equal(await noteCount(), notesBefore);
+    assert.throws(() => spec('draft', 'export-to-csv', '--title', 'again'), /already exists/);
+  });
+
   test('ids that are not specs are plain 404s', async () => {
     assert.equal((await ctx.get('/api/specs/nope')).status, 404);
     assert.equal((await ctx.get('/api/specs/..%2Fetc')).status, 404);

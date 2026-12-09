@@ -1,9 +1,9 @@
-import { PenLine } from 'lucide-react';
+import { PenLine, Plus } from 'lucide-react';
 import { Page } from '../components/Page';
-import { Badge, Card, EmptyState, ErrorNotice, ListSkeleton, Meta } from '../components/ui';
+import { Badge, Button, Card, EmptyState, ErrorNotice, ListSkeleton, Meta } from '../components/ui';
 import { useDeck } from '../lib/deck';
 import { deckPaths } from '../lib/paths';
-import { Link } from '../lib/router';
+import { Link, navigate } from '../lib/router';
 import { ago } from '../lib/time';
 import type { SpecState } from '../lib/types';
 
@@ -17,12 +17,12 @@ export function SpecListView() {
   const { specs } = useDeck();
   const items = specs.data?.items;
   return (
-    <Page title="Spec" subtitle="The spec and design for each task, written before any code. Edit it here or let the worker edit it; approve it when you are happy.">
+    <Page title="Spec" subtitle="The spec and design for each task, written before any code. Edit it here or let the worker edit it; approve it when you are happy." actions={<Button onClick={() => navigate(deckPaths.specNew)}><Plus size={16} aria-hidden />New spec</Button>}>
       {specs.error && !items && <ErrorNotice message={specs.error} />}
       {!items && !specs.error && <ListSkeleton count={3} />}
       {items && items.length === 0 && (
         <Card>
-          <EmptyState icon={PenLine} title="No specs yet" hint="A worker writes one before it starts building; it appears here with its two diagrams." />
+          <EmptyState icon={PenLine} title="No specs yet" hint="A worker writes one before it starts building, or start one yourself with New spec." />
         </Card>
       )}
       {items && items.length > 0 && (
@@ -38,7 +38,7 @@ export function SpecListView() {
                       <div className="min-w-0 flex-1 space-y-2">
                         <div className="font-medium text-text-strong">{s.title}</div>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge tone={tone}>{label}</Badge>
+                          <Badge tone={tone}>{s.state === 'draft' && s.queued ? 'Draft - waiting for a worker' : label}</Badge>
                         </div>
                         <Meta>{[s.project, s.updated ? `edited ${ago(s.updated)}` : null].filter(Boolean).join(' · ')}</Meta>
                       </div>

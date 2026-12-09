@@ -235,6 +235,7 @@ export interface SpecSummary {
   project: string | null;
   issue: string | null;
   decision: string | null;
+  queued: boolean; // started in the deck; no worker has taken it over yet
   state: SpecState;
   rev: string;
   updated: string | null;
@@ -242,6 +243,7 @@ export interface SpecSummary {
 export interface SpecList {
   items: SpecSummary[];
   open: number;
+  projects: string[];
 }
 export interface SpecItem extends SpecSummary {
   files: Record<SpecFileName, { content: string; hash: string }>;
