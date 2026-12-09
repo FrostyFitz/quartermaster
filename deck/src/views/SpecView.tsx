@@ -1,5 +1,5 @@
 import { ArrowLeft, Check, ExternalLink, Send } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { Markdown } from '../components/Markdown';
 import { Page } from '../components/Page';
 import { Badge, Button, Card, ErrorNotice, ListSkeleton, Meta } from '../components/ui';
@@ -13,7 +13,10 @@ import { Mermaid } from '../spec/Mermaid';
 import { useSpecFile, type SpecFile } from '../spec/useSpecFile';
 import { SPEC_STATE } from './SpecListView';
 
-function Pane({ title, hint, file, preview }: { title: string; hint: string; file: SpecFile; preview: ReactNode }) {
+// Excalidraw is large, so it is its own chunk and only a spec page asks for it.
+const Canvas = lazy(() => import('../spec/Canvas'));
+
+function Pane({ title, hint, file, preview }: { title: string; hint: string; file: SpecFile; preview?: ReactNode }) {
   return (
     <Card className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -31,6 +34,11 @@ function Pane({ title, hint, file, preview }: { title: string; hint: string; fil
         </div>
       )}
       {file.error && <p role="alert" className="rounded-md bg-danger-subtle px-2.5 py-1.5 text-[12.5px] text-danger-text">{file.error}</p>}
+      {preview === undefined ? (
+        <Suspense fallback={<div className="h-40 animate-pulse rounded-md bg-bg-hover/30" />}>
+          <Canvas file={file} />
+        </Suspense>
+      ) : (
       <div className="grid gap-3 lg:grid-cols-2">
         <textarea
           aria-label={`${title} source`}
@@ -41,6 +49,7 @@ function Pane({ title, hint, file, preview }: { title: string; hint: string; fil
         />
         <div className="min-w-0">{preview}</div>
       </div>
+      )}
     </Card>
   );
 }
@@ -58,6 +67,7 @@ export function SpecView({ id }: { id: string }) {
     spec: useSpecFile(id, 'spec', item?.files.spec, refresh),
     architecture: useSpecFile(id, 'architecture', item?.files.architecture, refresh),
     program: useSpecFile(id, 'program', item?.files.program, refresh),
+    canvas: useSpecFile(id, 'canvas', item?.files.canvas, refresh),
   };
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
@@ -120,6 +130,7 @@ export function SpecView({ id }: { id: string }) {
         <Pane title="Spec" hint="What changes, why, and how we will know it works. Markdown." file={files.spec} preview={<Markdown text={files.spec.text} />} />
         <Pane title="Architecture" hint="The parts of the system this touches and how they connect. Mermaid." file={files.architecture} preview={<Mermaid source={files.architecture.text} />} />
         <Pane title="Program design" hint="The modules and calls inside the change. Mermaid." file={files.program} preview={<Mermaid source={files.program.text} />} />
+        <Pane title="Sketch" hint="Draw boxes, arrows, text and freehand strokes. The worker can draw here too." file={files.canvas} />
         <Card className="space-y-3">
           {item.state === 'draft' && <Meta>The worker has not asked for approval yet. You can already edit anything above, and it sees your edits.</Meta>}
           {item.state === 'approved' && <Meta>You approved this spec. The worker has been told to start building.</Meta>}

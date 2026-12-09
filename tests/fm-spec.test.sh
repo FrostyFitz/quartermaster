@@ -47,6 +47,22 @@ case "$out" in "<!-- qm-spec:demo-task -->"*) ;; *) fail "comment lacks its mark
 printf '%s' "$out" | grep -c '```mermaid' | grep -qx 2 || fail "comment does not carry both diagrams"
 pass "fm-spec.sh check passes a finished spec and comment renders it"
 
+# The optional drawing: a skeleton scene an agent wrote by hand passes, junk does not, and the comment carries the scene.
+spec comment demo-task | grep -q 'Sketch' && fail "comment mentioned a sketch when none was drawn"
+printf '{"type":"excalidraw","elements":[{"type":"rectangle","id":"a","x":0,"y":0,"width":80,"height":40,"label":{"text":"App"}}]}\n' >"$DIR/canvas.excalidraw"
+spec check demo-task >/dev/null 2>&1 || fail "check refused a valid drawing"
+mkdir -p "$HOME_DIR/state/deck" && printf 'http://127.0.0.1:4390/?token=secret\n' >"$HOME_DIR/state/deck/url"
+out=$(spec comment demo-task) || fail "comment failed with a drawing"
+printf '%s' "$out" | grep -q '"label":{"text":"App"}' || fail "comment does not carry the scene JSON"
+printf '%s' "$out" | grep -q 'http://127.0.0.1:4390/spec/demo-task' || fail "comment lacks the deck link"
+printf '%s' "$out" | grep -q 'secret' && fail "comment leaked the deck token"
+printf '{"type":"excalidraw","elements":[{"type":"rectangle","id":"a","isDeleted":true}]}\n' >"$DIR/canvas.excalidraw"
+spec comment demo-task | grep -q 'Sketch' && fail "comment attached a drawing with nothing left on it"
+printf 'not json\n' >"$DIR/canvas.excalidraw"
+spec check demo-task >/dev/null 2>&1 && fail "check passed a drawing that is not an Excalidraw scene"
+rm -f "$DIR/canvas.excalidraw"
+pass "fm-spec.sh check validates the optional drawing and comment attaches it"
+
 spec issue demo-task ftp://nope >/dev/null 2>&1 && fail "issue accepted a non-https url"
 spec issue demo-task none >/dev/null || fail "issue refused none"
 spec check demo-task >/dev/null 2>&1 || fail "check refused a spec for a project with no issue tracker"

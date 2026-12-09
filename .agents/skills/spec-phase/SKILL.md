@@ -23,7 +23,9 @@ Run `fm-spec.sh` from the firstmate root as `FM_HOME=<home that holds your steer
    `spec.md` says what changes, why, the acceptance criteria and what stays out of scope.
    `architecture.mmd` shows the parts of the system the change touches and how they connect.
    `program.mmd` shows the modules, functions or calls inside the change.
-   Both diagrams are Mermaid, and the captain may edit any file in the deck while you work, so re-read a file before you rewrite it.
+   Both diagrams are Mermaid.
+   When a freehand picture explains the change better, also draw `canvas.excalidraw` in the same folder: an optional Excalidraw scene, whose few hand-written fields `docs/specs.md` lists under "The sketch".
+   The captain may edit any file in the deck while you work, so re-read a file before you rewrite it.
 3. Find the task's issue (a GitHub issue, or an Azure DevOps work item for an Azure DevOps project), or create one first when the task has none, using `gh-axi` or `az boards` (read current help for flags).
    Record it with `fm-spec.sh issue <task-id> <url>`, or `none` when the project has no issue tracker.
 4. Run `fm-spec.sh check <task-id>`, then post `fm-spec.sh comment <task-id>` on that issue as a comment.

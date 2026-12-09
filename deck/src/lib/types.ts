@@ -228,7 +228,7 @@ export interface Builds {
 }
 
 export type SpecState = 'draft' | 'awaiting' | 'approved';
-export type SpecFileName = 'spec' | 'architecture' | 'program';
+export type SpecFileName = 'spec' | 'architecture' | 'program' | 'canvas';
 export interface SpecSummary {
   id: string;
   title: string;

@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
@@ -32,8 +32,25 @@ function deckExtensions(): Plugin {
   };
 }
 
+// Excalidraw's fonts, served from the deck itself (its CSP allows no CDN). The CJK set is left out: 11 MB nobody draws with here.
+function excalidrawFonts(): Plugin {
+  const src = join(here, 'node_modules/@excalidraw/excalidraw/dist/prod/fonts');
+  return {
+    name: 'excalidraw-fonts',
+    closeBundle() {
+      cpSync(src, join(here, 'dist/excalidraw/fonts'), { recursive: true, filter: (f) => !f.includes('Xiaolai') });
+    },
+    configureServer: (server) => {
+      server.middlewares.use('/excalidraw/fonts', (req, res, next) => {
+        const f = join(src, decodeURIComponent((req.url ?? '').split('?')[0]));
+        return f.startsWith(src) && existsSync(f) ? (res.setHeader('content-type', 'font/woff2'), res.end(readFileSync(f))) : next();
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [deckExtensions(), react(), tailwindcss()],
+  plugins: [deckExtensions(), excalidrawFonts(), react(), tailwindcss()],
   build: { outDir: 'dist', emptyOutDir: true, sourcemap: false },
   // `vite` alone is only for UI work: it proxies the API to a running deck.
   server: { proxy: { '/api': 'http://127.0.0.1:4390' } },
