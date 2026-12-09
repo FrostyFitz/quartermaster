@@ -18,11 +18,24 @@ This page owns the files, the diagram format and the approval path.
    Asking for changes files a note carrying the captain's comment, and Quartermaster steers the worker to revise and publish again.
    The held task stays open until the captain approves.
 
+## Starting a spec from the deck
+
+The captain does not have to wait for a worker.
+New spec on the Spec page takes a registered project, a title and a description, and optionally the spec text, the two diagrams and a sketch, using the same editors as a spec page.
+Creating it runs `fm-spec.sh draft`, which writes the files below with `"draft": true` in `spec.json`, then the deck saves what the captain entered into them.
+The draft shows in the list at once, opens on its own Spec page, and stays editable and live-synced.
+The deck then files one inbox note, in the shape of Radar's queue note, naming the title, project, task id and the draft's folder, and asking Quartermaster to start a worker.
+The deck files no work itself, and the task id is a slug of the title (`-2`, `-3` when taken).
+
+Quartermaster's steps on that note are in the `spec-phase` skill.
+The worker's `fm-spec.sh init <task-id>` then adopts the draft instead of refusing: the captain's title, project, text, diagrams and drawing stay, starter files are written only where a file is empty or missing, and the draft flag is cleared.
+Anything still marked `TODO(spec)` is the worker's to complete, and `check` refuses the spec until it is.
+
 ## What is on disk
 
 ```text
 data/<task-id>/spec/
-  spec.json         schema qm-spec.v1: task, title, project, issue, decision
+  spec.json         schema qm-spec.v1: task, title, project, issue, decision, draft (only while a deck-started spec waits for a worker)
   spec.md           the spec, markdown
   architecture.mmd  the architecture-level diagram, Mermaid
   program.mmd       the program-level diagram, Mermaid

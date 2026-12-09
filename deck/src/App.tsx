@@ -11,6 +11,7 @@ import { QueueView } from './views/QueueView';
 import { ReviewListView } from './views/ReviewListView';
 import { ReviewView } from './views/ReviewView';
 import { SpecListView } from './views/SpecListView';
+import { SpecNewView } from './views/SpecNewView';
 import { SpecView } from './views/SpecView';
 import { WaitingView } from './views/WaitingView';
 import { WorkersView } from './views/WorkersView';
@@ -28,6 +29,7 @@ function Routes({ path }: { path: string }) {
     case deckPaths.notifications: return <NotificationsView />;
     case deckPaths.review: return <ReviewListView />;
     case deckPaths.spec: return <SpecListView />;
+    case deckPaths.specNew: return <SpecNewView />;
     default: {
       const ext = extensions.find((e) => e.path === path);
       if (ext) return <ext.Component />;

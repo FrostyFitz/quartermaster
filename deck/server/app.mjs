@@ -210,6 +210,7 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
       if (spec) {
         const [, id, action, file] = spec;
         if (!id && req.method === 'GET') return json(res, 200, await records.specs.list());
+        if (!id && req.method === 'POST') return json(res, 201, await records.specs.create(await readBody(req)));
         if (id && !action && !file && req.method === 'GET') return json(res, 200, await records.specs.get(id));
         if (file && req.method === 'PUT') {
           const b = await readBody(req);

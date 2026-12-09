@@ -215,7 +215,7 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {}, clau
     return sendNote(text, `decision-${task}`.slice(0, 80)).then(() => ({}), () => ({ notified: false, warning: 'Your answer is recorded, but Quartermaster could not be notified; ask it to act on it.' }));
   }
   const reviews = createReviews({ home, env, sendNote, receipts, holds, notifyDecision });
-  const specs = createSpecs({ home, env, sendNote, holds, notifyDecision });
+  const specs = createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecision });
 
   // Reply to a decision held for the owner, or drop it: either way the words close the held task.
   async function answerDecision(task, text, drop, option) {

@@ -10,10 +10,18 @@
 #
 # Usage:
 #   fm-spec.sh init <task-id> --title <title> [--project <name>] [--issue <url>]   (worker)
+#   fm-spec.sh draft <task-id> --title <title> [--project <name>] [--description <text>]   (deck)
 #   fm-spec.sh issue <task-id> <url|none>                                         (worker)
 #   fm-spec.sh check <task-id>                                                    (worker)
 #   fm-spec.sh comment <task-id>                                                  (worker)
 #   fm-spec.sh request <task-id>                                                  (supervisor)
+#
+# draft is the deck's New spec: the captain starts a spec before any worker exists. It writes
+# the same files as init and marks spec.json "draft": true; the deck then saves whatever text,
+# diagrams and drawing the captain entered into them. When Quartermaster dispatches the task under
+# that id, the worker's init ADOPTS the draft instead of refusing: it keeps the captain's title and project and every file that already
+# has content, writes starters only for empty or missing ones, and clears the draft flag. init on
+# any other existing spec still refuses.
 #
 # init writes starter files that still carry TODO(spec) markers; edit the three
 # files in place (the captain edits the same files in the deck), then run check,
@@ -104,54 +112,65 @@ check() {
 }
 
 case "$cmd" in
-  init)
-    title="" project="" issue=""
+  init|draft)
+    title="" project="" issue="" description=""
     while [ "$#" -gt 0 ]; do
       [ "$#" -ge 2 ] || die "$1 needs a value"
       case "$1" in
         --title) title=$2 ;;
         --project) project=$2 ;;
-        --issue) issue=$2 ;;
+        --issue) [ "$cmd" = init ] || die "unknown option: $1"; issue=$2 ;;
+        --description) [ "$cmd" = draft ] || die "unknown option: $1"; description=$2 ;;
         *) die "unknown option: $1" ;;
       esac
       shift 2
     done
+    adopt=0
+    if [ -f "$dir/spec.json" ]; then
+      # A draft the captain started in the deck is taken over by the worker; any other spec is left alone.
+      [ "$cmd" = init ] && [ -n "$(meta draft)" ] || die "a spec for $id already exists; edit its files"
+      adopt=1
+      # The captain's own title and project win over the worker's.
+      title=$(meta title)
+      project=$(meta project)
+    fi
     [ -n "$title" ] || die "--title is required"
-    [ ! -e "$dir/spec.json" ] || die "a spec for $id already exists; edit its files"
     mkdir -p "$dir"
-    cat >"$dir/spec.md" <<'EOF'
-# TODO(spec) title
-
-## What changes
-TODO(spec)
-
-## Why
-TODO(spec)
-
-## Acceptance criteria
-- TODO(spec)
-
-## Out of scope
-- TODO(spec)
-EOF
-    cat >"$dir/architecture.mmd" <<'EOF'
+    # Starter files only where nothing is written yet, so a draft's text, diagrams and drawing carry over untouched.
+    if [ ! -s "$dir/spec.md" ]; then
+      {
+        printf '# TODO(spec) title\n\n'
+        [ -z "$description" ] || printf '## What the owner asked for\n%s\n\n' "$description"
+        printf '## What changes\nTODO(spec)\n\n## Why\nTODO(spec)\n\n## Acceptance criteria\n- TODO(spec)\n\n## Out of scope\n- TODO(spec)\n'
+      } >"$dir/spec.md"
+    fi
+    [ -s "$dir/architecture.mmd" ] || cat >"$dir/architecture.mmd" <<'EOF'
 %% TODO(spec) Architecture level: the parts of the system this change touches and how they connect.
 flowchart LR
   A[Part] --> B[Part]
 EOF
-    cat >"$dir/program.mmd" <<'EOF'
+    [ -s "$dir/program.mmd" ] || cat >"$dir/program.mmd" <<'EOF'
 %% TODO(spec) Program level: the modules, functions or calls inside the change.
 sequenceDiagram
   Caller->>Module: call
 EOF
-    python3 - "$dir/spec.json" "$id" "$title" "$project" "$issue" <<'PY'
-import json, sys
-f, task, title, project, issue = sys.argv[1:6]
-with open(f, "w") as out:
-    json.dump({"schema": "qm-spec.v1", "task": task, "title": title, "project": project or None, "issue": issue or None, "decision": None}, out, indent=2)
+    python3 - "$dir/spec.json" "$id" "$title" "$project" "$issue" "$cmd" "$adopt" <<'PY'
+import json, os, sys
+f, task, title, project, issue, cmd, adopt = sys.argv[1:8]
+d = json.load(open(f)) if adopt == "1" else {"schema": "qm-spec.v1", "task": task, "decision": None}
+d.update({"title": title, "project": project or None})
+if issue or "issue" not in d:
+    d["issue"] = issue or None
+if cmd == "draft":
+    d["draft"] = True
+else:
+    d.pop("draft", None)
+with open(f + ".tmp", "w") as out:
+    json.dump(d, out, indent=2)
     out.write("\n")
+os.replace(f + ".tmp", f)
 PY
-    echo "created: $dir"
+    if [ "$adopt" = 1 ]; then echo "adopted the owner's draft: $dir"; else echo "created: $dir"; fi
     ;;
   issue)
     need_spec
