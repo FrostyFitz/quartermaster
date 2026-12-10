@@ -1,5 +1,6 @@
 import { FileText } from 'lucide-react';
 import { Fragment, useMemo } from 'react';
+import { Markdown } from '../components/Markdown';
 import { cn } from '../lib/cn';
 import type { Finding, Severity, Thread } from '../lib/types';
 import { Pin, SEVERITY, ThreadCard } from './parts';
@@ -7,7 +8,9 @@ import { Pin, SEVERITY, ThreadCard } from './parts';
 const RANK: Record<Severity, number> = { high: 0, medium: 1, low: 2 };
 
 /** The document as published: one numbered row per line, findings pinned to their line ranges, questions under the line they ask about. */
-export function DocumentPane({ text, findings, threads, active, onPin }: { text: string; findings: Finding[]; threads: Thread[]; active: string | null; onPin: (id: string) => void }) {
+export type DocumentView = 'lines' | 'rendered';
+
+export function DocumentPane({ text, findings, threads, active, onPin, view, onView }: { text: string; findings: Finding[]; threads: Thread[]; active: string | null; onPin: (id: string) => void; view: DocumentView; onView: (v: DocumentView) => void }) {
   const rows = useMemo(() => {
     let fenced = false;
     return text.split('\n').map((t) => {
@@ -30,8 +33,21 @@ export function DocumentPane({ text, findings, threads, active, onPin }: { text:
         <FileText size={15} aria-hidden className="text-muted" />
         Document
         <span className="font-normal text-muted">{rows.length} {rows.length === 1 ? 'line' : 'lines'}</span>
+        <span role="group" aria-label="Document view" className="ml-auto inline-flex overflow-hidden rounded-md border border-border-strong">
+          {([['lines', 'Lines'], ['rendered', 'Rendered']] as const).map(([v, label]) => (
+            <button key={v} type="button" aria-pressed={view === v} onClick={() => onView(v)} className={cn('min-h-8 px-2.5 text-[12.5px] font-medium', view === v ? 'bg-accent text-accent-fg' : 'text-muted hover:bg-bg-hover hover:text-text')}>
+              {label}
+            </button>
+          ))}
+        </span>
       </h2>
       <div className="scroll-pane lg:max-h-[calc(100vh-9rem)] lg:overflow-auto">
+        {view === 'rendered' ? (
+          <div className="px-4 py-3">
+            <Markdown text={text} />
+            <p className="mt-3 text-[12px] text-muted">Reading view. Switch to Lines to see pinned findings or to select text and ask about it.</p>
+          </div>
+        ) : (
         <ol data-askable="document" className="py-2 text-[13.5px] leading-6">
           {rows.map((r, i) => {
             const n = i + 1;
@@ -61,6 +77,7 @@ export function DocumentPane({ text, findings, threads, active, onPin }: { text:
             );
           })}
         </ol>
+        )}
       </div>
     </section>
   );

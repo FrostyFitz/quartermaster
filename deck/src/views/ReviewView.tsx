@@ -9,7 +9,7 @@ import { Link } from '../lib/router';
 import { ago } from '../lib/time';
 import type { Finding, ReviewItem } from '../lib/types';
 import { AskContext, AskDialog, SelectionAsk, type AskTarget } from '../review/ask';
-import { DocumentPane } from '../review/DocumentPane';
+import { DocumentPane, type DocumentView } from '../review/DocumentPane';
 import { scrollToId } from '../review/parts';
 import { ReportPanel } from '../review/ReportPanel';
 import { ScreenPane } from '../review/ScreenPane';
@@ -19,6 +19,7 @@ export function ReviewView({ id }: { id: string }) {
   const res = useResource<ReviewItem>(`/api/reviews/${encodeURIComponent(id)}`, 8_000);
   const [active, setActive] = useState<string | null>(null);
   const [screen, setScreen] = useState(0);
+  const [view, setView] = useState<DocumentView>('lines');
   const [target, setTarget] = useState<AskTarget | null>(null);
   const item = res.data;
 
@@ -31,7 +32,12 @@ export function ReviewView({ id }: { id: string }) {
     setActive((a) => (a === f.id && where === 'card' ? null : f.id));
     if (f.location?.kind === 'spot') setScreen(f.location.screen);
     if (where === 'card') scrollToId(`finding-${f.id}`);
-    else if (f.location?.kind === 'lines') scrollToId(`line-${f.location.start}`);
+    else if (f.location?.kind === 'lines') {
+      // The numbered lines only exist in the Lines view; jump there first, then scroll once they are drawn.
+      const line = f.location.start;
+      setView('lines');
+      setTimeout(() => scrollToId(`line-${line}`), 0);
+    }
   };
 
   const back = (
@@ -78,7 +84,7 @@ export function ReviewView({ id }: { id: string }) {
             />
           </div>
           <div className="min-w-0 space-y-4 lg:order-1 lg:sticky lg:top-2">
-            {item.document !== null && <DocumentPane text={item.document} findings={item.findings} threads={item.threads} active={active} onPin={(fid) => choose(byId(fid), 'card')} />}
+            {item.document !== null && <DocumentPane text={item.document} findings={item.findings} threads={item.threads} active={active} onPin={(fid) => choose(byId(fid), 'card')} view={view} onView={setView} />}
             {item.screens.length > 0 && <ScreenPane screens={item.screens} findings={item.findings} active={active} screen={Math.min(screen, item.screens.length - 1)} onScreen={setScreen} onPin={(fid) => choose(byId(fid), 'card')} />}
             {item.document === null && item.screens.length === 0 && <Meta>This item has no document or screens.</Meta>}
           </div>

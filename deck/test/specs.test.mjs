@@ -32,7 +32,8 @@ describe('spec pages', () => {
     const origin = `http://127.0.0.1:${deck.port}`;
     ctx = {
       deck, fixture, origin,
-      get: (p) => fetch(origin + p),
+      // A fresh connection each time: this file runs slow shell commands in the server's own process, and under load an idle kept-alive socket can be reset meanwhile.
+      get: (p) => fetch(origin + p, { headers: { connection: 'close' } }),
       send: (method, p, body, headers = { origin }) => fetch(origin + p, { method, headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }),
     };
     spec('init', 'sso-login', '--title', 'Add single sign-on', '--project', 'webapp');

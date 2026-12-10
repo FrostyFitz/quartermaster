@@ -136,7 +136,8 @@ A worker asked to revise such a spec draws the same pictures in `architecture.ex
 ### Posting the drawings
 
 GitHub does not render Excalidraw, and a collapsed block of scene JSON is not a diagram a reader can look at.
-`fm-spec.sh comment` therefore renders every drawing that has something on it to an SVG in `post/`, and writes `post/comment.md`: the spec text, then each drawing under its name as an image reference, then a link to the deck's Spec page when the deck is running.
+`fm-spec.sh comment` therefore renders every drawing that has something on it to an SVG in `post/`, and writes `post/comment.md`: the spec text, then each drawing under its name as an image reference.
+It adds no link to the deck, which listens only on this machine and so helps no reader of the issue.
 It prints the markdown and, on stderr, the command to post it, which on GitHub is `gh-axi issue comment <n> -R <owner/repo> --body-file comment.md --attach ./<id>.svg ...` run from `post/`.
 `--attach` uploads each file and rewrites its reference to the uploaded image, so the issue shows every drawing inline with nothing hosted by Quartermaster.
 For a project with no issue tracker, or a forge without attachments such as Azure DevOps, the same markdown is posted and the SVG files left in `post/` are attached by hand.

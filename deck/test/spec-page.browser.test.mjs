@@ -1,82 +1,17 @@
 // A real headless Chromium opens a spec's page: its two drawings show, a second diagram is added
 // and drawn in, the stroke lands in that diagram's file on disk, and the SVG that fm-spec.sh comment
-// attaches to the issue renders as an image. It talks to Chromium over the DevTools protocol with
-// Node's own WebSocket, so it needs no package; it skips when Chromium or the built page is missing
-// (run `npm run build` first).
+// attaches to the issue renders as an image. It skips when Chromium or the built page is missing
+// (browser.mjs drives Chromium; run `npm run build` first).
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { startServer } from '../server/app.mjs';
 import { createRecords } from '../server/records.mjs';
+import { browser, DIST, skip, sleep, until } from './browser.mjs';
 import { makeHome, ROOT } from './fixture-home.mjs';
-
-const DIST = fileURLToPath(new URL('../dist', import.meta.url));
-const chrome = [process.env.CHROME_BIN, 'chromium', 'google-chrome', 'chromium-browser', 'google-chrome-stable']
-  .filter(Boolean)
-  .map((c) => spawnSync('sh', ['-c', `command -v ${JSON.stringify(c)}`]).stdout.toString().trim())
-  .find(Boolean);
-const skip = !chrome ? 'no Chromium on this machine' : !existsSync(join(DIST, 'index.html')) ? 'the deck is not built (npm run build)' : false;
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(fn, what, ms = 20_000) {
-  const end = Date.now() + ms;
-  for (;;) {
-    const v = await fn();
-    if (v) return v;
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
-    await sleep(150);
-  }
-}
-
-// Minimal DevTools client: one page target, evaluate and mouse input.
-async function browser() {
-  const profile = mkdtempSync(join(tmpdir(), 'deck-chrome-'));
-  const proc = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--window-size=1400,1000', 'about:blank'], { stdio: 'ignore' });
-  const [port, path] = (await until(() => existsSync(join(profile, 'DevToolsActivePort')) && readFileSync(join(profile, 'DevToolsActivePort'), 'utf8'), 'Chromium to start')).split('\n');
-  const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
-  await new Promise((resolve, reject) => {
-    ws.onopen = resolve;
-    ws.onerror = reject;
-  });
-  let n = 0;
-  const waiting = new Map();
-  ws.onmessage = (m) => {
-    const d = JSON.parse(m.data);
-    const w = waiting.get(d.id);
-    if (w) {
-      waiting.delete(d.id);
-      d.error ? w.reject(new Error(d.error.message)) : w.resolve(d.result);
-    }
-  };
-  const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
-    const id = ++n;
-    waiting.set(id, { resolve, reject });
-    ws.send(JSON.stringify({ id, method, params, sessionId }));
-  });
-  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
-  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
-  const page = (method, params) => send(method, params, sessionId);
-  return {
-    go: async (url) => {
-      await page('Page.enable');
-      await page('Page.navigate', { url });
-    },
-    eval: async (expression) => {
-      const r = await page('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? 'evaluate failed');
-      return r.result.value;
-    },
-    mouse: (type, x, y) => page('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 }),
-    close: () => {
-      ws.close();
-      proc.kill();
-    },
-  };
-}
 
 describe('spec page in a real browser', { skip }, () => {
   let deck, fixture, b;

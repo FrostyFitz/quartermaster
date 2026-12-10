@@ -6,6 +6,7 @@ import { cn } from '../lib/cn';
 import type { Decision, Finding, ReviewItem, Thread } from '../lib/types';
 import { useAsk } from './ask';
 import { Pin, SEVERITY, ThreadCard } from './parts';
+import { Questions } from './Questions';
 
 function AskButton({ onClick, label = 'Ask about this' }: { onClick: () => void; label?: string }) {
   return (
@@ -106,6 +107,7 @@ export function ReportPanel({ item, active, screens, onPick, onShow, onChanged }
 
   return (
     <div className="space-y-6">
+      {item.hold && item.questions.length > 0 && <Questions reviewId={item.id} hold={item.hold} questions={item.questions} onChanged={onChanged} />}
       {item.decisions.length > 0 && (
         <section aria-labelledby="rv-decisions" className="space-y-2.5">
           <SectionTitle title={item.decisions.some((d) => d.state === 'open') ? 'Needs your decision' : 'Decision'} count={item.decisions.length} />

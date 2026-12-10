@@ -158,10 +158,16 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {}, clau
       });
     return inflight;
   }
+  // A decision that backs a review's questions carries that review's id, so the Waiting page can show the
+  // questions instead of whole-task buttons.
+  async function withReviews(f) {
+    const backing = await reviews.holdMap().catch(() => new Map());
+    return { ...f, waiting: { ...f.waiting, decisions: f.waiting.decisions.map((d) => ({ ...d, review: backing.get(d.id) ?? null })) } };
+  }
   async function fleet() {
-    if (!snap) return refresh();
+    if (!snap) return withReviews(await refresh());
     if (Date.now() - snapAt > SNAPSHOT_TTL_MS) refresh().catch(() => {});
-    return { ...snap, stale: lastError ? lastError.message : null };
+    return withReviews({ ...snap, stale: lastError ? lastError.message : null });
   }
 
   const shapeReceipts = (raw) => ({ generated: raw.generated, pending: raw.pending ?? [], handled: raw.handled ?? [], replies: raw.replies ?? [] });
@@ -214,7 +220,9 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {}, clau
       `Option or reply: ${label}`,
       `Recorded answer: ${answer}`,
     ].join('\n');
-    return sendNote(text, `decision-${task}`.slice(0, 80)).then(() => ({}), () => ({ notified: false, warning: 'Your answer is recorded, but Quartermaster could not be notified; ask it to act on it.' }));
+    const note = await sendNote(text, `decision-${task}`.slice(0, 80)).then(() => ({}), () => ({ notified: false, warning: 'Your answer is recorded, but Quartermaster could not be notified; ask it to act on it.' }));
+    await refresh().catch(() => {}); // so the Waiting page's next read no longer lists the closed decision
+    return note;
   }
   const reviews = createReviews({ home, env, sendNote, receipts, holds, notifyDecision });
   const specs = createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecision });
@@ -226,7 +234,10 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {}, clau
     let chosen = null;
     if (typeof option === 'string' && !drop) {
       // The answer words come from the hold's own stored options, never from the browser.
-      chosen = (await fleet()).waiting.decisions.find((d) => d.id === task)?.holdOptions.find((o) => o.label === option);
+      const decision = (await fleet()).waiting.decisions.find((d) => d.id === task);
+      // One button must never close a held task that carries several questions; they are answered one by one.
+      if (decision?.review) throw new HttpError(400, 'this decision has several questions; answer them one by one');
+      chosen = decision?.holdOptions.find((o) => o.label === option);
       if (!chosen) throw new HttpError(400, 'unknown option for this decision');
     }
     const answer = drop ? 'Drop this; no longer needed.' : chosen ? chosen.answer : typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';

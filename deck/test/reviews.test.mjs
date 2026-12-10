@@ -136,3 +136,98 @@ describe('review items', () => {
     assert.match(notes[0].body, /review plan-a/);
   });
 });
+
+describe('per-question decisions under one held task', () => {
+  let ctx;
+  const questions = ['q1', 'q2', 'q3'].map((id, n) => ({
+    id,
+    question: `Question ${n + 1}?`,
+    options: [{ label: 'Yes', answer: `Yes to ${id}` }, { label: 'No', answer: `No to ${id}`, recommended: true }, { label: 'Later', answer: `Later for ${id}` }],
+  }));
+  const findings = { summary: 'Three open questions.', findings: [], hold: 'design-qs', questions };
+  const view = async () => (await ctx.get('/api/reviews/design-1')).json();
+  const pick = (question, option, body = {}) => ctx.post('/api/reviews/design-1/question', { question, option, ...body });
+  const heldNotes = async () => (await (await ctx.get('/api/inbox')).json()).pending.filter((n) => n.body.includes('design-qs'));
+  const isOpen = () => {
+    try {
+      ctx.bin('fm-captain-hold.sh', ['open', 'design-qs']);
+      return true;
+    } catch (e) {
+      if (e.status === 1) return false;
+      throw e;
+    }
+  };
+
+  before(async () => {
+    ctx = await boot();
+    ctx.bin('fm-tasks-axi.sh', ['add', 'design-qs', 'Answer the design questions', '--kind', 'captain']);
+    ctx.bin('fm-tasks-axi.sh', ['hold', 'design-qs', '--reason', 'Three design questions', '--kind', 'captain']);
+    const file = join(mkdtempSync(join(tmpdir(), 'review-qs-')), 'findings.json');
+    writeFileSync(file, JSON.stringify(findings));
+    ctx.publish('design-1', '--findings', file);
+  });
+  after(() => ctx.deck.close());
+
+  test('the item lists each question with its options, the recommended one marked, and no answer yet', async () => {
+    const r = await view();
+    assert.deepEqual(r.questions.map((q) => q.id), ['q1', 'q2', 'q3']);
+    assert.deepEqual(r.questions[0].options.map((o) => [o.label, !!o.recommended]), [['Yes', false], ['No', true], ['Later', false]]);
+    assert.ok(r.questions.every((q) => q.chosen === null));
+    assert.deepEqual({ task: r.hold.task, state: r.hold.state }, { task: 'design-qs', state: 'open' });
+  });
+
+  test('an answer is kept per question and leaves the hold open, and can be changed', async () => {
+    assert.equal((await pick('q2', 0)).status, 200);
+    let r = await view();
+    assert.equal(r.questions[1].chosen.label, 'Yes');
+    assert.equal(r.questions[0].chosen, null);
+    assert.equal(r.hold.state, 'open');
+    assert.equal(isOpen(), true, 'a partial answer does not close the hold');
+    assert.equal((await pick('q2', 1)).status, 200);
+    assert.equal((await view()).questions[1].chosen.label, 'No');
+    assert.equal((await heldNotes()).length, 0, 'no note until the hold closes');
+  });
+
+  test('bad questions, options and origins are refused', async () => {
+    assert.equal((await pick('nope', 0)).status, 400);
+    assert.equal((await pick('q1', 3)).status, 400);
+    assert.equal((await pick('q1', -1)).status, 400);
+    assert.equal((await ctx.post('/api/reviews/design-1/question', { question: 'q1', option: 0 }, { origin: 'http://evil.example' })).status, 403);
+  });
+
+  test('answering the last question closes the hold with a short line and sends one note with every answer', async () => {
+    assert.equal((await pick('q3', 2)).status, 200);
+    assert.equal(isOpen(), true, 'q1 is still unanswered');
+    const res = await (await pick('q1', 0)).json();
+    assert.equal(res.closed, true);
+    assert.equal(isOpen(), false);
+    assert.match(ctx.bin('fm-tasks-axi.sh', ['show', 'design-qs']), /Answered 3 of 3 review questions/);
+    const notes = await heldNotes();
+    assert.equal(notes.length, 1);
+    for (const line of ['q1', 'Yes to q1', 'q2', 'No to q2', 'q3', 'Later for q3']) assert.match(notes[0].body, new RegExp(line));
+    const r = await view();
+    assert.equal(r.hold.state, 'closed');
+    assert.deepEqual(r.questions.map((q) => q.chosen.label), ['Yes', 'No', 'Later']);
+    assert.equal((await pick('q1', 1)).status, 409, 'no changes once the hold is closed');
+  });
+
+  test('Done for now closes the hold with the unanswered questions named, and answers carry over a republish', async () => {
+    ctx.bin('fm-tasks-axi.sh', ['add', 'design-qs2', 'Answer more', '--kind', 'captain']);
+    ctx.bin('fm-tasks-axi.sh', ['hold', 'design-qs2', '--reason', 'More questions', '--kind', 'captain']);
+    const file = join(mkdtempSync(join(tmpdir(), 'review-qs-')), 'findings.json');
+    writeFileSync(file, JSON.stringify({ ...findings, hold: 'design-qs2' }));
+    ctx.publish('design-2', '--findings', file);
+    const post = (action, body) => ctx.post(`/api/reviews/design-2/${action}`, body);
+    assert.equal((await post('finish', {})).status, 400, 'finishing with nothing answered is refused');
+    assert.equal((await post('question', { question: 'q3', option: 0 })).status, 200);
+    ctx.publish('design-2', '--findings', file);
+    const r = await (await ctx.get('/api/reviews/design-2')).json();
+    assert.equal(r.questions[2].chosen.label, 'Yes', 'a republish keeps recorded answers');
+    assert.equal((await post('finish', {})).status, 200);
+    assert.match(ctx.bin('fm-tasks-axi.sh', ['show', 'design-qs2']), /Answered 1 of 3 review questions; unanswered: q1, q2/);
+    const notes = (await (await ctx.get('/api/inbox')).json()).pending.filter((n) => n.body.includes('design-qs2'));
+    assert.equal(notes.length, 1);
+    assert.match(notes[0].body, /Yes to q3/);
+    assert.equal((await post('finish', {})).status, 409);
+  });
+});
