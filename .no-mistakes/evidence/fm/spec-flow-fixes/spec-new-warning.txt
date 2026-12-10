@@ -1,0 +1,3 @@
+warning shown: The draft is saved, but Quartermaster could not be notified; ask it to start the work. Open the spec
+url after create: /spec/new
+Create spec disabled: true

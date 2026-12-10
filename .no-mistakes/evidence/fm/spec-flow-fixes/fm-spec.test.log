@@ -1,0 +1,18 @@
+ok - fm-spec.sh init writes the spec, both drawings and the record
+ok - fm-spec.sh init refuses to overwrite
+ok - fm-spec.sh check refuses TODO markers
+ok - fm-spec.sh check refuses a missing, empty or malformed required drawing
+ok - fm-spec.sh check passes a finished spec and comment attaches every drawing as an image
+ok - fm-spec.sh check requires the unit-testing section, or N/A with a reason
+ok - fm-spec.sh orders, names and checks any number of drawings
+ok - fm-spec.sh comment links the deck's Spec page without its token
+ok - fm-spec.sh handles a legacy spec: .mmd ignored, Sketch kept as a drawing
+ok - fm-spec.sh issue takes an https url or none
+ok - fm-spec.sh draft + init carries the captain's draft over to the worker and writes the real title
+ok - fm-spec.sh tests records committed files and comment posts the report; verify-tests refuses unrequested tests
+ok - fm-spec.sh request --tests holds one Approve tests decision and allows revision until it closes
+ok - fm-spec.sh verify-tests fails on a changed or deleted approved test and names it
+ok - fm-spec.sh locks approved tests behind a logged --amend
+ok - fm-spec.sh verify-tests passes an N/A spec and a legacy one
+ok - fm-spec.sh treats a missing approval hold as unapproved and honours FM_ROOT_OVERRIDE
+ok - fm-spec-render.py refuses what is not a scene

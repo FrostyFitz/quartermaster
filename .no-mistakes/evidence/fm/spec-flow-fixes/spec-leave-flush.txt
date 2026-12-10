@@ -1,0 +1,2 @@
+clicked All specs immediately after typing; now at /spec
+server spec.md ends with: "- TODO(spec)\n\n## Out of scope\n- TODO(spec)\n\nLAST-SECOND EDIT"

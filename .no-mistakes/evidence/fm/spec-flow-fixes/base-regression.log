@@ -1,0 +1,18 @@
+    throw new ERR_MODULE_NOT_FOUND(
+Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/private/var/folders/hy/p85kb3sn0bj75pg1rsrqf5040000gp/T/tmp.PoF4puA0mW/base/deck/src/lib/navigate.ts' imported from /private/var/folders/hy/p85kb3sn0bj75pg1rsrqf5040000gp/T/tmp.PoF4puA0mW/base/deck/test/navigate.test.mjs
+  code: 'ERR_MODULE_NOT_FOUND',
+✖ test/navigate.test.mjs (32.8805ms)
+    throw new ERR_MODULE_NOT_FOUND(
+Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/private/var/folders/hy/p85kb3sn0bj75pg1rsrqf5040000gp/T/tmp.PoF4puA0mW/base/deck/src/spec/saver.ts' imported from /private/var/folders/hy/p85kb3sn0bj75pg1rsrqf5040000gp/T/tmp.PoF4puA0mW/base/deck/test/saver.test.mjs
+  code: 'ERR_MODULE_NOT_FOUND',
+✖ test/saver.test.mjs (33.515458ms)
+  ✖ approve refuses a stale revision, then records the answer through the hold and closes it (2297.848208ms)
+  ✖ a dropped tests-approval hold is not an approval (4688.086833ms)
+  ✖ a maximum-length description is kept whole in the draft and the worker-start note still files (43.359ms)
+✖ spec pages (23429.124375ms)
+✖ failing tests:
+✖ test/navigate.test.mjs (32.8805ms)
+✖ test/saver.test.mjs (33.515458ms)
+✖ approve refuses a stale revision, then records the answer through the hold and closes it (2297.848208ms)
+✖ a dropped tests-approval hold is not an approval (4688.086833ms)
+✖ a maximum-length description is kept whole in the draft and the worker-start note still files (43.359ms)

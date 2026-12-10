@@ -1,0 +1,6 @@
+== base: verify-tests --if-spec with only FM_ROOT_OVERRIDE set (spec needs tests, none approved)
+ok: demo-base has no spec
+exit=0
+== target: verify-tests --if-spec with only FM_ROOT_OVERRIDE set (spec needs tests, none approved)
+fm-spec: the spec calls for unit tests but none were recorded and approved (write them first, fm-spec.sh tests, then the owner's Approve tests)
+exit=1

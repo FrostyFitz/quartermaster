@@ -1,0 +1,30 @@
+✔ an unsaved draft keeps the captain on the page unless they choose to discard it (0.847791ms)
+▶ spec file save queue
+  ✔ an edit typed while a save is in flight is sent next, against the hash the first save returned (23.368916ms)
+  ✔ undoing to the fetched text during a save still overwrites the older save (21.227791ms)
+  ✔ flush saves a draft still waiting out its pause (0.460334ms)
+  ✔ a refused save holds the draft as a conflict until keepMine retries it (0.32875ms)
+✔ spec file save queue (45.904292ms)
+▶ spec pages
+  ✔ a fresh spec is a draft and cannot be published or approved while it is a template (43.930084ms)
+  ✔ check refuses an empty or malformed drawing and a missing issue, then passes; comment attaches every drawing as an image (763.527833ms)
+  ✔ request holds one Approve spec decision for the captain, and a repeat changes nothing (4682.938209ms)
+  ✔ the captain saves an edit that the agent then sees on disk; a stale save is refused (20.131167ms)
+  ✔ a spec holds several drawings: add, save, stale and malformed saves, reorder, rename, remove, and approval covers all of it (806.903875ms)
+  ✔ a spec from before drawings opens: .mmd files read-only, the Sketch as a drawing, and check says what to draw (112.852666ms)
+  ✔ asking for changes files a note for Quartermaster and leaves the approval open (545.531875ms)
+  ✔ approve refuses a stale revision, then records the answer through the hold and closes it (3057.915292ms)
+  ✔ the unit tests are approved separately: record, request, revise, approve; an approved test cannot change quietly (7731.452291ms)
+  ✔ a new spec from the page: draft saved with the captain's files, one note sent, bad requests refused with nothing saved (1044.294166ms)
+  ✔ a dropped tests-approval hold is not an approval (4790.461167ms)
+  ✔ a maximum-length description is kept whole in the draft and the worker-start note still files (1154.154667ms)
+  ✔ ids that are not specs are plain 404s (1.471291ms)
+✔ spec pages (26532.4415ms)
+ℹ tests 18
+ℹ suites 2
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 26652.399709
