@@ -14,11 +14,12 @@ This page owns the files, the diagram format and the approval path.
 3. It reports `needs-decision` keyed `spec-approval` and stops.
 4. Quartermaster runs `fm-spec.sh request`, which holds one captain task, `<task-id>-spec-approval`, with an `Approve spec` button.
 5. The captain edits and reads on the Spec page, then either approves or asks for changes.
-   Approving closes the held task through `bin/fm-captain-hold.sh answers`, the same keyed-answer path every other channel feeds, and files a note so Quartermaster tells the worker to start.
+   Approving closes the held task through `bin/fm-captain-hold.sh answers`, the same keyed-answer path every other channel feeds, and files a note so Quartermaster tells the worker to go on: to the unit tests, or straight to implementing when the unit-testing section is N/A.
    Asking for changes files a note carrying the captain's comment, and Quartermaster steers the worker to revise and publish again.
    The held task stays open until the captain approves.
 6. Once the spec is approved, the worker writes the unit tests first (they are expected to fail), records them with `fm-spec.sh tests`, posts them back, and reports `needs-decision` keyed `tests-approval`.
    Quartermaster runs `fm-spec.sh request --tests`, which holds `<task-id>-tests-approval` with an `Approve tests` button, and the captain approves or asks for changes the same way.
+   Only the `Approve tests` answer approves them: when that hold closes any other way (a reply asking for changes, a drop), the revised tests go to the captain on a fresh hold, `<task-id>-tests-approval-2` and so on.
    The worker implements only after that second approval.
 
 ## Unit testing
@@ -43,7 +44,7 @@ When one must change, the worker reports `needs-decision` keyed `test-change`, Q
 The amendment is logged in `tests.amendments` and shown on the Spec page, and Quartermaster says so when it reports the PR ready.
 
 `fm-spec.sh verify-tests <task-id>` compares each recorded file's committed content at `HEAD` with what the owner approved, naming each one that changed or vanished.
-It also fails when tests are required but were never recorded, never put to the owner, or are still waiting for approval.
+It also fails when tests are required but were never recorded, never put to the owner, still waiting for approval, or closed without `Approve tests`.
 The worker runs it before reporting done and after every no-mistakes round, and the `done:` gate (`fm_dod_accept_ship_done`, behind `fm-crew-state.sh` and `fm-pr-check.sh`) runs it too, so a `done:` on a branch whose approved tests changed is blocked with the reason.
 No-mistakes's `protected_paths` is a static list read from the default branch, so it cannot name one task's files.
 The worker therefore tells each fix round to treat the recorded files as read-only and checks afterwards, and a project may add its test directory to its own `protected_paths` for extra protection.
@@ -54,7 +55,8 @@ The captain does not have to wait for a worker.
 New spec on the Spec page takes a registered project, a title, a description and the required unit-testing section, and optionally the spec text and any number of drawings, using the same editors as a spec page.
 Creating it runs `fm-spec.sh draft`, which writes the files below with `"draft": true` in `spec.json`, then the deck saves what the captain entered into them.
 The draft shows in the list at once, opens on its own Spec page, and stays editable and live-synced.
-The deck then files one inbox note, in the shape of Radar's queue note, naming the title, project, task id and the draft's folder, and asking Quartermaster to start a worker.
+The deck then files one inbox note, in the shape of Radar's queue note, naming the title, project, task id and the draft's folder, quoting the description (cut at 1,500 characters; the full text is in the draft's `description.md`), and asking Quartermaster to start a worker.
+When that note cannot be filed the draft is still saved, and the New spec page stays open with the warning and a link to the draft instead of opening it.
 The deck files no work itself, and the task id is a slug of the title (`-2`, `-3` when taken).
 
 Quartermaster's steps on that note are in the `spec-phase` skill.
@@ -68,6 +70,7 @@ data/<task-id>/spec/
   spec.json                 schema qm-spec.v1: task, title, project, issue, decision, tests_decision, tests (files, amendments), draft (only while a deck-started spec waits for a worker)
   spec.md                   the spec, markdown
   testing.md                the unit-testing section (required), or N/A: <reason>
+  description.md            only for a deck-started spec: the captain's New spec description, in full
   test-report.md            the worker's tests-first report: each test, its file, what it proves
   architecture.excalidraw   the architecture-level drawing (required)
   program.excalidraw        the program-level drawing (required)

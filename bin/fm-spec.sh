@@ -47,6 +47,8 @@
 # button (fm-captain-hold.sh hold) and records its id in spec.json. The deck's Approve
 # button and the Waiting page answer that hold through the one keyed-answer intake.
 # Running it again while the hold is open changes nothing, so a revised spec re-uses it.
+# With --tests, a previous tests hold closed without "Approve tests" gets a fresh one
+# (<task-id>-tests-approval-2, -3, ...) for the revised tests.
 #
 # request --test-change puts a worker's test-change question to the owner: it holds
 # "<task-id>-test-change" with Allow and Show me first buttons, and --reason (required) is
