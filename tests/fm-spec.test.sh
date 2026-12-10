@@ -105,13 +105,12 @@ spec check demo-task >/dev/null 2>&1 && fail "check passed an extra drawing that
 rm -f "$DIR/zeta.excalidraw" "$DIR/alpha-flow.excalidraw" "$DIR/blank.excalidraw" "$DIR/diagrams.json"
 pass "fm-spec.sh orders, names and checks any number of drawings"
 
-# The deck link, without the deck's access token.
+# The deck listens only on loopback, so a link to it helps no reader and leaks the local setup onto the issue.
 mkdir -p "$HOME_DIR/state/deck" && printf 'http://127.0.0.1:4390/?token=secret\n' >"$HOME_DIR/state/deck/url"
 out=$(spec comment demo-task 2>/dev/null) || fail "comment failed with the deck running"
-printf '%s' "$out" | grep -q 'http://127.0.0.1:4390/spec/demo-task' || fail "comment lacks the deck link"
-printf '%s' "$out" | grep -q 'secret' && fail "comment leaked the deck token"
+printf '%s' "$out" | grep -Eq '127\.0\.0\.1|4390|secret|/spec/demo-task|Live drawings' && fail "comment carries the local deck link: $out"
 rm -f "$HOME_DIR/state/deck/url"
-pass "fm-spec.sh comment links the deck's Spec page without its token"
+pass "fm-spec.sh comment leaves the local deck link out"
 
 # A spec from before freehand diagrams: the .mmd files are history, not a requirement, and the Sketch is just another drawing.
 OLD="$HOME_DIR/data/old-task/spec"
@@ -198,6 +197,9 @@ rm "$REPO/tests/c.test"
 in_repo env FM_HOME="$HOME_DIR" "$SPEC" tests demo-task tests/a.test tests/b.test >/dev/null || fail "tests refused committed files"
 assert_grep "tests/a.test" "$DIR/spec.json" "tests did not record the file"
 spec comment demo-task 2>/dev/null | grep -q '^## Tests built' || fail "comment does not post the test report"
+mkdir -p "$HOME_DIR/state/deck" && printf 'http://127.0.0.1:4390/?token=secret\n' >"$HOME_DIR/state/deck/url"
+spec comment demo-task 2>/dev/null | grep -Eq '127\.0\.0\.1|4390|secret|/spec/demo-task|Live drawings' && fail "the Tests built post carries the local deck link"
+rm -f "$HOME_DIR/state/deck/url"
 spec comment demo-task 2>/dev/null | grep -q '^## Unit testing' || fail "comment does not post the unit-testing section"
 spec comment demo-task 2>/dev/null | grep -q -- '- tests/b.test' || fail "comment does not list the recorded files"
 in_repo env FM_HOME="$HOME_DIR" "$SPEC" verify-tests demo-task >/dev/null 2>&1 && fail "verify-tests passed tests the owner never saw"
