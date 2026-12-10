@@ -96,7 +96,9 @@ export function projectFleet(snap) {
   const prs = workers
     .filter(prReady)
     .map((w) => ({ id: w.id, title: w.title, repo: w.repo, url: w.pr }));
-  const questions = workers.flatMap((w) => w.questions.map((q) => ({ workerId: w.id, workerTitle: w.title, ...q })));
+  // A question Quartermaster already put to the owner as a held decision (id "<task>-<key>") is answered there, with its buttons.
+  const heldIds = new Set(decisions.map((d) => d.id));
+  const questions = workers.flatMap((w) => w.questions.filter((q) => !(q.key && heldIds.has(`${w.id}-${q.key}`))).map((q) => ({ workerId: w.id, workerTitle: w.title, ...q })));
 
   return {
     generated: snap.generated,

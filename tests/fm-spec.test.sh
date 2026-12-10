@@ -214,6 +214,16 @@ in_repo env FM_HOME="$HOME_DIR" "$SPEC" verify-tests demo-task >/dev/null 2>&1 &
 in_repo env FM_HOME="$HOME_DIR" "$SPEC" tests demo-task tests/a.test tests/b.test >/dev/null || fail "tests refused a re-record before approval"
 pass "fm-spec.sh request --tests holds one Approve tests decision and allows revision until it closes"
 
+# A worker's test-change question is put to the owner in Quartermaster's words, with Allow / Show me first buttons.
+tspec request demo-task --test-change >/dev/null 2>&1 && fail "request --test-change ran without --reason"
+[ ! -e "$HOLD_STATE/demo-task-test-change" ] || fail "request --test-change without --reason still held a decision"
+tspec request demo-task --test-change --reason "The worker wants to fix a wrong expected value in one approved test." >/dev/null || fail "request --test-change failed"
+[ -e "$HOLD_STATE/demo-task-test-change" ] || fail "request --test-change did not hold <task>-test-change"
+grep 'test-change' "$HOLD_LOG" | grep -q -- '--reason The worker wants to fix a wrong expected value in one approved test.' || fail "request --test-change did not pass Quartermaster's reason"
+grep 'test-change' "$HOLD_LOG" | grep -q -- '--option Allow=' || fail "request --test-change has no Allow button"
+grep 'test-change' "$HOLD_LOG" | grep -q -- '--option Show me first=' || fail "request --test-change has no Show me first button"
+pass "fm-spec.sh request --test-change holds one decision with Allow and Show me first, and needs --reason"
+
 rm "$HOLD_STATE/demo-task-tests-approval"   # the owner approved: the hold closed
 vt() { in_repo env FM_HOME="$HOME_DIR" "$SPEC" verify-tests demo-task "$@"; }
 vt >/dev/null 2>&1 || fail "verify-tests refused approved, unchanged tests"

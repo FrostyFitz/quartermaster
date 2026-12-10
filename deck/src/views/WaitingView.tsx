@@ -300,7 +300,7 @@ export function WaitingView() {
                     <MessageCircleQuestion size={18} aria-hidden className="mt-0.5 shrink-0 text-info-text" />
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="font-medium text-text-strong">{q.summary}</div>
-                      <Meta>From the worker on “{q.workerTitle}”. Your reply goes to Quartermaster, which passes it on.</Meta>
+                      <Meta>From the worker on “{q.workerTitle}”. Quartermaster has not yet put this to you in plain words. Your reply goes to Quartermaster, which passes it on.</Meta>
                       {asked.has(`${q.workerId}-${q.key ?? ''}`) ? (
                         <p role="status" className="flex items-center gap-1.5 text-[13px] text-ok-text"><Check size={14} aria-hidden /> Sent to Quartermaster.</p>
                       ) : (
