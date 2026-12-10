@@ -113,10 +113,10 @@ d["questions"] = [
     for n in range(1, 21)]
 json.dump(d, open(sys.argv[2], "w"))
 PY
-publish qs-1 --title Q --document "$TMP_ROOT/doc.md" --findings "$TMP_ROOT/qs.json" >/dev/null || fail "20 questions of 6 options each were refused: the cap is per question"
+publish qs-1 --title Q --document "$TMP_ROOT/doc.md" --screen "$TMP_ROOT/shot.png" --findings "$TMP_ROOT/qs.json" >/dev/null || fail "20 questions of 6 options each were refused: the cap is per question"
 qitem="$HOME_DIR/data/reviews/qs-1"
 assert_equals "design-qs" "$(field "$qitem/review.json" 'd["hold"]')" "the item names the one held task"
-assert_equals "20 6 True" "$(field "$qitem/review.json" 'len(d["questions"]), len(d["questions"][0]["options"]), d["questions"][0]["options"][1]["recommended"]')" "questions keep their options and the recommended mark"
+assert_equals "20 6 True" "$(field "$qitem/review.json" '" ".join(map(str, [len(d["questions"]), len(d["questions"][0]["options"]), d["questions"][0]["options"][1]["recommended"]]))')" "questions keep their options and the recommended mark"
 assert_equals "o0" "$(field "$qitem/review.json" 'd["questions"][0]["options"][2]["answer"]')" "a question option's answer defaults to its label"
 qmutate() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); exec(sys.argv[2]); json.dump(d, open(sys.argv[3], "w"))' "$TMP_ROOT/qs.json" "$1" "$TMP_ROOT/bad.json"; }
 qmutate 'del d["hold"]'
