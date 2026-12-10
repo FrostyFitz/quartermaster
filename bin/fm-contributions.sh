@@ -72,7 +72,7 @@
 # never re-read, stays fresh, and every owner's saved row converges on that
 # observation, with a stale error beside it cleared.
 # A genuine failure records its error on the first failed poll but prints its
-# unavailable line only on the second consecutive failed poll of that URL (the
+# unavailable line only on the fourth consecutive failed poll of that URL (the
 # record's fail_count), so a one-poll forge hiccup stays silent; a successful
 # read ends the episode and resets the count.
 # FM_CONTRIBUTIONS_NOW supplies an ISO UTC clock for tests, otherwise UTC now.
@@ -535,8 +535,8 @@ poll() {
       fails=$(jq -nr --slurpfile saved "$TMP/saved.json" --arg url "$url" --args \
         '[$ARGS.positional[] as $task | [$saved[0][] | select(.task == $task) | .records[] | select(.url == $url)] | first
           | select(. != null and .error != null) | (.fail_count // 1)] | (max // 0) + 1' "${row[@]:1}")
-      # Wake once per failure episode, on the second consecutive failed poll.
-      [ "$fails" -ne 2 ] || printf 'contributions: observation unavailable for %s\n' "$url"
+      # Wake once per failure episode, on the fourth consecutive failed poll.
+      [ "$fails" -ne 4 ] || printf 'contributions: observation unavailable for %s\n' "$url"
     fi
     case "$url" in */issues/*) kind=issue ;; *) kind="pr" ;; esac
     for task in "${row[@]:1}"; do
