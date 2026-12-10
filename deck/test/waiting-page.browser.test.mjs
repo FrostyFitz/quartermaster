@@ -40,7 +40,7 @@ describe('Waiting page in a real browser', { skip }, () => {
   test('every question has its own buttons, one click answers one question, and Done for now removes the card', async () => {
     await b.go(`http://127.0.0.1:${deck.port}/waiting`);
     const q = (id) => `document.querySelector('[data-question="${id}"]')`;
-    await until(() => text(`document.body.innerText.includes('Open questions')`), 'the held task on the Waiting page');
+    await until(() => text(`document.body?.innerText.includes('Open questions')`), 'the held task on the Waiting page');
     await until(() => text(`!!${q('q1')} && !!${q('q2')}`), 'both questions on the Waiting page');
     assert.equal(await text(`[...document.querySelectorAll('button')].some((x) => x.textContent.trim() === 'Yes to all')`), false, 'no whole-task quick answer');
 
