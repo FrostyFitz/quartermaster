@@ -16,7 +16,7 @@
 #   fm-spec.sh issue <task-id> <url|none>                                         (worker)
 #   fm-spec.sh check <task-id>                                                    (worker)
 #   fm-spec.sh comment <task-id>                                                  (worker)
-#   fm-spec.sh request <task-id> [--tests]                                        (supervisor)
+#   fm-spec.sh request <task-id> [--tests | --test-change --reason <text>]        (supervisor)
 #   fm-spec.sh tests <task-id> [--amend <why>] <test-file>...                     (worker)
 #   fm-spec.sh verify-tests <task-id> [--if-spec] [--repo <dir>] [--ref <ref>]    (worker, supervisor)
 #
@@ -47,6 +47,11 @@
 # button (fm-captain-hold.sh hold) and records its id in spec.json. The deck's Approve
 # button and the Waiting page answer that hold through the one keyed-answer intake.
 # Running it again while the hold is open changes nothing, so a revised spec re-uses it.
+#
+# request --test-change puts a worker's test-change question to the owner: it holds
+# "<task-id>-test-change" with Allow and Show me first buttons, and --reason (required) is
+# Quartermaster's plain-words explanation, never the worker's raw text. The deck hides the worker's
+# raw question once this hold is open, because it matches the worker's key.
 #
 # Every spec carries testing.md, the required unit-testing section: the tests to build, or a
 # first line "N/A: <reason>" when unit tests do not apply (docs/specs.md owns the phase). After the
@@ -288,8 +293,30 @@ PY
     fi
     ;;
   request)
-    tests=0
-    case "${1:-}" in --tests) tests=1 ;; '') ;; *) die "unknown option: $1" ;; esac
+    tests=0 tchange=0 why=""
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --tests) tests=1; shift ;;
+        --test-change) tchange=1; shift ;;
+        --reason) [ "$#" -ge 2 ] || die "--reason needs the plain-words reason"; why=$2; shift 2 ;;
+        *) die "unknown option: $1" ;;
+      esac
+    done
+    [ "$tests$tchange" != 11 ] || die "--tests and --test-change are separate requests"
+    [ -z "$why" ] || [ "$tchange" = 1 ] || die "--reason is only for --test-change"
+    [ "$tchange" = 0 ] || [ -n "$why" ] || die "--test-change needs --reason \"<plain words>\": the owner never sees the worker's raw text"
+    if [ "$tchange" = 1 ]; then
+      need_spec
+      hold="$id-test-change"
+      held "$hold" && { echo "already awaiting an answer: $hold"; exit 0; }
+      args=(hold "$hold" --title "Change an approved test: $(meta title)" --origin "$id" --reason "$why"
+        --option "Allow=Yes, the worker may change that approved test and record it again."
+        --option "Show me first=Not yet. Show me the change first.")
+      [ -z "$(meta project)" ] || args+=(--repo "$(meta project)")
+      "$HOLD" "${args[@]}"
+      echo "awaiting an answer: $hold"
+      exit 0
+    fi
     check
     if [ "$tests" = 1 ]; then
       [ -n "$(recorded_tests)" ] || die "no tests are recorded for $id: run fm-spec.sh tests first"

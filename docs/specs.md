@@ -39,7 +39,7 @@ The tests' approval is its own hold, `<task-id>-tests-approval`, whose revision 
 
 An approved test is the owner's statement of intent.
 The worker never weakens, deletes, skips or rewrites one to make it pass; a failing approved test means the code is wrong until the owner says otherwise.
-When one must change, the worker reports `needs-decision` keyed `test-change`, Quartermaster puts the question to the captain, and only after the captain agrees does the worker change the test and record it again with `fm-spec.sh tests <task-id> --amend "<why>" <test-file>...`.
+When one must change, the worker reports `needs-decision` keyed `test-change`, Quartermaster runs `fm-spec.sh request <task-id> --test-change --reason "<plain words>"`, which holds `<task-id>-test-change` with `Allow` and `Show me first` buttons (the reason is Quartermaster's, never the worker's raw text), and only after the captain agrees does the worker change the test and record it again with `fm-spec.sh tests <task-id> --amend "<why>" <test-file>...`.
 The amendment is logged in `tests.amendments` and shown on the Spec page, and Quartermaster says so when it reports the PR ready.
 
 `fm-spec.sh verify-tests <task-id>` compares each recorded file's committed content at `HEAD` with what the owner approved, naming each one that changed or vanished.
