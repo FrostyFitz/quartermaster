@@ -102,6 +102,26 @@ export function createReviews({ home, env, sendNote, receipts, holds, notifyDeci
     return { items, open: items.reduce((n, i) => n + i.decisionsOpen, 0) };
   }
 
+  // Which review item, if any, a held task backs: the Waiting page uses it to show that item's questions.
+  async function holdMap() {
+    const map = new Map();
+    let names = [];
+    try {
+      names = await readdir(root);
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+    }
+    for (const id of names.filter((n) => ID.test(n))) {
+      try {
+        const item = await load(id);
+        if (item.hold && item.questions?.length) map.set(item.hold, id);
+      } catch {
+        // One unreadable item must not hide the others.
+      }
+    }
+    return map;
+  }
+
   // Copy replies into responses.json the first time they show up, then serve the item from it.
   async function syncReplies(id, responses) {
     if (!responses.threads.some((t) => !t.reply)) return responses;
@@ -262,5 +282,5 @@ export function createReviews({ home, env, sendNote, receipts, holds, notifyDeci
     return { ok: true, ...(await closeQuestions(id, item, r)) };
   }
 
-  return { list, get, screen, ask, answer, answerQuestion, finishQuestions };
+  return { list, get, screen, ask, answer, answerQuestion, finishQuestions, holdMap };
 }

@@ -87,6 +87,9 @@ A click records that question's answer in `responses.json` and changes nothing e
 The held task closes through the keyed-answer path when the last question is answered, or when the captain presses Done for now (at least one answered).
 Its recorded answer is the short line `Answered N of M review questions`, naming the unanswered ids, because a recorded answer is capped at 512 characters.
 Quartermaster receives one note with every answered question and its words, and the full answers stay in `responses.json`.
+The Waiting on you page shows the same per-question buttons on the card of that held task, in place of its whole-task quick answers.
+A whole-task button request for such a task is refused, so no single click can close the task with questions left.
+Reply and Drop it stay on the card, since they are the captain closing the task in their own words.
 Publishing again keeps recorded answers for questions whose `id` is unchanged.
 
 ## What is on disk
