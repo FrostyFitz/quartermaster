@@ -309,6 +309,10 @@
       "audience": "operator-current"
     },
     {
+      "path": "docs/team-specs.md",
+      "audience": "operator-current"
+    },
+    {
       "path": "docs/scripts.md",
       "audience": "operator-current"
     },

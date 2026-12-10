@@ -269,3 +269,50 @@ export interface SpecItem extends SpecSummary {
   layout: { hash: string; order: string[] }; // diagrams.json as read; a rename or reorder names its hash
   legacy: { name: string; content: string }[]; // older Mermaid diagrams, read-only
 }
+
+// Team collaboration on specs (docs/team-specs.md). /api/team says whether this deck is a team member at all.
+export interface TeamStatus {
+  configured: boolean;
+  ready?: boolean;
+  problem?: string | null;
+  url?: string;
+  member?: string | null;
+  admin?: boolean;
+  lastSync?: string | null;
+  sync?: Record<string, { state: 'synced' | 'conflict' | 'withdrawn' | 'error'; detail: string; at: string }>;
+}
+export interface TeamSpecSummary {
+  owner: string;
+  task: string;
+  title: string;
+  project: string | null;
+  issue: string | null;
+  status: 'shared' | 'withdrawn';
+  rev: string;
+  states: { spec: SpecState; tests: TestsState };
+  commentCount: number;
+  updatedAt: string;
+}
+export interface TeamComment {
+  id: string;
+  author: string;
+  stage: 'spec' | 'tests';
+  text: string;
+  at: string;
+}
+export interface TeamSpecDetail {
+  owner: string;
+  task: string;
+  status: 'shared' | 'withdrawn';
+  rev: string;
+  bundle: {
+    title: string;
+    project: string | null;
+    issue: string | null;
+    files: { spec: string; testing: string; report: string };
+    diagrams: { id: string; title: string; content: string }[];
+    tests: { files: string[] };
+    states: { spec: SpecState; tests: TestsState };
+  };
+  comments: TeamComment[];
+}

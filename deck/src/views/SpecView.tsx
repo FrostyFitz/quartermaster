@@ -10,6 +10,7 @@ import { Link } from '../lib/router';
 import { ago } from '../lib/time';
 import type { SpecItem } from '../lib/types';
 import { Diagrams } from '../spec/Diagrams';
+import { TeamStrip } from '../spec/TeamStrip';
 import { SyncNotices, SyncStatus } from '../spec/SyncNotice';
 import { useSpecFile, type SpecFile } from '../spec/useSpecFile';
 import { SPEC_STATE, TESTS_STATE } from './SpecListView';
@@ -112,6 +113,7 @@ export function SpecView({ id }: { id: string }) {
         </Meta>
       )}
       <div className="mt-3 space-y-4">
+        <TeamStrip id={id} />
         <Pane title="Spec" hint="What changes, why, and how we will know it works. Markdown." file={spec} preview={<Markdown text={spec.text} />} />
         <Pane title="Unit testing" hint="Which unit tests this change needs and what each one proves, or N/A and the reason. The worker writes the tests first and you approve them before any implementation." file={testing} preview={<Markdown text={testing.text} />} />
         <Diagrams item={item} refresh={refresh} onUnsaved={onUnsaved} />

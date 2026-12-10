@@ -13,7 +13,7 @@ import type { SpecFile } from './useSpecFile';
 type Scene = Parameters<typeof convertToExcalidrawElements>[0];
 type Elements = ReturnType<typeof convertToExcalidrawElements>;
 
-const parse = (text: string): Elements => {
+export const parseScene = (text: string): Elements => {
   if (!text.trim()) return [];
   try {
     const d = JSON.parse(text);
@@ -32,7 +32,7 @@ export default function Canvas({ file }: { file: SpecFile }) {
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
   const shown = useRef<string | null>(null); // signature of the scene on screen
   const [initial] = useState(() => {
-    const elements = parse(file.text);
+    const elements = parseScene(file.text);
     shown.current = sig(elements);
     return { elements, appState: { viewBackgroundColor: '#ffffff' }, scrollToContent: true };
   });
@@ -41,7 +41,7 @@ export default function Canvas({ file }: { file: SpecFile }) {
   // The server's version changed under us (the agent edited it, or the captain took its side): show it.
   useEffect(() => {
     if (file.dirty) return; // the text is the captain's own draft
-    const els = parse(file.text);
+    const els = parseScene(file.text);
     if (!api.current || sig(els) === shown.current) return;
     shown.current = sig(els);
     api.current.updateScene({ elements: els });
