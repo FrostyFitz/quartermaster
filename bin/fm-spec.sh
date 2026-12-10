@@ -252,7 +252,6 @@ PY
     post="$dir/post"
     rm -rf "$post"
     mkdir -p "$post"
-    deck_url=$(sed 's/?.*//; s|/*$||' "$FM_HOME/state/deck/url" 2>/dev/null | head -1 || true)
     attach=()
     {
       printf '<!-- qm-spec:%s -->\n' "$id"
@@ -276,9 +275,6 @@ PY
         printf '\n\n### %s\n\n![%s](./%s.svg)' "$dtitle" "$dtitle" "$did"
       done < <(diagrams)
       printf '\n'
-      if [ -n "$deck_url" ]; then
-        printf '\nLive drawings, editable by the owner: %s/spec/%s\n' "$deck_url" "$id"
-      fi
     } >"$post/comment.md"
     cat "$post/comment.md"
     if [[ "$(meta issue)" =~ ^https://github\.com/([^/]+/[^/]+)/issues/([0-9]+)$ ]]; then

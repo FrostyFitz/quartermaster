@@ -164,6 +164,12 @@ export interface Decision {
   state: 'open' | 'closed' | 'gone' | 'unknown';
   chosen: { label: string; at: string } | null;
 }
+export interface Question {
+  id: string;
+  question: string;
+  options: { label: string; answer: string; recommended?: boolean }[];
+  chosen: { label: string; at: string } | null;
+}
 export interface Thread {
   id: string;
   at: string;
@@ -184,6 +190,8 @@ export interface ReviewItem {
   screens: { title: string; url: string }[];
   findings: Finding[];
   decisions: Decision[];
+  hold: { task: string; state: Decision['state'] } | null;
+  questions: Question[];
   threads: Thread[];
 }
 
