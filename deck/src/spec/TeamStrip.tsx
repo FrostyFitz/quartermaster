@@ -51,7 +51,6 @@ export function TeamStrip({ id }: { id: string }) {
         <div className="flex flex-wrap items-center gap-2">
           {status.data.ready && !shared && <Button disabled={busy} onClick={() => void act(`/api/specs/${encodeURIComponent(id)}/share`)}>Share with team</Button>}
           {shared && <Button variant="ghost" className="border border-border-strong" disabled={busy} onClick={() => void act(`/api/specs/${encodeURIComponent(id)}/unshare`)}>Stop sharing</Button>}
-          {sync?.state === 'conflict' && <Button disabled={busy} onClick={() => void act(`/api/team/sync/${encodeURIComponent(id)}/overwrite`)}>Overwrite the server copy</Button>}
           {mine && !confirming && <Button variant="ghost" className="border border-border-strong" disabled={busy} onClick={() => setConfirming(true)}><Trash2 size={15} aria-hidden />Delete from server</Button>}
           {mine && confirming && (
             <>

@@ -68,7 +68,9 @@ Comments never go to a worker directly, and they never approve anything: only th
 ## Conflicts
 
 The owner is the single writer, and every push names the server revision it started from.
-If the server copy changed some other way, such as an admin delete or a second machine, the strip shows Changed elsewhere and the deck stops pushing until the owner picks Overwrite the server copy.
+If the server copy changed some other way, such as an admin delete or a second machine, the strip shows Changed elsewhere and the push is refused.
+Nothing on the server is ever overwritten by a clash.
+The owner resolves it by choosing Delete from server and sharing again, or by stopping sharing.
 
 ## Auth model
 

@@ -107,17 +107,17 @@ export function createTeam({ home, env = {}, exec, bin, specs, sendNote }) {
   };
 
   async function push(task, mine) {
-    if (sync[task]?.state === 'conflict') return; // until the owner chooses (overwrite)
+    if (sync[task]?.state === 'conflict') return; // refused until the owner deletes the server copy or stops sharing; nothing here ever overwrites it
     const sv = mine.get(task);
     const rem = remembered.get(task);
-    if (rem && !sv) return setSync(task, 'conflict', 'The server copy was deleted by an admin. Overwrite to publish it again, or stop sharing.');
-    if (rem && sv.rev !== rem.rev) return setSync(task, 'conflict', 'This spec changed elsewhere on the server. Overwrite the server copy with this one, or stop sharing.');
+    if (rem && !sv) return setSync(task, 'conflict', 'The server copy was deleted by an admin. Share it again after deleting it here, or stop sharing.');
+    if (rem && sv.rev !== rem.rev) return setSync(task, 'conflict', 'This spec changed elsewhere on the server. Nothing was overwritten. Delete the server copy to publish this one, or stop sharing.');
     const bundle = await bundleOf(task);
     const hash = sha(bundle);
     if (!rem && sv) {
       // A fresh deck meeting a copy already on the server: the same content is adopted, anything else is a conflict.
       const cur = await api('GET', `/v1/specs/${encodeURIComponent(me.member)}/${encodeURIComponent(task)}`);
-      if (sha(cur.bundle) !== hash) return setSync(task, 'conflict', 'The server already holds a different copy of this spec. Overwrite it with this one, or stop sharing.');
+      if (sha(cur.bundle) !== hash) return setSync(task, 'conflict', 'The server already holds a different copy of this spec. Nothing was overwritten. Delete the server copy to publish this one, or stop sharing.');
       remembered.set(task, { rev: sv.rev, hash });
       if (sv.status === 'shared') return setSync(task, 'synced');
     }
@@ -129,7 +129,7 @@ export function createTeam({ home, env = {}, exec, bin, specs, sendNote }) {
       remembered.set(task, { rev: out.rev, hash });
       setSync(task, 'synced');
     } catch (e) {
-      if (e.status === 409) return setSync(task, 'conflict', 'This spec changed elsewhere on the server. Overwrite the server copy with this one, or stop sharing.');
+      if (e.status === 409) return setSync(task, 'conflict', 'This spec changed elsewhere on the server. Nothing was overwritten. Delete the server copy to publish this one, or stop sharing.');
       if (e.status === 400 || e.status === 413) {
         setSync(task, 'error', e.message);
         sync[task].hash = hash;
@@ -186,6 +186,8 @@ export function createTeam({ home, env = {}, exec, bin, specs, sendNote }) {
         } else if (mine.get(task)?.status === 'shared') {
           await api('POST', `/v1/specs/${encodeURIComponent(task)}/withdraw`);
           setSync(task, 'withdrawn');
+        } else if (sync[task]?.state === 'conflict') {
+          delete sync[task]; // not shared any more, so there is nothing left to clash
         }
       }
       lastError = null;
@@ -275,15 +277,5 @@ export function createTeam({ home, env = {}, exec, bin, specs, sendNote }) {
       await tick();
       return { ok: true };
     },
-    // The owner's choice after a conflict: keep this deck's copy and replace the server's.
-    overwrite: (task) => passthrough(async () => {
-      taskId(task);
-      const sv = (await api('GET', '/v1/specs')).items.find((i) => i.owner === me.member && i.task === task);
-      if (sv) remembered.set(task, { rev: sv.rev, hash: null });
-      else remembered.delete(task);
-      delete sync[task];
-      await tick();
-      return { ok: true, sync: sync[task] ?? null };
-    }),
   };
 }

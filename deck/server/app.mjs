@@ -105,8 +105,6 @@ async function teamRoute(team, req, res, url) {
     if (action === 'delete' && post) return json(res, 200, await team.remove(owner, task)), true;
     throw new HttpError(405, 'method not allowed');
   }
-  const sync = /^\/api\/team\/sync\/([^/]+)\/overwrite$/.exec(p);
-  if (sync && post) return json(res, 200, await team.overwrite(decodeURIComponent(sync[1]))), true;
   return false;
 }
 
