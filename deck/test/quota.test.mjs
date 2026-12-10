@@ -9,13 +9,17 @@ import { createQuota, shapeQuota } from '../server/quota.mjs';
 import { run } from '../server/records.mjs';
 
 const win = (id, label, kind, used, resetsAt) => ({ id, label, kind, percentUsed: used, percentRemaining: 100 - used, resetsAt, windowSeconds: 3600 });
+// Sample times are relative to now: quota-axi drops a window whose reset time has passed.
+const hoursAhead = (h) => new Date(Date.now() + h * 3_600_000).toISOString();
+const sessionResets = hoursAhead(3);
+const weekResets = hoursAhead(100);
 const snapshot = {
-  generatedAt: '2026-12-05T10:00:00.000Z',
+  generatedAt: new Date().toISOString(),
   schemaVersion: 3,
   providers: [{
     provider: 'claude', label: 'Claude', source: 'oauth', plan: 'max',
-    windows: [win('five_hour', 'session', 'session', 42, '2026-12-05T15:00:00+00:00'), win('seven_day', 'week', 'weekly', 7.4, '2026-12-12T13:00:00+00:00'), win('model:fable', 'Fable week', 'model', 80, '2026-12-12T13:00:00+00:00')],
-    state: { status: 'fresh', stale: false, sourcesTried: ['oauth-file'], refreshedAt: '2026-12-05T09:59:00.000Z' },
+    windows: [win('five_hour', 'session', 'session', 42, sessionResets), win('seven_day', 'week', 'weekly', 7.4, weekResets), win('model:fable', 'Fable week', 'model', 80, weekResets)],
+    state: { status: 'fresh', stale: false, sourcesTried: ['oauth-file'], refreshedAt: new Date().toISOString() },
   }],
 };
 const dir = mkdtempSync(join(tmpdir(), 'deck-quota-'));
@@ -47,7 +51,7 @@ describe('claude subscription usage', () => {
       assert.equal(q.available, true);
       assert.equal(q.plan, 'max');
       assert.deepEqual(q.windows.map((w) => [w.id, w.percentUsed]), [['five_hour', 42], ['seven_day', 7], ['model:fable', 80]]);
-      assert.equal(q.windows[0].resetsAt, '2026-12-05T15:00:00+00:00');
+      assert.equal(q.windows[0].resetsAt, sessionResets);
     } finally {
       await deck.close();
     }
