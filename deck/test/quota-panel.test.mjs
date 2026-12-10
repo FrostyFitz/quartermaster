@@ -5,22 +5,23 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { before, describe, test } from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
 let html;
 before(async () => {
-  const out = join(mkdtempSync(join(tmpdir(), 'deck-quota-panel-')), 'panel.mjs');
+  const out = join(mkdtempSync(join(tmpdir(), 'deck-quota-panel-')), 'panel.cjs');
   await build({
     stdin: {
       contents: "import { createElement } from 'react'; import { renderToStaticMarkup } from 'react-dom/server'; import { QuotaView } from './QuotaPanel'; export const html = (props) => renderToStaticMarkup(createElement(QuotaView, props));",
       resolveDir: fileURLToPath(new URL('../src/components', import.meta.url)),
       loader: 'tsx',
     },
-    bundle: true, platform: 'node', format: 'esm', jsx: 'automatic', outfile: out, logLevel: 'silent',
+    bundle: true, platform: 'node', format: 'cjs', jsx: 'automatic', outfile: out, logLevel: 'silent',
     nodePaths: [fileURLToPath(new URL('../node_modules', import.meta.url))],
   });
-  ({ html } = await import(pathToFileURL(out).href));
+  ({ html } = createRequire(import.meta.url)(out));
 });
 
 const soon = new Date(Date.now() + 3 * 3_600_000).toISOString();
@@ -49,7 +50,7 @@ describe('QuotaView', () => {
     const line = (reason) => html({ loading: false, data: { available: false, reason } });
     assert.match(line('signed_out'), /Sign in to Claude/);
     assert.match(line('rate_limited'), /rate limited/);
-    assert.match(line('plan_limits_unreadable'), /Plan limits can.t be read for this login/);
+    assert.match(line('plan_limits_unreadable'), /Plan limits can(?:'|&#x27;)t be read for this login/);
     assert.match(line('no_limits'), /No plan limits on this account/);
     assert.match(line('error'), /Usage unavailable/);
     for (const r of ['signed_out', 'rate_limited', 'plan_limits_unreadable', 'no_limits']) assert.doesNotMatch(line(r), /Usage unavailable/);
