@@ -81,7 +81,8 @@ Otherwise, once approval arrives, write only the unit tests `testing.md` promise
 - On a `needs-decision` keyed `tests-approval`, run `fm-spec.sh request <task-id> --tests`.
   It holds `<task-id>-tests-approval` with an Approve tests button on the same deck pages; tell the captain the tests are ready, then follow `captain-hold-lifecycle`.
   When the answer arrives (a note about `<task-id>-tests-approval`), steer with `fm-send` and `--resolve-key tests-approval`: the tests are approved, implement.
-- On a `needs-decision` keyed `test-change`, put the worker's question to the captain as a held decision (`captain-hold-lifecycle`).
+- On a `needs-decision` keyed `test-change`, run `fm-spec.sh request <task-id> --test-change --reason "<plain words>"`, with the reason written by you in the captain's terms and never the worker's raw text.
+  It holds `<task-id>-test-change` with Allow and Show me first buttons, and the deck then hides the worker's raw question; follow `captain-hold-lifecycle`.
   Steer the worker to change the test only after the captain says yes, and quote their words so the worker can pass them to `--amend`.
 - On a note beginning "Spec feedback for task <task-id> (unit tests", relay it the same way: revise the tests, record again, wait again.
 - Before reporting a PR ready, read `tests.amendments` in `spec.json`; when approved tests were amended, say so with the reasons.
