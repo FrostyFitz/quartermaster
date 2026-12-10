@@ -1,0 +1,3 @@
+not ok - a second consecutive failed poll woke: contributions: observation unavailable for https://github.com/o/r/pull/8
+not ok - the second consecutive failure woke: contributions: observation unavailable for https://github.com/o/r/pull/8
+not ok - a genuine forge failure past the deadline was swallowed on the fourth poll: 

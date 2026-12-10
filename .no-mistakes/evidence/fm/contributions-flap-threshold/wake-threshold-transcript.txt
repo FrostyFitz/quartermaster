@@ -1,0 +1,17 @@
+== target 2760bf5 (threshold 4) ==
+poll 1 (forge HTTP 502) fail_count=1 stdout: <silent>
+poll 2 (forge HTTP 502) fail_count=2 stdout: <silent>
+poll 3 (forge HTTP 502) fail_count=3 stdout: <silent>
+poll 4 (forge HTTP 502) fail_count=4 stdout: contributions: observation unavailable for https://github.com/o/r/pull/8
+poll 5 (forge HTTP 502) fail_count=5 stdout: <silent>
+poll 6 (forge HTTP 502) fail_count=6 stdout: <silent>
+poll 7 (forge recovered) fail_count=null stdout: <silent>
+
+== base 262c664 (threshold 2) ==
+poll 1 (forge HTTP 502) fail_count=1 stdout: <silent>
+poll 2 (forge HTTP 502) fail_count=2 stdout: contributions: observation unavailable for https://github.com/o/r/pull/8
+poll 3 (forge HTTP 502) fail_count=3 stdout: <silent>
+poll 4 (forge HTTP 502) fail_count=4 stdout: <silent>
+poll 5 (forge HTTP 502) fail_count=5 stdout: <silent>
+poll 6 (forge HTTP 502) fail_count=6 stdout: <silent>
+poll 7 (forge recovered) fail_count=null stdout: <silent>
