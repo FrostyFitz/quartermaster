@@ -830,6 +830,85 @@ test_hold_options_are_stored_exposed_and_cleared_on_answer() {
   pass "hold options are stored, exposed in the snapshot, and cleared on answer"
 }
 
+# open-many answers many `open --distinguish-absent` questions from one backlog
+# listing: `<id><TAB>open|closed|gone`, where a row missing from the live
+# backlog is closed when done-archive.md records it as answered, else gone.
+archive_fixture() {  # <home> <id> <mode>
+  mkdir -p "$1/data"
+  [ -e "$1/data/done-archive.md" ] || printf '# Archive\n' > "$1/data/done-archive.md"
+  cat >> "$1/data/done-archive.md" <<EOF
+
+## Archived 2026-12-11
+- [x] $2 - Approve spec: Sample (repo: sample) (kind: captain) (done 2026-12-11) (hold: Review it.) (hold-kind: captain)
+  Resolution recorded by fm-captain-hold.
+  Decision digest: 0000000000000000000000000000000000000000000000000000000000000000
+  Resolution mode: $3
+
+  Captain decision:
+  Captain answered this call through the Quartermaster deck.
+  Task: $2
+  Answer: Spec approved (revision aaaaaaaaaaaa). Start the implementation.
+
+  Origin: sample-origin
+
+EOF
+}
+
+test_open_many_reports_each_live_hold_state() {
+  local home out
+  home=$(make_home open-many-live)
+  run_captain "$home" hold om-open --title "Open call" --reason "waiting" --repo sample >/dev/null \
+    || fail "could not hold the open call"
+  run_captain "$home" hold om-closed --title "Closed call" --reason "waiting" --repo sample >/dev/null \
+    || fail "could not hold the call to close"
+  printf 'Captain said yes.\n' > "$home/yes.txt"
+  run_captain "$home" answer om-closed --decision-file "$home/yes.txt" >/dev/null || fail "could not answer the call"
+  out=$(run_captain "$home" open-many om-open om-closed om-never 2>/dev/null)
+  assert_equals "$(printf 'om-open\topen\nom-closed\tclosed\nom-never\tgone')" "$out" \
+    "open-many did not report open, closed and gone for a live held row, an answered row and an unknown row"
+  pass "open-many reports live held, answered and unknown rows"
+}
+
+test_open_many_treats_an_archived_answer_as_closed() {
+  local home out
+  home=$(make_home open-many-archived-answered)
+  archive_fixture "$home" om-archived answered
+  out=$(run_captain "$home" open-many om-archived 2>/dev/null)
+  assert_equals "$(printf 'om-archived\tclosed')" "$out" \
+    "an approval archived as answered was not reported closed"
+  pass "open-many reports an archived answered approval as closed"
+}
+
+test_open_many_does_not_treat_a_released_archive_entry_as_answered() {
+  local home out
+  home=$(make_home open-many-archived-released)
+  archive_fixture "$home" om-released released
+  archive_fixture "$home" om-answered answered
+  out=$(run_captain "$home" open-many om-released om-answered 2>/dev/null)
+  assert_equals "$(printf 'om-released\tgone\nom-answered\tclosed')" "$out" \
+    "a released archive entry was reported as an answered approval, or its neighbour was lost"
+  pass "open-many keeps a released archive entry gone"
+}
+
+test_open_many_makes_one_listing_call_for_any_number_of_ids() {
+  local home fb out calls
+  home=$(make_home open-many-one-call)
+  fb="$home/fakebin"
+  run_captain "$home" hold om-one --title "One" --reason "waiting" --repo sample >/dev/null || fail "could not hold"
+  cat > "$fb/tasks-axi" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$1" >> "$AXI_LOG"
+exec "$REAL_TASKS_AXI" "$@"
+EOF
+  chmod +x "$fb/tasks-axi"
+  : > "$home/axi.log"
+  out=$(AXI_LOG="$home/axi.log" run_captain "$home" open-many om-one om-two om-three om-four om-five 2>/dev/null)
+  assert_contains "$out" "om-one	open" "open-many did not answer the held row"
+  calls=$(sort "$home/axi.log" | uniq -c | tr -s ' ' | tr '\n' ';')
+  assert_equals " 1 list;" "$calls" "open-many did not read the backlog with exactly one tasks-axi list call"
+  pass "open-many reads the backlog once however many ids it is given"
+}
+
 test_answer_records_and_closes() {
   local home id json show
   home=$(make_home answer-close)
@@ -4116,3 +4195,7 @@ test_verify_resolves_a_pre_collapse_key_through_its_derived_marker
 test_captain_hold_mutations_address_the_beads_backend
 test_hold_creates_a_captain_row_when_beads_requires_due_without_custom_type
 test_hold_options_are_stored_exposed_and_cleared_on_answer
+test_open_many_reports_each_live_hold_state
+test_open_many_treats_an_archived_answer_as_closed
+test_open_many_does_not_treat_a_released_archive_entry_as_answered
+test_open_many_makes_one_listing_call_for_any_number_of_ids

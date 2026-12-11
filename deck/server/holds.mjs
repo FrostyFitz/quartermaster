@@ -5,38 +5,71 @@
 import { HttpError, run } from './records.mjs';
 
 const OPEN_TTL_MS = 5_000;
-// A list asks about every item's decisions at once; this many lookup processes at a time keeps that quick without a spawn storm.
-const MAX_LOOKUPS = 8;
+// Lookups made within this window go out as one `open-many` process, so a list costs one lookup however long it is.
+const BATCH_MS = 15;
+// A command line holds this many task ids at most; a longer list goes out as several batches.
+const MAX_BATCH = 200;
 
-export function createHolds({ bin, env, exec = run }) {
-  // Is the captain-held task still open? 0 open, 1 closed, 3 gone, else unknown.
-  const openCache = new Map();
-  let running = 0;
-  const waiting = [];
-  async function lookup(task) {
-    if (running >= MAX_LOOKUPS) await new Promise((go) => waiting.push(go));
-    running += 1;
+export function createHolds({ bin, env, exec = run, ttlMs = OPEN_TTL_MS }) {
+  // Is the captain-held task still open? 'open', 'closed', 'gone' (no longer in the backlog, and not archived as answered), else 'unknown'.
+  // A value older than ttlMs is still returned at once while a fresh one is fetched, so a slow lookup never blanks a page.
+  const cache = new Map(); // task -> { at, value }
+  const inflight = new Map(); // task -> Promise<value>, one per task while a lookup is out or queued
+  let queued = new Map(); // task -> resolve
+  let timer = null;
+
+  async function lookup(tasks) {
+    let found = new Map();
     try {
-      return await exec(bin('fm-captain-hold.sh'), ['open', task, '--distinguish-absent'], { env, timeout: 20_000 });
-    } finally {
-      running -= 1;
-      waiting.shift()?.();
+      const out = await exec(bin('fm-captain-hold.sh'), ['open-many', ...tasks], { env, timeout: 20_000 });
+      found = new Map(out.split('\n').map((l) => l.split('\t')).filter((p) => p.length === 2));
+    } catch {
+      /* each task below becomes unknown, or keeps its last known value */
+    }
+    return new Map(
+      tasks.map((t) => {
+        const v = found.get(t);
+        const known = v === 'open' || v === 'closed' || v === 'gone';
+        const value = known ? v : (cache.get(t)?.value ?? 'unknown');
+        cache.set(t, { at: known ? Date.now() : 0, value });
+        return [t, value];
+      }),
+    );
+  }
+
+  function flush() {
+    timer = null;
+    const batch = queued;
+    queued = new Map();
+    const tasks = [...batch.keys()];
+    for (let i = 0; i < tasks.length; i += MAX_BATCH) {
+      const part = tasks.slice(i, i + MAX_BATCH);
+      const done = lookup(part);
+      for (const t of part) done.then((values) => batch.get(t)(values.get(t)));
     }
   }
-  function state(task) {
-    const hit = openCache.get(task);
-    if (hit && Date.now() - hit.at < OPEN_TTL_MS) return hit.p;
-    const p = lookup(task)
-      .then(() => 'open')
-      .catch((e) => (e.code === 1 ? 'closed' : e.code === 3 ? 'gone' : 'unknown'));
-    openCache.set(task, { at: Date.now(), p });
+
+  function fetchFresh(task) {
+    if (inflight.has(task)) return inflight.get(task);
+    const p = new Promise((resolve) => queued.set(task, resolve));
+    inflight.set(task, p);
+    p.then(() => inflight.delete(task));
+    timer ??= setTimeout(flush, BATCH_MS);
     return p;
+  }
+
+  function state(task) {
+    const hit = cache.get(task);
+    if (hit && Date.now() - hit.at < ttlMs) return Promise.resolve(hit.value);
+    const fresh = fetchFresh(task);
+    return hit && hit.value !== 'unknown' ? Promise.resolve(hit.value) : fresh; // stale but known: answer now, the refresh lands in the cache
   }
 
   /** Close `task` with `answer` (one line); `mode` is 'done' or 'release'. Throws 409/502 when it is not recorded. */
   async function record({ task, answer, label, mode = 'done', source }) {
+    cache.delete(task);
     if ((await state(task)) !== 'open') {
-      openCache.delete(task);
+      cache.delete(task);
       throw new HttpError(409, 'this decision is no longer open');
     }
     const line = [task, answer, label, mode === 'release' ? 'release' : 'done'].join('\t');
@@ -46,7 +79,7 @@ export function createHolds({ bin, env, exec = run }) {
     } catch (e) {
       throw new HttpError(502, `answer not recorded: ${(e.stdout || e.message).trim().slice(0, 300)}`);
     }
-    openCache.delete(task);
+    cache.delete(task);
     if (!out.includes(`closed: ${task}`)) throw new HttpError(409, `answer not recorded: ${out.trim().slice(0, 300)}`);
   }
 

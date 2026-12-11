@@ -370,6 +370,36 @@ describe('spec pages', () => {
     assert.match(JSON.stringify(notes[0]), /description\.md/);
   });
 
+  // A spec's approvals whose holds have aged out of the live backlog: the archive is the only record left.
+  describe('approvals that left the live backlog', () => {
+    const archived = (task, mode) => `\n## Archived 2026-12-11\n- [x] ${task} - Approve (repo: webapp) (kind: captain) (done 2026-12-11) (hold-kind: captain)\n  Resolution recorded by fm-captain-hold.\n  Resolution mode: ${mode}\n\n  Captain decision:\n  Task: ${task}\n  Answer: Approved.\n\n  Origin: ${task}\n`;
+    const gone = (id, archive = '') => {
+      const d = join(ctx.fixture.home, 'data', id, 'spec');
+      mkdirSync(d, { recursive: true });
+      writeFileSync(join(d, 'spec.json'), JSON.stringify({ schema: 'qm-spec.v1', task: id, title: id, project: 'webapp', decision: `${id}-spec-approval`, tests_decision: `${id}-tests-approval`, tests: { files: { 'a.test': 'x' } } }));
+      writeFileSync(join(d, 'spec.md'), `# ${id}\n`);
+      writeFileSync(join(d, 'testing.md'), 'A test.\n');
+      if (archive) writeFileSync(join(ctx.fixture.home, 'data', 'done-archive.md'), `# Archive\n${archive}`);
+    };
+    const shown = async (id) => {
+      const one = await (await ctx.get(`/api/specs/${id}`)).json();
+      const row = (await (await ctx.get('/api/specs')).json()).items.find((i) => i.id === id);
+      return { spec: one.state, tests: one.tests.state, listSpec: row.state, listTests: row.tests.state };
+    };
+
+    test('a spec and its tests whose approvals are archived as answered show approved', async () => {
+      gone('arch-yes', archived('arch-yes-spec-approval', 'answered') + archived('arch-yes-tests-approval', 'answered'));
+      assert.deepEqual(await shown('arch-yes'), { spec: 'approved', tests: 'approved', listSpec: 'approved', listTests: 'approved' });
+    });
+
+    test('a spec whose approval is archived as released, or was never recorded, shows draft', async () => {
+      gone('arch-no', archived('arch-no-spec-approval', 'released') + archived('arch-no-tests-approval', 'released'));
+      assert.deepEqual(await shown('arch-no'), { spec: 'draft', tests: 'draft', listSpec: 'draft', listTests: 'draft' });
+      gone('arch-never');
+      assert.deepEqual(await shown('arch-never'), { spec: 'draft', tests: 'draft', listSpec: 'draft', listTests: 'draft' });
+    });
+  });
+
   test('ids that are not specs are plain 404s', async () => {
     assert.equal((await ctx.get('/api/specs/nope')).status, 404);
     assert.equal((await ctx.get('/api/specs/..%2Fetc')).status, 404);

@@ -32,6 +32,8 @@
 #   fm-captain-hold.sh complete <origin-id> (--none | <task-id>...)
 #   fm-captain-hold.sh verify <origin-id>
 #   fm-captain-hold.sh open <task-id> [--identity] [--distinguish-absent]
+#   fm-captain-hold.sh open-many <task-id>...
+#   fm-captain-hold.sh archived <task-id>
 #   fm-captain-hold.sh diverged
 #   fm-captain-hold.sh reconcile list
 #   fm-captain-hold.sh reconcile close <task-id> --evidence-file <path>
@@ -180,6 +182,25 @@
 # successive calls on one task id: re-holding released work starts a new
 # lifecycle without necessarily touching the task's status log, so a consumer
 # that bounds repeated work per call cannot use the task id alone.
+# `open-many` asks `open --distinguish-absent` for many tasks at once, for a list
+# that would otherwise start one process per task: one `tasks-axi list` and at
+# most one read of the done archive, however many ids. It prints
+# `<task-id><TAB>open|closed|gone` per id, in the order given, and exits 2 with
+# nothing printed when the backlog cannot be read. `open` means an open captain
+# call, `closed` a row that is not one (done, or not held), and `gone` a row
+# this home no longer carries. A row aged out of the live backlog into
+# done-archive.md is `closed` when its archive entry records `Resolution mode:
+# answered` and `gone` otherwise, so an answered approval stays provable after
+# the backlog's done_keep window drops it. Like `diverged` it is a read-only
+# listing, so it skips the mutation-oriented compatibility probes.
+#
+# `archived` reads one task's newest entry in done-archive.md, for a caller that
+# needs the recorded answer of a hold that aged out of the live backlog: exit 0
+# and the entry's text when it records `Resolution mode: answered`, 1 when it
+# was archived any other way, 3 when the archive holds no entry for it, 2 when
+# the archive cannot be read. It is the single owner of "archived as answered"
+# that `open-many` also applies.
+#
 # bin/fm-teardown.sh asks it before its automatic
 # backlog close and, on 0, returns the row to Queued with its deliverable
 # recorded instead (bin/fm-backlog-transition-lib.sh owns that transition), so
@@ -1980,6 +2001,79 @@ command_open() {  # <task-id> [--identity] [--distinguish-absent]
   exit 2
 }
 
+command_archived() {  # <task-id>
+  local id=${1:-} data entry
+  { [ "$#" -eq 1 ] && case "$id" in ''|*[!A-Za-z0-9._-]*) false ;; esac; } || { usage >&2; exit 2; }
+  data=$(fm_backlog_data_absolute "$DATA") \
+    || { printf 'fm-captain-hold: data directory cannot be resolved: %s\n' "$DATA" >&2; exit 2; }
+  [ -e "$data/done-archive.md" ] || return 3
+  [ -r "$data/done-archive.md" ] || { printf 'fm-captain-hold: the done archive cannot be read\n' >&2; exit 2; }
+  entry=$(awk -v id="$id" '
+    /^- \[/ || /^## / { on = 0 }
+    index($0, "- [x] " id " - ") == 1 { on = 1; text = "" }
+    on { text = text $0 "\n"; last = text }
+    END { printf "%s", last }
+  ' "$data/done-archive.md")
+  [ -n "$entry" ] || return 3
+  case "$entry" in
+    *$'\n'"  Resolution mode: answered"$'\n'*) printf '%s' "$entry"; return 0 ;;
+  esac
+  return 1
+}
+
+# Many `open --distinguish-absent` answers from one listing (see the header).
+command_open_many() {  # <task-id>...
+  local id data root backend file archive listing
+  [ "$#" -gt 0 ] || { usage >&2; exit 2; }
+  for id in "$@"; do
+    case "$id" in
+      ''|*[!A-Za-z0-9._-]*)
+        printf 'fm-captain-hold: task id must be a non-empty privacy-safe slug: %s\n' "$id" >&2
+        exit 2
+        ;;
+    esac
+  done
+  data=$(fm_backlog_data_absolute "$DATA") \
+    || { printf 'fm-captain-hold: data directory cannot be resolved: %s\n' "$DATA" >&2; exit 2; }
+  root=$(fm_backlog_root "$data") \
+    || { printf 'fm-captain-hold: %s\n' "$FM_BACKLOG_TRANSITION_ERROR" >&2; exit 2; }
+  backend=$(fm_tasks_axi_backend_resolve "$root") || exit 2
+  archive=/dev/null
+  if [ "$backend" = markdown ]; then
+    file=$(fm_backlog_file "$data") \
+      || { printf 'fm-captain-hold: %s\n' "$FM_BACKLOG_TRANSITION_ERROR" >&2; exit 2; }
+    if [ ! -e "$file" ] && [ ! -L "$file" ]; then
+      printf '%s\tgone\n' "$@"
+      return 0
+    fi
+    [ ! -r "$data/done-archive.md" ] || archive=$data/done-archive.md
+  fi
+  command -v tasks-axi >/dev/null 2>&1 || { printf 'fm-captain-hold: tasks-axi is required\n' >&2; exit 2; }
+  listing=$(fm_backlog_row_list "$data" --fields hold_kind --limit 100000) \
+    || { printf 'fm-captain-hold: %s\n' "$(printf '%s\n' "$listing" | sed -n '1p')" >&2; exit 2; }
+  # Rows read only the first two fields and the last: both ends are slugs, so a quoted title with commas cannot shift them.
+  printf '%s\n' "$listing" | awk -v ids="$*" '
+    FNR == NR {
+      if ($0 ~ /^  [A-Za-z0-9._-]+,/) {
+        n = split($0, f, ",")
+        id = f[1]; sub(/^ +/, "", id)
+        live[id] = (f[2] != "done" && f[n] == "captain") ? "open" : "closed"
+      }
+      next
+    }
+    /^- \[/ { cur = ""; if (match($0, /^- \[.\] [A-Za-z0-9._-]+ /)) { cur = substr($0, 7, RLENGTH - 7) } }
+    /^## / { cur = "" }
+    cur != "" && /^  Resolution mode: answered/ { answered[cur] = 1 }
+    END {
+      m = split(ids, want, " ")
+      for (i = 1; i <= m; i++) {
+        id = want[i]
+        print id "\t" ((id in live) ? live[id] : (id in answered) ? "closed" : "gone")
+      }
+    }
+  ' - "$archive"
+}
+
 case "${1:-}" in
   hold) shift; command_hold "$@" ;;
   answer) shift; command_answer "$@" ;;
@@ -1991,6 +2085,8 @@ case "${1:-}" in
   complete) shift; command_complete "$@" ;;
   verify) shift; command_verify "$@" ;;
   open) shift; command_open "$@" ;;
+  open-many) shift; command_open_many "$@" ;;
+  archived) shift; command_archived "$@" ;;
   diverged) shift; command_diverged "$@" ;;
   reconcile) shift; command_reconcile "$@" ;;
   -h|--help) usage ;;

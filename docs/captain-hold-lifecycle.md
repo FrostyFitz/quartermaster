@@ -633,3 +633,11 @@ To refresh this record, run:
 - `bin/fm-lint.sh`.
 
 After a lavish-axi upgrade, run `FM_BEARINGS_LAVISH_LIVE=1 tests/fm-bearings-board-lavish-live-e2e.test.sh`.
+
+## Many hold states from one read
+
+`bin/fm-captain-hold.sh open-many <task-id>...` answers the `open --distinguish-absent` question for many tasks from one `tasks-axi list` and at most one read of `done-archive.md`, so a list page never starts a process per task.
+It prints `<task-id><TAB>open|closed|gone` per id.
+A task that has aged out of the live backlog is `closed` when its archive entry records `Resolution mode: answered`, and `gone` otherwise, which keeps an answered approval provable after the backlog's `done_keep` window drops it.
+The deck's Spec and Review pages read hold states only through this command (`deck/server/holds.mjs` gathers one batch per moment and keeps the last known state while a refresh runs).
+`bin/fm-captain-hold.sh archived <task-id>` prints that archive entry when it records an answer, so a caller that needs the answer text, such as `bin/fm-spec.sh` deciding whether the owner approved the tests, reads it from the same owner instead of parsing the archive itself.
