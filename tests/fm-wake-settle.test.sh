@@ -279,6 +279,43 @@ test_no_other_deck_answer_shape_settles() {
   pass "settle: no deck note other than a dropped answer settles"
 }
 
+# Main may present rows (leaving a presented-rows record) before the host's
+# settler closes the same rows. The settler's acknowledgement must retire that
+# record too, or the guard keeps telling main a presented row awaits
+# acknowledgement for a row that no longer exists.
+test_settling_rows_main_already_presented_retires_the_presented_record() {
+  local dir state
+  dir=$(make_case presented-then-settled)
+  state="$dir/state"
+  printf 'window=test:fm-x\nkind=ship\n' > "$state/x.meta"
+  append_wake "$state" check rearm-resurface 'check: rearm-resurface'
+  FM_STATE_OVERRIDE="$state" "$ROOT/bin/fm-wake-drain.sh" >/dev/null 2>&1 || fail "drain failed"
+  [ -s "$state/.main-presented-rows" ] || fail "the drain recorded no presented rows, so this case proves nothing"
+  FM_STATE_OVERRIDE="$state" "$ROOT/bin/fm-guard.sh" 2>"$dir/before.err" >/dev/null || true
+  grep -Fq 'presented wake row(s) await acknowledgement' "$dir/before.err" \
+    || fail "guard did not report the presented row before the settle, so the after check is vacuous"
+  settle "$dir" >/dev/null || fail "the presented row must settle"
+  [ "$(queued "$dir")" -eq 0 ] || fail "the settled row stayed queued"
+  [ ! -s "$state/.main-presented-rows" ] || fail "the settled row's presented record survived the acknowledgement"
+  FM_STATE_OVERRIDE="$state" "$ROOT/bin/fm-guard.sh" 2>"$dir/after.err" >/dev/null || true
+  ! grep -Fq 'await acknowledgement' "$dir/after.err" || fail "guard still reports rows awaiting acknowledgement after the settle"
+  pass "settle: acknowledging rows main already presented retires their presented record"
+}
+
+# With no presented record at all (the host settled the row before main ever saw
+# it) the settle still acknowledges and exits clean.
+test_settling_rows_main_never_presented_needs_no_presented_record() {
+  local dir state
+  dir=$(make_case never-presented)
+  state="$dir/state"
+  append_wake "$state" check rearm-resurface 'check: rearm-resurface'
+  [ ! -e "$state/.main-presented-rows" ] || fail "fixture already had a presented record"
+  settle "$dir" >"$dir/settle.out" 2>&1 || fail "settle failed without a presented record: $(cat "$dir/settle.out")"
+  grep -q '^settled 1 row' "$dir/settle.out" || fail "settle did not report the row: $(cat "$dir/settle.out")"
+  [ "$(queued "$dir")" -eq 0 ] || fail "the row stayed queued"
+  pass "settle: rows main never presented settle without a presented record"
+}
+
 test_settles_a_bare_rearm_resurface_but_never_an_empty_queue
 test_settles_a_merge_landed_row_only_for_a_torn_down_task
 test_settles_an_inactive_outcome_only_for_an_already_presented_pr
@@ -291,3 +328,5 @@ test_cleanup_refusal_keeps_the_row_and_never_forces
 test_cleanup_is_bounded
 test_a_dropped_deck_answer_settles_only_with_no_live_worker
 test_no_other_deck_answer_shape_settles
+test_settling_rows_main_already_presented_retires_the_presented_record
+test_settling_rows_main_never_presented_needs_no_presented_record
