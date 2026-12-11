@@ -173,6 +173,8 @@ cat >"$STUB" <<'EOF'
 case "$1" in
   hold) printf '%s\n' "$*" >>"$HOLD_LOG"; : >"$HOLD_STATE/$2" ;;
   open) [ -e "$HOLD_STATE/$2.gone" ] && exit 3; [ -e "$HOLD_STATE/$2" ] ;;
+  # A hold that aged out of the live backlog: its archive entry is "$2.archived" (0), "$2.archived.other" means archived another way (1), none is 3.
+  archived) [ -e "$HOLD_STATE/$2.archived" ] || exit 3; [ -e "$HOLD_STATE/$2.archived.other" ] && exit 1; cat "$HOLD_STATE/$2.archived" ;;
 esac
 EOF
 chmod +x "$STUB"
@@ -298,6 +300,20 @@ msg=$(vt) || fail "verify-tests refused tests whose hold closed as approved"
 touch "$HOLD_STATE/demo-task-tests-approval-2.gone"
 vt >/dev/null 2>&1 && fail "verify-tests accepted tests whose approval hold is missing"
 rm -f "$HOLD_STATE"/*.gone
+# An approval that aged out of the live backlog is still an approval when the archive records the Approve tests answer.
+archive_entry() { printf -- '- [x] %s - Approve tests: Demo (kind: captain)\n  Resolution recorded by fm-captain-hold.\n  Resolution mode: answered\n\n  Captain decision:\n  Answer: ok\n  Answer as shown to the captain: %s\n' "$1" "$2" >"$HOLD_STATE/$1.archived"; }
+touch "$HOLD_STATE/demo-task-tests-approval-2.gone"
+archive_entry demo-task-tests-approval-2 'Chose “Approve tests”'
+vt >/dev/null 2>&1 || fail "verify-tests refused tests whose approval is archived as answered with Approve tests"
+in_repo env FM_HOME="$HOME_DIR" "$SPEC" tests demo-task --amend "archived approval still allows an amendment" tests/a.test tests/b.test >/dev/null 2>&1 || fail "tests --amend refused tests whose approval is archived as answered with Approve tests"
+archive_entry demo-task-tests-approval-2 'Approve spec'
+vt >/dev/null 2>&1 && fail "verify-tests accepted an archived answer that was not Approve tests"
+archive_entry demo-task-tests-approval-2 'Approve tests'
+touch "$HOLD_STATE/demo-task-tests-approval-2.archived.other"
+vt >/dev/null 2>&1 && fail "verify-tests accepted an approval archived another way"
+rm -f "$HOLD_STATE"/*.gone "$HOLD_STATE"/*.archived "$HOLD_STATE"/*.archived.other
+pass "fm-spec.sh reads an archived approval through fm-captain-hold: answered with Approve tests counts, anything else does not"
+
 msg=$(cd "$REPO" && env -u FM_HOME FM_ROOT_OVERRIDE="$HOME_DIR" FM_CAPTAIN_HOLD_OVERRIDE="$STUB" "$SPEC" verify-tests demo-task --if-spec 2>&1) || fail "verify-tests --if-spec failed under FM_ROOT_OVERRIDE: $msg"
 case "$msg" in *"no spec"*) fail "verify-tests --if-spec ignored FM_ROOT_OVERRIDE and found no spec: $msg" ;; esac
 pass "fm-spec.sh treats a missing approval hold as unapproved and honours FM_ROOT_OVERRIDE"
@@ -308,3 +324,38 @@ python3 "$ROOT/bin/fm-spec-render.py" "$TMP_ROOT/bad.excalidraw" "$TMP_ROOT/bad.
 grep -q 'not an Excalidraw scene' "$TMP_ROOT/err" || fail "the renderer gave no reason"
 [ -e "$TMP_ROOT/bad.svg" ] && fail "the renderer left an image behind for a bad scene"
 pass "fm-spec-render.py refuses what is not a scene"
+
+# fm-captain-hold.sh archived (the real script) reads a task's archive entry: 0 with the entry when answered, 1 when archived another way, 3 when absent.
+AH="$TMP_ROOT/archive-home"
+mkdir -p "$AH/data"
+cat >"$AH/data/done-archive.md" <<'ARCH'
+# Archive
+
+## Archived 2026-12-11
+- [x] arch-answered - Approve tests: Sample (kind: captain) (hold-kind: captain)
+  Resolution recorded by fm-captain-hold.
+  Resolution mode: answered
+
+  Captain decision:
+  Answer as shown to the captain: Approve tests
+
+- [x] arch-released - Approve tests: Other (kind: captain) (hold-kind: captain)
+  Resolution recorded by fm-captain-hold.
+  Resolution mode: released
+
+  Captain decision:
+  Answer as shown to the captain: Approve tests
+
+ARCH
+arc() { FM_HOME="$AH" "$ROOT/bin/fm-captain-hold.sh" archived "$1"; }
+out=$(arc arch-answered) || fail "archived refused an entry archived as answered"
+case "$out" in *"Answer as shown to the captain: Approve tests"*) ;; *) fail "archived did not print the answered entry: $out" ;; esac
+case "$out" in *arch-released*|*"Other"*) fail "archived leaked the neighbouring entry: $out" ;; esac
+rc=0; arc arch-released >/dev/null 2>&1 || rc=$?
+[ "$rc" = 1 ] || fail "archived exit $rc for an entry archived as released (wanted 1)"
+rc=0; arc arch-missing >/dev/null 2>&1 || rc=$?
+[ "$rc" = 3 ] || fail "archived exit $rc for a task the archive does not hold (wanted 3)"
+mkdir -p "$TMP_ROOT/no-archive-home/data"
+rc=0; FM_HOME="$TMP_ROOT/no-archive-home" "$ROOT/bin/fm-captain-hold.sh" archived arch-answered >/dev/null 2>&1 || rc=$?
+[ "$rc" = 3 ] || fail "archived exit $rc with no archive file at all (wanted 3)"
+pass "fm-captain-hold.sh archived answers 0 for an answered entry, 1 for another resolution, 3 for none"

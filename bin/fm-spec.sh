@@ -116,8 +116,8 @@ testing_state() {
   python3 -c 'import re,sys; t = open(sys.argv[1]).read().strip(); print("na" if re.match(r"N/A:\s*\S", t, re.I) else "bare" if re.fullmatch(r"N/A:?", t, re.I) else "yes")' "$dir/testing.md"
 }
 # hold_state <hold-id>: open (the owner has not answered), approved (closed by the "Approve tests"
-# answer), closed (closed any other way: dropped, replied, released), gone (no such hold), or unknown
-# (the hold or its record could not be read).
+# answer, in the live backlog or archived as answered), closed (closed any other way: dropped, replied,
+# released), gone (no such hold, live or archived), or unknown (the hold or its record could not be read).
 hold_state() {
   local rc=0 shown
   "$HOLD" open "$1" --distinguish-absent >/dev/null 2>&1 || rc=$?
@@ -125,18 +125,34 @@ hold_state() {
     0) echo open ;;
     1)
       shown=$("$SELF_DIR/fm-tasks-axi.sh" show "$1" --full 2>/dev/null) && [ -n "$shown" ] || { echo unknown; return; }
-      if printf '%s' "$shown" | python3 -c '
-import json, re, sys
-m = re.search(r"^\s*body: (.*)$", sys.stdin.buffer.read().decode("utf-8", "replace"), re.M)
-b = m.group(1) if m else ""
-b = json.loads(b) if b.startswith("\"") else b
-newest = (b.split("Resolution recorded by fm-") + [""])[1].splitlines()
-ok = {"Answer as shown to the captain: Approve tests", "Answer as shown to the captain: Chose \u201cApprove tests\u201d"}
-sys.exit(0 if ok & set(newest) else 1)' 2>/dev/null; then echo approved; else echo closed; fi
+      if printf '%s' "$shown" | approve_tests_answer; then echo approved; else echo closed; fi
       ;;
-    3) echo gone ;;
+    3)
+      # Aged out of the live backlog: the archive keeps the answer, and fm-captain-hold owns reading it.
+      rc=0
+      shown=$("$HOLD" archived "$1" 2>/dev/null) || rc=$?
+      case $rc in
+        0) if printf '%s' "$shown" | approve_tests_answer; then echo approved; else echo closed; fi ;;
+        1) echo closed ;;
+        3) echo gone ;;
+        *) echo unknown ;;
+      esac
+      ;;
     *) echo unknown ;;
   esac
+}
+# approve_tests_answer: stdin is a hold's record (tasks-axi show, or its archive entry); succeeds when its newest
+# resolution carries the "Approve tests" answer.
+approve_tests_answer() {
+  python3 -c '
+import json, re, sys
+t = sys.stdin.buffer.read().decode("utf-8", "replace")
+m = re.search(r"^\s*body: (.*)$", t, re.M)
+b = (m.group(1) if m else t)
+b = json.loads(b) if b.startswith("\"") else b
+newest = [l.strip() for l in (b.split("Resolution recorded by fm-") + [""])[1].splitlines()]
+ok = {"Answer as shown to the captain: Approve tests", "Answer as shown to the captain: Chose \u201cApprove tests\u201d"}
+sys.exit(0 if ok & set(newest) else 1)' 2>/dev/null
 }
 # recorded_tests [blobs]: the repo-relative path of each recorded test file, one per line (blobs: "<blob id><TAB><path>").
 recorded_tests() {
