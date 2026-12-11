@@ -171,7 +171,11 @@
 # successor cycle may take to verify), FM_SUPERVISION_HOST_POLL (1),
 # FM_SUPERVISION_HOST_RELAY_DEBOUNCE (120: seconds an attended captain outcome
 # waits for more to arrive before one branch-outcome exit relays them all; 0
-# relays each at once).
+# relays each at once), FM_SUPERVISION_HOST_BATCH_WINDOW (120: seconds an
+# attended close holding only non-urgent rows waits for more before one wake
+# delivers them all; 0 delivers each at once), and
+# FM_SUPERVISION_HOST_CLEANUP_TIMEOUT (300: seconds bin/fm-wake-settle.sh
+# gives one merged task's teardown).
 # FM_TEST_SUPERVISION_HOST_CLOCK names a file holding the park's elapsed
 # seconds, which the park and turn boundary checks read in place of the wall
 # clock only when FM_TEST_SEAM=1; tests/lib.sh arms the marker for isolated
@@ -224,6 +228,8 @@ READY_TIMEOUT=$(numeric_or "${FM_SUPERVISION_HOST_READY_TIMEOUT:-}" 25)
 POLL=$(numeric_or "${FM_SUPERVISION_HOST_POLL:-}" 1)
 RELAY_WINDOW=${FM_SUPERVISION_HOST_RELAY_DEBOUNCE:-120}
 case "$RELAY_WINDOW" in ''|*[!0-9]*) RELAY_WINDOW=120 ;; esac
+BATCH_WINDOW=${FM_SUPERVISION_HOST_BATCH_WINDOW:-120}
+case "$BATCH_WINDOW" in ''|*[!0-9]*) BATCH_WINDOW=120 ;; esac
 COOLDOWN=$FM_SUPERVISION_HOST_COOLDOWN
 COOLDOWN_MAX=3600
 AUTOARM_GEN=${FM_SUPERVISION_HOST_AUTOARM_GEN:-}
@@ -250,6 +256,10 @@ LEFT_RECORD="$STATE/.supervision-host-left"
 RELAY_FILE="$STATE/.supervision-host-relay"
 RELAY_FIRST=0
 RELAY_SEQS=
+# The open batching hold: its first epoch, then the held wake lines.
+HOLD_FILE="$STATE/.supervision-host-hold"
+HOLD_FIRST=0
+HOLD_LINES=
 
 HOST_PID=$$
 HOST_STARTED=$(date +%s)
@@ -571,6 +581,63 @@ relay_exit() {
   exit 0
 }
 
+# The batching hold: an attended close that must reach main but holds only
+# non-urgent rows (bin/fm-wake-settle.sh --hold-check) opens, or joins, a window
+# of BATCH_WINDOW seconds. The rows stay queued untouched, the host keeps
+# parking and handling meanwhile, and one wake then delivers them all. Any exit
+# to main ends the hold, because main's drain presents the whole queue. The
+# record survives the host, so a successor fires an overdue hold.
+hold_load() {
+  HOLD_FIRST=0
+  HOLD_LINES=
+  [ -f "$HOLD_FILE" ] || return 0
+  HOLD_FIRST=$(sed -n '1p' "$HOLD_FILE" 2>/dev/null)
+  case "$HOLD_FIRST" in ''|*[!0-9]*) HOLD_FIRST=0 ;; esac
+  HOLD_LINES=$(sed -n '2,$p' "$HOLD_FILE" 2>/dev/null)
+  return 0
+}
+
+hold_add() {  # <wake lines>
+  local line
+  [ "$HOLD_FIRST" -gt 0 ] || HOLD_FIRST=$(date +%s)
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    printf '%s\n' "$HOLD_LINES" | grep -qxF -- "$line" && continue
+    [ "$(printf '%s\n' "$HOLD_LINES" | grep -c .)" -lt 8 ] || break
+    HOLD_LINES=${HOLD_LINES:+$HOLD_LINES$'\n'}$line
+  done <<< "$1"
+  { printf '%s\n' "$HOLD_FIRST"; [ -z "$HOLD_LINES" ] || printf '%s\n' "$HOLD_LINES"; } > "$HOLD_FILE"
+}
+
+# True once the window ended with rows still queued; a window that ended with
+# none (main drained and acknowledged them meanwhile) is dropped.
+hold_due() {
+  [ "$HOLD_FIRST" -gt 0 ] && [ "$(date +%s)" -ge $((HOLD_FIRST + BATCH_WINDOW)) ] || return 1
+  [ ! -s "${FM_WAKE_QUEUE:-$STATE/.wake-queue}" ] || return 0
+  rm -f "$HOLD_FILE"
+  HOLD_FIRST=0
+  HOLD_LINES=
+  return 1
+}
+
+# Fire the due hold: stop the cycles like the boundary does, hand back the
+# downtime the handling handoff held, and give main the held lines.
+hold_exit() {
+  local lines=$HOLD_LINES
+  retire_arm "$ARM_PID" "$ARM_OUT"
+  retire_arm "$SUCCESSOR_PID" "$SUCCESSOR_OUT"
+  ARM_PID=
+  ARM_OUT=
+  SUCCESSOR_PID=
+  SUCCESSOR_OUT=
+  "$SCRIPT_DIR/fm-watch-arm.sh" --stop >/dev/null 2>&1 || true
+  restore_own_downtime || true
+  ARM_TEXT=
+  log_line "hold-fired	first=$HOLD_FIRST	window=$BATCH_WINDOW"
+  emit "supervision-host: batched: the supervision session held non-urgent wakes for up to $BATCH_WINDOW seconds; run bin/fm-wake-drain.sh and handle every queued row" "$lines"
+  exit 0
+}
+
 # End the park at the boundary: stop the current and successor arms and this
 # home's watcher, print any close already read so main drains it, then the
 # boundary line.
@@ -608,6 +675,7 @@ await_close() {
     [ "$READY_PENDING" -eq 0 ] || stream_ready_line
     boundary_reached && return 1
     relay_due && return 1
+    hold_due && return 1
     # The arm's exit is probed at a tenth of a second between POLL-cadence
     # checks: the close is read as soon as the arm dies instead of up to POLL
     # seconds late, while refresh keeps its per-second cadence.
@@ -638,7 +706,7 @@ await_close() {
 emit() {  # [line...]
   local text=$ARM_TEXT line
   # Whatever reaches main now, its drain presents every unprocessed outcome.
-  rm -f "$RELAY_FILE" 2>/dev/null || true
+  rm -f "$RELAY_FILE" "$HOLD_FILE" 2>/dev/null || true
   for line in "$@"; do
     [ -n "$line" ] || continue
     text=${text:+$text$'\n'}$line
@@ -694,8 +762,26 @@ exit_to_main() {  # <why> [further lines]
 # True when every wake line is one bin/fm-wake-settle.sh may settle and every
 # queued row is settled already.
 settle_candidate() {  # <reason-lines>
-  ! printf '%s\n' "$1" | grep -qvE '^check: (rearm-resurface|inactive-outcome|merge landed: )' \
-    && "$SCRIPT_DIR/fm-wake-settle.sh" --check >/dev/null 2>&1
+  ! printf '%s\n' "$1" | grep -qvE '^check: (rearm-resurface|inactive-outcome|merge landed: |captain inbox note )' \
+    && "$SCRIPT_DIR/fm-wake-settle.sh" --cleanup --check >/dev/null 2>&1
+}
+
+# True when batching is on and the whole queue holds only non-urgent rows.
+hold_candidate() {  # <reason-lines>
+  [ "$BATCH_WINDOW" -gt 0 ] || return 1
+  ! printf '%s\n' "$1" | grep -q '^heartbeat' \
+    && "$SCRIPT_DIR/fm-wake-settle.sh" --hold-check >/dev/null 2>&1
+}
+
+# Hold a close without a model turn: the rows stay queued for main's one drain.
+hold_wake() {  # <reason-lines>
+  LAST_TURN=
+  ENGINE_ERROR=0
+  HEALTH_NOTE=
+  TURN_POSTURE=attended
+  hold_add "$1"
+  log_line "hold	first=$HOLD_FIRST	window=$BATCH_WINDOW	$(printf '%s\n' "$1" | head -n 1)"
+  return 0
 }
 
 # Handle a settled close without a model turn or a main turn: the same
@@ -708,10 +794,14 @@ settle_wake() {  # <reason-lines>
   ENGINE_ERROR=0
   HEALTH_NOTE=
   TURN_POSTURE=attended
-  out=$("$SCRIPT_DIR/fm-wake-settle.sh" 2>/dev/null) || rc=$?
+  out=$("$SCRIPT_DIR/fm-wake-settle.sh" --cleanup 2>/dev/null) || rc=$?
   case "$rc" in
     0) log_line "settled	$out	$first"; return 0 ;;
-    1) ATTENDED_WHY=main-only; return 2 ;;
+    1)
+      case "$out" in cleanup-refused*) log_line "cleanup-refused	$(printf '%s' "$out" | tr '\n\t' '  ')" ;; esac
+      ATTENDED_WHY=main-only
+      return 2
+      ;;
   esac
   HANDLE_WHY="the settled wake rows could not be acknowledged"
   return 1
@@ -1197,10 +1287,12 @@ ARM_PID=$STARTED_ARM_PID
 ARM_OUT=$STARTED_ARM_OUT
 
 relay_load
+hold_load
 while :; do
   boundary_reached && boundary_exit
   relay_due && relay_exit
-  await_close || { relay_due && relay_exit; boundary_exit; }
+  hold_due && hold_exit
+  await_close || { relay_due && relay_exit; hold_due && hold_exit; boundary_exit; }
   REASON=$(printf '%s\n' "$ARM_TEXT" | grep -E '^(signal:|stale:|check:|heartbeat($|:))' || true)
 
   # The away daemon owns triage while its flag exists; the owner stands down.
@@ -1221,13 +1313,20 @@ while :; do
   # unless the supervision session may take it (attended_acceptor).
   if ! fm_afk_contract_away_present "$STATE"; then
     SETTLE=0
+    HOLD=0
     if ! attended_acceptor "$(printf '%s\n' "$REASON" | head -n 1)" \
-      && [ "$ATTENDED_WHY" = main-only ] && settle_candidate "$REASON"; then
-      # Main has nothing to do for these rows: settle_wake acknowledges them.
-      SETTLE=1
-      ATTENDED_WHY=
+      && [ "$ATTENDED_WHY" = main-only ]; then
+      if settle_candidate "$REASON"; then
+        # Main has nothing to do for these rows: settle_wake acknowledges them.
+        SETTLE=1
+        ATTENDED_WHY=
+      elif hold_candidate "$REASON"; then
+        # Main would only read these rows: hold them for one batched wake.
+        HOLD=1
+        ATTENDED_WHY=
+      fi
     fi
-    if [ "$SETTLE" -eq 0 ] && [ -n "$ATTENDED_WHY" ]; then
+    if [ "$SETTLE" -eq 0 ] && [ "$HOLD" -eq 0 ] && [ -n "$ATTENDED_WHY" ]; then
       log_line "pass-through	attended	$ATTENDED_WHY	$(printf '%s\n' "$REASON" | head -n 1)"
       if [ "$ATTENDED_WHY" = main-only ]; then
         leave_successor_for_main
@@ -1275,6 +1374,8 @@ while :; do
   # before its visible outcomes existed, so main relays them now, handled or not.
   if [ "${SETTLE:-0}" -eq 1 ]; then
     settle_wake "$REASON"
+  elif [ "${HOLD:-0}" -eq 1 ]; then
+    hold_wake "$REASON"
   else
     handle_wake "$REASON"
   fi
@@ -1334,10 +1435,12 @@ while :; do
     fi
   fi
 
-  # Handled: park on the successor.
-  if ! fm_recovery_marker_handling_settled "$STATE/.watcher-down"; then
+  # Handled: park on the successor. A held close leaves the marker on
+  # handling, so the successor does not announce the held rows again.
+  if [ "${HOLD:-0}" -eq 0 ] && ! fm_recovery_marker_handling_settled "$STATE/.watcher-down"; then
     log_line "handling-settle-failed	turn=$LAST_TURN	successor=$SUCCESSOR_PID"
   fi
+  HOLD=0
   ARM_PID=$SUCCESSOR_PID
   ARM_OUT=$SUCCESSOR_OUT
   SUCCESSOR_PID=

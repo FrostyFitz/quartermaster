@@ -4,10 +4,11 @@ import { useState, type FormEvent } from 'react';
 import { Page } from '../components/Page';
 import { Badge, Button, Card, EmptyState, ErrorNotice, ListSkeleton, Meta, SectionTitle, StatRow, UrlLink } from '../components/ui';
 import { postJson, useResource } from '../lib/api';
+import { Questions } from '../review/Questions';
 import { useDeck, waitingCount } from '../lib/deck';
 import { parseItemUrl, radarHref } from '../lib/radarLink';
 import { Link } from '../lib/router';
-import type { Fleet, Radar } from '../lib/types';
+import type { Fleet, Radar, ReviewItem } from '../lib/types';
 
 
 const MAX_REPLY = 500;
@@ -67,6 +68,15 @@ function ReplyBox({ id, label, placeholder, onSend, extra }: { id: string; label
       </div>
     </form>
   );
+}
+
+/** A held task that backs a review's questions: each question has its own buttons, so no single click can close the lot. */
+function ReviewQuestions({ reviewId, onChanged }: { reviewId: string; onChanged: () => void }) {
+  const res = useResource<ReviewItem>(`/api/reviews/${encodeURIComponent(reviewId)}`, 8_000);
+  if (res.error) return <ErrorNotice message={res.error} />;
+  const item = res.data;
+  if (!item?.hold || item.questions.length === 0) return null;
+  return <Questions reviewId={item.id} hold={item.hold} questions={item.questions} onChanged={() => { res.refresh(); onChanged(); }} />;
 }
 
 function DecisionActions({ id, options, onRecorded }: { id: string; options: { label: string; answer: string }[]; onRecorded: (answer: string) => void }) {
@@ -279,7 +289,8 @@ export function WaitingView() {
                         {d.repo ? `${d.repo} · ` : ''}
                         {d.holdAgeDays === null ? 'waiting' : d.holdAgeDays === 0 ? 'raised today' : `waiting ${d.holdAgeDays} day${d.holdAgeDays === 1 ? '' : 's'}`}
                       </Meta>
-                      <DecisionActions id={d.id} options={d.holdOptions} onRecorded={(answer) => { setAnswered((a) => ({ ...a, [d.id]: { title: d.title, answer } })); fleet.refresh(); }} />
+                      {d.review && <ReviewQuestions reviewId={d.review} onChanged={fleet.refresh} />}
+                      <DecisionActions id={d.id} options={d.review ? [] : d.holdOptions} onRecorded={(answer) => { setAnswered((a) => ({ ...a, [d.id]: { title: d.title, answer } })); fleet.refresh(); }} />
                     </div>
                   </div>
                 </Card>

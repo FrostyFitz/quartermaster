@@ -44,6 +44,17 @@ To retire an item, delete its directory.
       "location": { "kind": "spot", "screen": 0, "x": 0.82, "y": 0.9 }
     }
   ],
+  "hold": "design-questions",
+  "questions": [
+    {
+      "id": "retention",
+      "question": "How long do we keep the old directory?",
+      "options": [
+        { "label": "30 days", "answer": "Keep it for 30 days, then delete it.", "recommended": true },
+        { "label": "Delete now", "answer": "Delete it as soon as the copy check passes." }
+      ]
+    }
+  ],
   "decisions": [
     {
       "task": "old-dir-policy",
@@ -64,6 +75,23 @@ To retire an item, delete its directory.
 - A decision's `task` must already be a backlog task held for the captain (`bin/fm-captain-hold.sh hold`).
   Each option's `answer` is the captain's words that get recorded, `label` is the button text, and `mode` is `done` (the default, closes a question) or `release` (lifts the hold so held work resumes).
 
+### Many questions, one held task
+
+A `decisions` entry is one question under its own held task.
+A review with many questions, such as a design report with twenty, lists them under `questions` instead, all answered under the single task named by `hold` (required together, and not the task of any decision).
+Each question has a unique `id`, the `question`, and 2 to 6 `options` of `label`, `answer` (defaults to the label) and optionally `recommended`, of which at most one per question may be true.
+The 6-option cap is per question, there are at most 60 questions, and the held task's own `--option` cap is not involved.
+
+The deck shows each question with its own buttons and a Recommended badge.
+A click records that question's answer in `responses.json` and changes nothing else, so answers can be given in several sittings and changed until the task closes.
+The held task closes through the keyed-answer path when the last question is answered, or when the captain presses Done for now (at least one answered).
+Its recorded answer is the short line `Answered N of M review questions`, naming the unanswered ids, because a recorded answer is capped at 512 characters.
+Quartermaster receives one note with every answered question and its words, and the full answers stay in `responses.json`.
+The Waiting on you page shows the same per-question buttons on the card of that held task, in place of its whole-task quick answers.
+A whole-task button request for such a task is refused, so no single click can close the task with questions left.
+Reply and Drop it stay on the card, since they are the captain closing the task in their own words.
+Publishing again keeps recorded answers for questions whose `id` is unchanged.
+
 ## What is on disk
 
 ```text
@@ -71,7 +99,7 @@ data/reviews/<id>/
   review.json       the item (schema qm-review.v1)
   document.md       the document, with LF line ends
   screens/01-*.png  the screenshots, in order
-  responses.json    written by the deck: questions asked, and which button was pressed
+  responses.json    written by the deck: questions asked, and which buttons were pressed
 ```
 
 `review.json` is the only file the publisher writes besides the attachments, and `responses.json` is the only file the deck writes.
@@ -79,5 +107,6 @@ The deck creates no store of its own for what you do on the page:
 
 - A question is an ordinary inbox note, sent with `bin/fm-inbox.sh note`, that quotes the selected text and says where it sits.
   Quartermaster's answer, published with `bin/fm-inbox.sh reply`, is copied into `responses.json` when the deck first sees it, so the thread stays with the item.
+- A button on a `questions` entry is kept per question under `questionAnswers` until the one held task closes, as described above.
 - A decision button is recorded by `bin/fm-captain-hold.sh answers`, the same keyed-answer path every other channel uses.
   The deck offers the buttons only while that hold is open, and `responses.json` remembers which button was pressed, for display only.

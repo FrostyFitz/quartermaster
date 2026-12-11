@@ -101,6 +101,41 @@ assert_absent "$item/screens" "screens from the earlier publish are gone"
 assert_grep '"n1"' "$item/responses.json" "the recorded questions survive a republish"
 pass "republishing replaces the report and keeps responses"
 
+# --- per-question decisions: one held task, many questions ------------------
+
+python3 - "$TMP_ROOT/spec.json" "$TMP_ROOT/qs.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["hold"] = "design-qs"
+d["questions"] = [
+    {"id": "q%d" % n, "question": "Question %d?" % n,
+     "options": [{"label": "a", "answer": "Take a"}, {"label": "b", "answer": "Take b", "recommended": True}] + [{"label": "o%d" % m} for m in range(4)]}
+    for n in range(1, 21)]
+json.dump(d, open(sys.argv[2], "w"))
+PY
+publish qs-1 --title Q --document "$TMP_ROOT/doc.md" --screen "$TMP_ROOT/shot.png" --findings "$TMP_ROOT/qs.json" >/dev/null || fail "20 questions of 6 options each were refused: the cap is per question"
+qitem="$HOME_DIR/data/reviews/qs-1"
+assert_equals "design-qs" "$(field "$qitem/review.json" 'd["hold"]')" "the item names the one held task"
+assert_equals "20 6 True" "$(field "$qitem/review.json" '" ".join(map(str, [len(d["questions"]), len(d["questions"][0]["options"]), d["questions"][0]["options"][1]["recommended"]]))')" "questions keep their options and the recommended mark"
+assert_equals "o0" "$(field "$qitem/review.json" 'd["questions"][0]["options"][2]["answer"]')" "a question option's answer defaults to its label"
+qmutate() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); exec(sys.argv[2]); json.dump(d, open(sys.argv[3], "w"))' "$TMP_ROOT/qs.json" "$1" "$TMP_ROOT/bad.json"; }
+qmutate 'del d["hold"]'
+refuse "hold" "questions without the held task" bad-nohold "${base[@]}" --findings "$TMP_ROOT/bad.json"
+qmutate 'd["questions"][0]["options"].append({"label": "seventh"})'
+refuse "2 to 6 options" "a question with 7 options" bad-seven "${base[@]}" --findings "$TMP_ROOT/bad.json"
+qmutate 'd["questions"][1]["id"] = "q1"'
+refuse "unique id" "a duplicate question id" bad-qdup "${base[@]}" --findings "$TMP_ROOT/bad.json"
+qmutate 'd["questions"][0]["options"][0]["recommended"] = True'
+refuse "one recommended" "two recommended options in one question" bad-rec "${base[@]}" --findings "$TMP_ROOT/bad.json"
+qmutate 'd["questions"][0]["options"][0]["answer"] = "tab\there"'
+refuse "tabs, newlines" "a tab in a question answer" bad-qtab "${base[@]}" --findings "$TMP_ROOT/bad.json"
+qmutate 'del d["questions"]'
+refuse "questions" "a hold with no questions" bad-nq "${base[@]}" --findings "$TMP_ROOT/bad.json"
+for id in bad-nohold bad-seven bad-qdup bad-rec bad-qtab bad-nq; do
+  assert_absent "$HOME_DIR/data/reviews/$id" "a refused publish leaves no $id item"
+done
+pass "questions publish under one hold with a per-question cap, and refusals leave the home untouched"
+
 # --- the schema and the command agree on the values they list ---------------
 
 enum() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(*eval(sys.argv[2]))' "$SCHEMA" "$1"; }
@@ -119,3 +154,14 @@ for mode in $(enum 's["$defs"]["decision"]["properties"]["options"]["items"]["pr
   publish "mode-$mode" "${base[@]}" --findings "$TMP_ROOT/bad.json" >/dev/null || fail "the schema lists mode $mode but the command refuses it"
 done
 pass "the schema's enumerations are the command's"
+
+# shellcheck disable=SC2016  # "$defs" is a JSON key, not a shell expansion.
+python3 - "$SCHEMA" <<'PY' || fail "the schema does not describe the questions and hold the command accepts"
+import json, sys
+s = json.load(open(sys.argv[1]))
+q = s["$defs"]["question"]
+assert "hold" in s["properties"] and "questions" in s["properties"]
+assert q["properties"]["options"]["minItems"] == 2 and q["properties"]["options"]["maxItems"] == 6
+assert "recommended" in q["properties"]["options"]["items"]["properties"]
+PY
+pass "the schema describes per-question decisions"

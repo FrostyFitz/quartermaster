@@ -46,9 +46,10 @@ export function createReviews({ home, env, sendNote, receipts, holds, notifyDeci
   async function readResponses(id) {
     try {
       const r = await readJson(join(root, id, 'responses.json'));
-      return { threads: Array.isArray(r.threads) ? r.threads : [], answers: r.answers && typeof r.answers === 'object' ? r.answers : {} };
+      const obj = (v) => (v && typeof v === 'object' ? v : {});
+      return { threads: Array.isArray(r.threads) ? r.threads : [], answers: obj(r.answers), questionAnswers: obj(r.questionAnswers) };
     } catch {
-      return { threads: [], answers: {} };
+      return { threads: [], answers: {}, questionAnswers: {} };
     }
   }
   function updateResponses(id, change) {
@@ -66,7 +67,7 @@ export function createReviews({ home, env, sendNote, receipts, holds, notifyDeci
 
   async function summarize(id) {
     const item = await load(id);
-    const states = await Promise.all((item.decisions ?? []).map((d) => holds.state(d.task)));
+    const states = await Promise.all([...(item.decisions ?? []).map((d) => d.task), ...(item.hold ? [item.hold] : [])].map((t) => holds.state(t)));
     const { threads } = await readResponses(id);
     const counts = { high: 0, medium: 0, low: 0 };
     for (const f of item.findings) counts[f.severity] += 1;
@@ -99,6 +100,26 @@ export function createReviews({ home, env, sendNote, receipts, holds, notifyDeci
     }
     items.sort((a, b) => Date.parse(b.published) - Date.parse(a.published));
     return { items, open: items.reduce((n, i) => n + i.decisionsOpen, 0) };
+  }
+
+  // Which review item, if any, a held task backs: the Waiting page uses it to show that item's questions.
+  async function holdMap() {
+    const map = new Map();
+    let names = [];
+    try {
+      names = await readdir(root);
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+    }
+    for (const id of names.filter((n) => ID.test(n))) {
+      try {
+        const item = await load(id);
+        if (item.hold && item.questions?.length) map.set(item.hold, id);
+      } catch {
+        // One unreadable item must not hide the others.
+      }
+    }
+    return map;
   }
 
   // Copy replies into responses.json the first time they show up, then serve the item from it.
@@ -147,6 +168,11 @@ export function createReviews({ home, env, sendNote, receipts, holds, notifyDeci
       screens: (item.screens ?? []).map((s, n) => ({ title: s.title, url: `/api/reviews/${id}/screens/${n}` })),
       findings,
       decisions,
+      hold: item.hold ? { task: item.hold, state: await holds.state(item.hold) } : null,
+      questions: (item.questions ?? []).map((q) => {
+        const a = responses.questionAnswers[q.id];
+        return { ...q, chosen: a ? { label: a.label, at: a.at } : null };
+      }),
       threads: responses.threads,
     };
   }
@@ -220,5 +246,41 @@ export function createReviews({ home, env, sendNote, receipts, holds, notifyDeci
     return { ok: true, ...(await notifyDecision({ task, label: chosen.label, answer: chosen.answer, from: `the deck's review ${id}` })) };
   }
 
-  return { list, get, screen, ask, answer };
+  // One held task covers all of an item's questions. It closes when the last question is answered or the
+  // captain says done; the hold's own answer is a short line (the keyed-answer path caps it), so the full
+  // per-question answers go to Quartermaster in the one note the deck sends for a recorded decision.
+  async function closeQuestions(id, item, { questionAnswers }) {
+    const total = item.questions.length;
+    const done = item.questions.filter((q) => questionAnswers[q.id]);
+    const left = item.questions.filter((q) => !questionAnswers[q.id]).map((q) => q.id);
+    let line = `Answered ${done.length} of ${total} review questions`;
+    if (left.length) line += `; unanswered: ${left.join(', ')}`;
+    line = line.slice(0, 480);
+    await holds.record({ task: item.hold, answer: line, label: 'Answered the review questions', source: `the Quartermaster deck, review ${id}` });
+    const full = [line, ...done.map((q) => `${q.id}: ${q.question} -> ${questionAnswers[q.id].answer}`)].join('\n');
+    return { closed: true, ...(await notifyDecision({ task: item.hold, label: 'Answered the review questions', answer: full, from: `the deck's review ${id}` })) };
+  }
+
+  async function answerQuestion(id, { question, option } = {}) {
+    const item = await load(id);
+    const q = item.questions?.find((x) => x.id === question);
+    const chosen = Number.isInteger(option) ? q?.options[option] : undefined;
+    if (!chosen) throw new HttpError(400, 'unknown question or option');
+    if ((await holds.state(item.hold)) !== 'open') throw new HttpError(409, 'these questions are no longer open');
+    const r = await updateResponses(id, (x) => {
+      x.questionAnswers[q.id] = { label: chosen.label, answer: chosen.answer, at: new Date().toISOString() };
+    });
+    if (item.questions.every((x) => r.questionAnswers[x.id])) return { ok: true, ...(await closeQuestions(id, item, r)) };
+    return { ok: true, closed: false };
+  }
+
+  async function finishQuestions(id) {
+    const item = await load(id);
+    if (!item.questions) throw new HttpError(400, 'this item has no questions');
+    const r = await readResponses(id);
+    if (!item.questions.some((x) => r.questionAnswers[x.id])) throw new HttpError(400, 'answer at least one question first');
+    return { ok: true, ...(await closeQuestions(id, item, r)) };
+  }
+
+  return { list, get, screen, ask, answer, answerQuestion, finishQuestions, holdMap };
 }

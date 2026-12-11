@@ -31,7 +31,10 @@
 # (responses.json, written by the deck). Everything is validated before anything
 # is written; a refusal leaves the existing item untouched. A decision's task
 # must already be held for the captain (fm-captain-hold.sh hold), and the deck
-# only offers its buttons while that hold is open.
+# only offers its buttons while that hold is open. `questions` (up to 60, each with
+# 2 to 6 options and at most one recommended) are answered one click at a time under
+# the single task named by `hold`, which closes when the last is answered or the
+# captain presses Done for now; docs/reviews.md owns the contract.
 #
 # Test seam: FM_DATA_OVERRIDE moves the data directory, as for the other tools.
 set -euo pipefail
@@ -114,7 +117,7 @@ except (OSError, ValueError) as e:
     die("cannot read --findings: %s" % e)
 if not isinstance(spec, dict):
     die("--findings must hold a JSON object")
-extra = set(spec) - {"summary", "working", "findings", "decisions"}
+extra = set(spec) - {"summary", "working", "findings", "decisions", "hold", "questions"}
 if extra:
     die("unknown key in --findings: %s" % ", ".join(sorted(extra)))
 
@@ -212,7 +215,36 @@ for n, f in enumerate(finding_list, 1):
     out.append(entry)
 item["findings"] = out
 
-# Decisions. A tab or newline would break the keyed answer line the deck sends.
+# Options for a decision or a question. A tab or newline would break the keyed answer line the deck sends.
+def options(where, opts, modes):
+    if not isinstance(opts, list) or not 2 <= len(opts) <= 6:
+        die("%s needs 2 to 6 options" % where)
+    allowed = {"label", "answer", "mode"} if modes else {"label", "answer", "recommended"}
+    o_out = []
+    for m, o in enumerate(opts, 1):
+        if not isinstance(o, dict) or set(o) - allowed:
+            die("%s option %d takes exactly %s" % (where, m, ", ".join(sorted(allowed))))
+        label = text(o.get("label"), "%s option %d label" % (where, m), 80)
+        answer = text(o.get("answer", label), "%s option %d answer" % (where, m), 300)
+        for s in (label, answer):
+            if re.search(r"[\x00-\x1f\x7f]", s):
+                die("%s option %d must not contain tabs, newlines or control characters" % (where, m))
+        entry = {"label": label, "answer": answer}
+        if modes:
+            entry["mode"] = o.get("mode", "done")
+            if entry["mode"] not in ("done", "release"):
+                die("%s option %d mode must be done or release" % (where, m))
+        elif "recommended" in o:
+            if o["recommended"] is not True and o["recommended"] is not False:
+                die("%s option %d recommended must be true or false" % (where, m))
+            if o["recommended"]:
+                entry["recommended"] = True
+        o_out.append(entry)
+    if sum(1 for o in o_out if o.get("recommended")) > 1:
+        die("%s may mark at most one recommended option" % where)
+    return o_out
+
+# Decisions.
 decisions = spec.get("decisions", [])
 if not isinstance(decisions, list) or len(decisions) > 10:
     die("decisions must be a list of at most 10")
@@ -225,25 +257,32 @@ for n, d in enumerate(decisions, 1):
     if not isinstance(task, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", task) or task in tasks:
         die("%s needs a unique task id (the backlog task held for the captain)" % where)
     tasks.add(task)
-    opts = d.get("options")
-    if not isinstance(opts, list) or not 2 <= len(opts) <= 6:
-        die("%s needs 2 to 6 options" % where)
-    o_out = []
-    for m, o in enumerate(opts, 1):
-        if not isinstance(o, dict) or set(o) - {"label", "answer", "mode"}:
-            die("%s option %d takes exactly label, answer and mode" % (where, m))
-        label = text(o.get("label"), "%s option %d label" % (where, m), 80)
-        answer = text(o.get("answer", label), "%s option %d answer" % (where, m), 300)
-        for s in (label, answer):
-            if re.search(r"[\x00-\x1f\x7f]", s):
-                die("%s option %d must not contain tabs, newlines or control characters" % (where, m))
-        mode = o.get("mode", "done")
-        if mode not in ("done", "release"):
-            die("%s option %d mode must be done or release" % (where, m))
-        o_out.append({"label": label, "answer": answer, "mode": mode})
+    o_out = options(where, d.get("options"), modes=True)
     dec_out.append({"task": task, "question": text(d.get("question"), where + " question", 500), "options": o_out})
 if dec_out:
     item["decisions"] = dec_out
+
+# Questions: many questions answered under the one task named by hold, each with its own options.
+hold, questions = spec.get("hold"), spec.get("questions")
+if questions is not None or hold is not None:
+    if not isinstance(questions, list) or not 1 <= len(questions) <= 60:
+        die("hold needs questions: a list of 1 to 60 questions")
+    if not isinstance(hold, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", hold):
+        die("questions need a hold: the id of the one backlog task held for the captain")
+    if hold in tasks:
+        die("hold %s is already the task of a decision; questions need their own held task" % hold)
+    qids, q_out = set(), []
+    for n, q in enumerate(questions, 1):
+        where = "question %d" % n
+        if not isinstance(q, dict) or set(q) - {"id", "question", "options"}:
+            die("%s takes exactly id, question and options" % where)
+        qid = q.get("id")
+        if not isinstance(qid, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}", qid) or qid in qids:
+            die("%s needs a unique id of letters, digits, '.', '_' or '-'" % where)
+        qids.add(qid)
+        q_out.append({"id": qid, "question": text(q.get("question"), where + " text", 500), "options": options(where, q.get("options"), modes=False)})
+    item["hold"] = hold
+    item["questions"] = q_out
 
 with open(os.path.join(stage, "review.json"), "w", encoding="utf-8") as fh:
     json.dump(item, fh, indent=2, ensure_ascii=False)

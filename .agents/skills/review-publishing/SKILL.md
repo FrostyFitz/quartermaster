@@ -33,6 +33,9 @@ Hold it first through `fm-captain-hold.sh hold` as `captain-hold-lifecycle` requ
 Each option's `answer` is the captain's words that get recorded, so write it as a complete answer.
 The deck records a click through the keyed-answer intake; never close that task yourself afterwards.
 
+For a review with many questions, hold one task and list them as `questions` with `hold`, marking a `recommended` option where you have one, instead of one hold per question or typing options into chat (`docs/reviews.md` owns the contract).
+The captain may answer only some; the one held task closes when they finish or answer the last, and one note carries every answer, so act on the answered ones and ask again about the rest.
+
 ## Answering a question from the deck
 
 A deck question arrives as an inbox note beginning `Question about the review "<title>" (<id>)`, then the quoted text and the question.
