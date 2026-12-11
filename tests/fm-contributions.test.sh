@@ -678,14 +678,16 @@ test_genuine_failure_near_deadline_is_unavailable() {
   /bin/date +%s > "$home/forge/clock"
   printf 'fail-late\n' > "$home/forge/fault"
   out=$(with_home "$home" "$ROOT/bin/fm-contributions.sh" poll) || fail 'poll failed on a genuine forge failure'
-  [ -z "$out" ] || fail "a first failed poll woke instead of waiting for a second: $out"
+  [ -z "$out" ] || fail "a first failed poll woke instead of waiting for a fourth: $out"
   jq -e --arg now "$NOW" '.records[0].checked_at == $now
     and .records[0].error == "forge observation unavailable or changed during read: HTTP 502"' \
     "$home/data/delivery/contributions.json" >/dev/null \
     || fail "a genuine forge failure left no sanitized error evidence: $(cat "$home/data/delivery/contributions.json")"
-  out=$(with_home "$home" env FM_CONTRIBUTIONS_NOW=2026-09-16T10:00:00Z "$ROOT/bin/fm-contributions.sh" poll) || fail 'second failing poll failed'
+  for t in 10 11 12; do # polls 2-4: the unavailable line prints only on the fourth
+    out=$(with_home "$home" env FM_CONTRIBUTIONS_NOW="2026-09-16T$t:00:00Z" "$ROOT/bin/fm-contributions.sh" poll) || fail 'later failing poll failed'
+  done
   [ "$out" = 'contributions: observation unavailable for https://github.com/o/r/pull/8' ] \
-    || fail "a genuine forge failure past the deadline was swallowed on the second poll: $out"
+    || fail "a genuine forge failure past the deadline was swallowed on the fourth poll: $out"
   pass 'a genuine forge failure inside the budget still records the error with its real cause'
 }
 
@@ -732,9 +734,11 @@ test_shared_url_observed_once() {
         "$home/data/$task/contributions.json" >/dev/null || fail "owner $task did not receive the shared result ($mode)"
     done
     if [ "$mode" != ok ]; then
-      out=$(with_home "$home" env FM_CONTRIBUTIONS_NOW=2026-09-16T10:00:00Z "$ROOT/bin/fm-contributions.sh" poll) || fail "second shared poll failed ($mode)"
+      for t in 10 11 12; do
+        out=$(with_home "$home" env FM_CONTRIBUTIONS_NOW="2026-09-16T$t:00:00Z" "$ROOT/bin/fm-contributions.sh" poll) || fail "later shared poll failed ($mode)"
+      done
       [ "$out" = 'contributions: observation unavailable for https://github.com/o/r/pull/8' ] \
-        || fail "a shared unavailable observation did not wake exactly once on the second poll ($mode): $out"
+        || fail "a shared unavailable observation did not wake exactly once on the fourth poll ($mode): $out"
     fi
   done
   pass 'a URL owned by two tasks is observed once and every owner receives the result'
@@ -1058,26 +1062,32 @@ test_unavailable_forge_records_error_and_wakes_once_per_episode() { # genuine ou
   jq -e --argjson error "$error" '.records[0] | .error == $error' "$home/data/delivery/contributions.json" >/dev/null \
     || fail 'the first failed poll did not record its error'
   out=$(poll_at 2026-09-16T10:00:00Z)
-  [ "$out" = "$line" ] || fail "two consecutive failed polls did not wake exactly once: $out"
+  [ -z "$out" ] || fail "a second consecutive failed poll woke: $out"
   jq -e --argjson error "$error" '.records[0] | .checked_at == "2026-09-16T10:00:00Z" and .error == $error' \
     "$home/data/delivery/contributions.json" >/dev/null || fail 'a repeated read failure stopped recording its error'
   out=$(poll_at 2026-09-16T10:30:00Z)
-  [ -z "$out" ] || fail "a third consecutive failure woke again: $out"
+  [ -z "$out" ] || fail "a third consecutive failed poll woke: $out"
+  out=$(poll_at 2026-09-16T10:45:00Z)
+  [ "$out" = "$line" ] || fail "four consecutive failed polls did not wake exactly once: $out"
+  out=$(poll_at 2026-09-16T10:50:00Z)
+  [ -z "$out" ] || fail "a fifth consecutive failure woke again: $out"
   # A 5xx is retryable, so each poll makes two attempts; still-persistent
   # failures keep being observed every cycle rather than going stale.
-  [ "$(grep -cFx 'api repos/o/r/pulls/8' "$home/forge/calls")" = 6 ] || fail 'a failing open PR stopped being observed'
+  [ "$(grep -cFx 'api repos/o/r/pulls/8' "$home/forge/calls")" = 10 ] || fail 'a failing open PR stopped being observed'
   : > "$home/forge/fault"
   out=$(poll_at 2026-09-16T11:00:00Z)
   [ -z "$out" ] || fail "a successful read printed: $out"
   jq -e '.records[0].error == null and (.records[0] | has("fail_count") | not)' "$home/data/delivery/contributions.json" >/dev/null \
     || fail 'a successful read did not end the failure episode'
-  # The success in between reset the count: one more failure is silent again.
+  # The success in between reset the count: three more failures stay silent, the fourth wakes.
   printf 'down\n' > "$home/forge/fault"
-  out=$(poll_at 2026-09-16T12:00:00Z)
-  [ -z "$out" ] || fail "a failure right after a success woke without a second consecutive failure: $out"
-  out=$(poll_at 2026-09-16T13:00:00Z)
-  [ "$out" = "$line" ] || fail "the second failure of the new episode did not wake: $out"
-  pass 'a forge failure wakes only on the second consecutive failed poll, once per episode, and a success resets the count'
+  for t in 12 13 14; do
+    out=$(poll_at "2026-09-16T$t:00:00Z")
+    [ -z "$out" ] || fail "a failure of the new episode woke before its fourth poll: $out"
+  done
+  out=$(poll_at 2026-09-16T15:00:00Z)
+  [ "$out" = "$line" ] || fail "the fourth failure of the new episode did not wake: $out"
+  pass 'a forge failure wakes only on the fourth consecutive failed poll, once per episode, and a success resets the count'
 }
 
 test_causeless_failure_path_stores_a_cause() {
@@ -1113,9 +1123,15 @@ test_late_owner_keeps_failure_episode_suppressed() {
   printf -- '- [ ] duplicate - Filed https://github.com/o/r/pull/8 (repo: sample) (kind: ship)\n' >> "$home/data/backlog.md"
   out=$(with_home "$home" env FM_CONTRIBUTIONS_NOW=2026-09-16T10:00:00Z "$ROOT/bin/fm-contributions.sh" poll) \
     || fail 'late-owner failing poll failed'
-  [ "$out" = "$line" ] || fail "the second consecutive failure did not wake: $out"
+  [ -z "$out" ] || fail "the second consecutive failure woke: $out"
   out=$(with_home "$home" env FM_CONTRIBUTIONS_NOW=2026-09-16T10:30:00Z "$ROOT/bin/fm-contributions.sh" poll) \
     || fail 'third failing poll failed'
+  [ -z "$out" ] || fail "the third consecutive failure woke: $out"
+  out=$(with_home "$home" env FM_CONTRIBUTIONS_NOW=2026-09-16T10:45:00Z "$ROOT/bin/fm-contributions.sh" poll) \
+    || fail 'fourth failing poll failed'
+  [ "$out" = "$line" ] || fail "the fourth consecutive failure did not wake: $out"
+  out=$(with_home "$home" env FM_CONTRIBUTIONS_NOW=2026-09-16T10:50:00Z "$ROOT/bin/fm-contributions.sh" poll) \
+    || fail 'fifth failing poll failed'
   [ -z "$out" ] || fail "a late owner restarted an unchanged failure episode: $out"
   for task in delivery duplicate; do
     jq -e --arg error "$error" '.records[0].error == $error' "$home/data/$task/contributions.json" >/dev/null \
@@ -1264,7 +1280,9 @@ test_ado_rejection_and_other_repository_and_moved_head() {
   ado_home "$home"
   jq '.repository.name = "other"' "$home/ado/pr.json" > "$home/ado/p.json" && mv "$home/ado/p.json" "$home/ado/pr.json"
   with_home "$home" "$ROOT/bin/fm-contributions.sh" poll >/dev/null || fail 'poll failed on a mismatched repository'
-  out=$(with_home "$home" env FM_CONTRIBUTIONS_NOW=2026-09-16T10:00:00Z "$ROOT/bin/fm-contributions.sh" poll) || fail 'second poll failed on a mismatched repository'
+  for t in 10 11 12; do # polls 2-4: the unavailable line prints only on the fourth
+    out=$(with_home "$home" env FM_CONTRIBUTIONS_NOW="2026-09-16T$t:00:00Z" "$ROOT/bin/fm-contributions.sh" poll) || fail 'later poll failed on a mismatched repository'
+  done
   [ "$out" = "contributions: observation unavailable for $ADO_PR_URL" ] \
     || fail "a pull request in another repository was observed as this one: $out"
 
@@ -1273,7 +1291,10 @@ test_ado_rejection_and_other_repository_and_moved_head() {
   jq --arg head "$HEAD_B" '.lastMergeSourceCommit.commitId = $head' "$home/ado/pr.json" > "$home/ado/after.json"
   with_home "$home" "$ROOT/bin/fm-contributions.sh" poll >/dev/null || fail 'poll failed on a moved head'
   rm -f "$home/forge/show-count"
-  out=$(with_home "$home" env FM_CONTRIBUTIONS_NOW=2026-09-16T10:00:00Z "$ROOT/bin/fm-contributions.sh" poll) || fail 'second poll failed on a moved head'
+  for t in 10 11 12; do
+    rm -f "$home/forge/show-count"
+    out=$(with_home "$home" env FM_CONTRIBUTIONS_NOW="2026-09-16T$t:00:00Z" "$ROOT/bin/fm-contributions.sh" poll) || fail 'later poll failed on a moved head'
+  done
   [ "$out" = "contributions: observation unavailable for $ADO_PR_URL" ] \
     || fail "a head that changed during observation was recorded as one read: $out"
   pass 'an Azure DevOps rejection is a change request, and a foreign or moving pull request is never recorded'
