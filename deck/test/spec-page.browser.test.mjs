@@ -132,3 +132,30 @@ describe('spec page in a real browser', { skip }, () => {
     assert.ok(shown.rects >= 2);
   });
 });
+
+// A list that answers more slowly than the page polls (every 5 s) must still render once it answers:
+// a response is not thrown away just because a newer poll was sent while it was on its way.
+describe('a slow Spec list in a real browser', { skip }, () => {
+  let deck, fixture, b;
+  before(async () => {
+    fixture = makeHome();
+    const records = createRecords({ root: ROOT, home: fixture.home, env: fixture.env });
+    const list = records.specs.list;
+    records.specs.list = async () => {
+      await sleep(7_000);
+      return list();
+    };
+    deck = await startServer({ records, distDir: DIST, host: '127.0.0.1', port: 0 });
+    execFileSync(join(ROOT, 'bin', 'fm-spec.sh'), ['init', 'slow-one', '--title', 'Slow list spec', '--project', 'webapp'], { env: fixture.env, stdio: 'pipe' });
+    b = await browser();
+  });
+  after(async () => {
+    b?.close();
+    await deck?.close();
+  });
+
+  test('the list renders although every response takes longer than the poll interval', async () => {
+    await b.go(`http://127.0.0.1:${deck.port}/spec`);
+    await until(() => b.eval(`!!document.body?.innerText.includes('Slow list spec')`), 'the slow list to render', 30_000);
+  });
+});
