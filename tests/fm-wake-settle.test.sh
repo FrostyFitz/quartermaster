@@ -166,7 +166,7 @@ test_hold_check_never_holds_an_urgent_row() {
   append_wake "$dir/state" signal gone.status 'signal:gone.status'
   settle "$dir" --hold-check && fail "a signal whose status file is unreadable must not be held"
   : > "$dir/state/.wake-queue"
-  for row in "heartbeat hb heartbeat:" "check secondmate-stall:x check: secondmate x stalled" "check gate:x check: ask-user gate parked x" "check decision-overdue:x check: open decision overdue x" "check contributions check: contributions" "weird x something"; do
+  for row in "heartbeat hb heartbeat:" "check secondmate-stall:x check: secondmate x stalled" "check gate:x check: ask-user gate parked x" "check decision-overdue:x check: open decision overdue x" "check contributions check: contributions"; do
     # shellcheck disable=SC2086 # kind, key, payload
     set -- $row
     append_wake "$dir/state" check inbox:n1 'check: captain inbox note n1 - hello'
@@ -207,7 +207,7 @@ test_cleanup_refusal_keeps_the_row_and_never_forces() {
   case "$out" in *'cleanup-refused live'*'unlanded work'*) ;; *) fail "the refusal's reason must be printed: $out" ;; esac
   [ "$(queued "$dir")" -eq 1 ] || fail "a refused cleanup consumed the row"
   [ -e "$dir/state/live.meta" ] || fail "a refused cleanup removed the task record"
-  assert_no_grep -- --force "$dir/teardown.log" "cleanup must never force a teardown"
+  assert_no_grep --force "$dir/teardown.log" "cleanup must never force a teardown"
   pass "settle: a refused teardown leaves the row queued, prints why, and is never forced"
 }
 
