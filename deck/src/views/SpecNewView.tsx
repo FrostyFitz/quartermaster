@@ -53,14 +53,21 @@ export function SpecNewView() {
   const change = (key: string, patch: Partial<NewDiagram>) => setDiagrams((cur) => cur.map((d) => (d.key === key ? { ...d, ...patch } : d)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<{ text: string; path: string } | null>(null);
 
   const create = async () => {
     setBusy(true);
     setError(null);
     try {
-      const out = await postJson<{ id: string }>('/api/specs', { project, title, description, files: { spec, testing }, diagrams: diagrams.map(({ id, title: name, content }) => ({ id, title: name, content })) });
+      const out = await postJson<{ id: string; warning?: string }>('/api/specs', { project, title, description, files: { spec, testing }, diagrams: diagrams.map(({ id, title: name, content }) => ({ id, title: name, content })) });
       specs.refresh();
-      navigate(`${deckPaths.spec}/${encodeURIComponent(out.id)}`);
+      const path = `${deckPaths.spec}/${encodeURIComponent(out.id)}`;
+      if (out.warning) {
+        // Saved but Quartermaster was not told: stay here so the warning is read, and keep Create off so it is not made twice.
+        setWarning({ text: out.warning, path });
+        return;
+      }
+      navigate(path);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
@@ -127,6 +134,11 @@ export function SpecNewView() {
           <Button disabled={busy || !project || !title.trim() || !testing.trim()} onClick={() => void create()}>Create spec</Button>
           <Meta>The worker starts from this draft and keeps what you write. You can keep editing it after it is created.</Meta>
         </div>
+        {warning && (
+          <p role="status" className="rounded-md bg-warn-subtle px-2.5 py-1.5 text-[12.5px] text-warn-text">
+            {warning.text} <Link to={warning.path} className="font-medium underline">Open the spec</Link>
+          </p>
+        )}
         {error && <p role="alert" className="rounded-md bg-danger-subtle px-2.5 py-1.5 text-[12.5px] text-danger-text">{error}</p>}
       </Card>
     </Page>

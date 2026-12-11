@@ -39,11 +39,15 @@ export default function Canvas({ file }: { file: SpecFile }) {
   const dark = document.documentElement.getAttribute('data-mode') === 'dark';
 
   // The server's version changed under us (the agent edited it, or the captain took its side): show it.
+  // The element signature alone is not enough: a direct edit can move or retext an element and leave its
+  // id and version as they were, so the file's own text is compared too.
+  const shownText = useRef(file.text);
   useEffect(() => {
     if (file.dirty) return; // the text is the captain's own draft
     const els = parse(file.text);
-    if (!api.current || sig(els) === shown.current) return;
+    if (!api.current || (sig(els) === shown.current && file.text === shownText.current)) return;
     shown.current = sig(els);
+    shownText.current = file.text;
     api.current.updateScene({ elements: els });
     api.current.scrollToContent(els, { fitToViewport: true });
   }, [file.text, file.dirty]);
@@ -61,7 +65,8 @@ export default function Canvas({ file }: { file: SpecFile }) {
           const s = sig(els);
           if (s === shown.current) return;
           shown.current = s;
-          file.edit(serialize(els));
+          shownText.current = serialize(els);
+          file.edit(shownText.current);
         }}
       />
     </div>

@@ -76,11 +76,13 @@ Otherwise, once approval arrives, write only the unit tests `testing.md` promise
   It holds one captain task with an Approve spec button, which the deck's Spec page and Waiting page both answer.
   Tell the captain the spec is ready, naming the project and the issue link, then follow `captain-hold-lifecycle`; the worker stays parked.
   A revised spec re-uses the open hold, so tell the captain it was revised instead of requesting again.
-- When the approval answer arrives (a deck note beginning "The owner answered the decision held on backlog item <task>-spec-approval"), steer the worker with `fm-send` and `--resolve-key spec-approval`: the spec is approved, start implementing.
+- When the approval answer arrives (a deck note beginning "The owner answered the decision held on backlog item <task>-spec-approval"), steer the worker with `fm-send` and `--resolve-key spec-approval`: the spec is approved.
+  When `testing.md` says N/A, start implementing; otherwise tell it to write, record and publish only the unit tests, with no implementation until the tests are approved.
   Never start or steer implementation before that answer.
 - On a `needs-decision` keyed `tests-approval`, run `fm-spec.sh request <task-id> --tests`.
   It holds `<task-id>-tests-approval` with an Approve tests button on the same deck pages; tell the captain the tests are ready, then follow `captain-hold-lifecycle`.
-  When the answer arrives (a note about `<task-id>-tests-approval`), steer with `fm-send` and `--resolve-key tests-approval`: the tests are approved, implement.
+  When the previous tests hold closed without Approve tests (a reply asking for changes, a drop), the same command opens a fresh hold (`<task-id>-tests-approval-2`, and so on) for the revised tests; once the tests are approved it refuses.
+  When the answer arrives (a note about that hold), steer with `fm-send` and `--resolve-key tests-approval`: on Approve tests the tests are approved, implement; on any other answer relay the captain's words and have the worker revise the tests.
 - On a `needs-decision` keyed `test-change`, run `fm-spec.sh request <task-id> --test-change --reason "<plain words>"`, with the reason written by you in the captain's terms and never the worker's raw text.
   It holds `<task-id>-test-change` with Allow and Show me first buttons, and the deck then hides the worker's raw question; follow `captain-hold-lifecycle`.
   Steer the worker to change the test only after the captain says yes, and quote their words so the worker can pass them to `--amend`.
@@ -88,4 +90,5 @@ Otherwise, once approval arrives, write only the unit tests `testing.md` promise
 - Before reporting a PR ready, read `tests.amendments` in `spec.json`; when approved tests were amended, say so with the reasons.
 - On a note beginning "Spec feedback for task <task-id>", relay its text to the worker as a steer: revise, re-publish, wait again.
   The hold stays open; do not answer it for the captain.
-- A hold that was answered another way, or dropped, is the captain's call: read the recorded words, and steer the worker accordingly rather than requesting a new hold.
+- A spec hold that was answered another way, or dropped, is the captain's call: read the recorded words, and steer the worker accordingly rather than requesting a new hold.
+  A tests hold closed without Approve tests is the exception: once the worker revises the tests and asks again, `request --tests` opens a fresh hold.

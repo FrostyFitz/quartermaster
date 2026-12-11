@@ -1,13 +1,7 @@
 import { useEffect, useState, type AnchorHTMLAttributes } from 'react';
+import { listeners, navigate } from './navigate';
 
-const listeners = new Set<() => void>();
-
-export function navigate(to: string, { replace = false }: { replace?: boolean } = {}) {
-  if (to === location.pathname + location.search) return;
-  if (replace) history.replaceState(null, '', to);
-  else history.pushState(null, '', to);
-  listeners.forEach((l) => l());
-}
+export { guardLeaving, navigate } from './navigate';
 
 /** The address's query string as URLSearchParams, kept in step with navigation. */
 export function useSearch(): URLSearchParams {

@@ -47,6 +47,8 @@
 # button (fm-captain-hold.sh hold) and records its id in spec.json. The deck's Approve
 # button and the Waiting page answer that hold through the one keyed-answer intake.
 # Running it again while the hold is open changes nothing, so a revised spec re-uses it.
+# With --tests, a previous tests hold closed without "Approve tests" gets a fresh one
+# (<task-id>-tests-approval-2, -3, ...) for the revised tests.
 #
 # request --test-change puts a worker's test-change question to the owner: it holds
 # "<task-id>-test-change" with Allow and Show me first buttons, and --reason (required) is
@@ -58,8 +60,8 @@
 # spec is approved the worker writes the tests first plus test-report.md (the tests and what each
 # proves), commits them, and runs `tests`, which records each file's path and committed content
 # hash in spec.json; `comment` posts the report and `request --tests` holds "<task-id>-tests-approval"
-# with an "Approve tests" button. Once that hold has closed the recorded hashes are the approved
-# tests: `tests` refuses to re-record without --amend (the owner's OK, with the reason, which is
+# with an "Approve tests" button. Once that hold has closed with that answer (any other close, such as
+# Drop or a reply asking for changes, is not an approval) the recorded hashes are the approved tests: `tests` refuses to re-record without --amend (the owner's OK, with the reason, which is
 # logged in spec.json), and `verify-tests` fails when a recorded file is changed or missing at the
 # ref (default HEAD) in the repo (default the current directory; --if-spec passes a task with no
 # spec), or when the spec needs tests that
@@ -71,7 +73,8 @@ set -euo pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FM_ROOT="$(cd "$SELF_DIR/.." && pwd)"
-FM_HOME="${FM_HOME:-$FM_ROOT}"
+FM_HOME="${FM_HOME:-${FM_ROOT_OVERRIDE:-$FM_ROOT}}"
+export FM_HOME
 DATA="${FM_DATA_OVERRIDE:-$FM_HOME/data}"
 HOLD="${FM_CAPTAIN_HOLD_OVERRIDE:-$SELF_DIR/fm-captain-hold.sh}"
 
@@ -112,13 +115,29 @@ testing_state() {
   [ -e "$dir/testing.md" ] || { echo legacy; return; }
   python3 -c 'import re,sys; t = open(sys.argv[1]).read().strip(); print("na" if re.match(r"N/A:\s*\S", t, re.I) else "bare" if re.fullmatch(r"N/A:?", t, re.I) else "yes")' "$dir/testing.md"
 }
-# hold_state <hold-id>: open (the owner has not answered), closed (answered or dropped), or unknown (could not be read).
+# hold_state <hold-id>: open (the owner has not answered), approved (closed by the "Approve tests"
+# answer), closed (closed any other way: dropped, replied, released), gone (no such hold), or unknown
+# (the hold or its record could not be read).
 hold_state() {
-  local rc=0
-  "$HOLD" open "$1" >/dev/null 2>&1 || rc=$?
-  case $rc in 0) echo open ;; 1) echo closed ;; *) echo unknown ;; esac
+  local rc=0 shown
+  "$HOLD" open "$1" --distinguish-absent >/dev/null 2>&1 || rc=$?
+  case $rc in
+    0) echo open ;;
+    1)
+      shown=$("$SELF_DIR/fm-tasks-axi.sh" show "$1" --full 2>/dev/null) && [ -n "$shown" ] || { echo unknown; return; }
+      if printf '%s' "$shown" | python3 -c '
+import json, re, sys
+m = re.search(r"^\s*body: (.*)$", sys.stdin.buffer.read().decode("utf-8", "replace"), re.M)
+b = m.group(1) if m else ""
+b = json.loads(b) if b.startswith("\"") else b
+newest = (b.split("Resolution recorded by fm-") + [""])[1].splitlines()
+ok = {"Answer as shown to the captain: Approve tests", "Answer as shown to the captain: Chose \u201cApprove tests\u201d"}
+sys.exit(0 if ok & set(newest) else 1)' 2>/dev/null; then echo approved; else echo closed; fi
+      ;;
+    3) echo gone ;;
+    *) echo unknown ;;
+  esac
 }
-held() { [ "$(hold_state "$1")" = open ]; }
 # recorded_tests [blobs]: the repo-relative path of each recorded test file, one per line (blobs: "<blob id><TAB><path>").
 recorded_tests() {
   python3 -c 'import json,sys; [print((v + "\t" if sys.argv[2] else "") + k) for k, v in json.load(open(sys.argv[1])).get("tests",{}).get("files",{}).items()]' "$dir/spec.json" "${1:-}"
@@ -304,7 +323,7 @@ PY
     if [ "$tchange" = 1 ]; then
       need_spec
       hold="$id-test-change"
-      held "$hold" && { echo "already awaiting an answer: $hold"; exit 0; }
+      [ "$(hold_state "$hold")" = open ] && { echo "already awaiting an answer: $hold"; exit 0; }
       args=(hold "$hold" --title "Change an approved test: $(meta title)" --origin "$id" --reason "$why"
         --option "Allow=Yes, the worker may change that approved test and record it again."
         --option "Show me first=Not yet. Show me the change first.")
@@ -322,13 +341,21 @@ PY
       hold="$id-spec-approval" field=decision label="Approve spec" what="the spec"
       reason="Review the spec and its diagrams on the deck's Spec page, then approve it or ask for changes. The worker waits for this."
     fi
-    if [ -n "$(meta "$field")" ]; then
-      held "$hold" && { echo "already awaiting approval: $hold"; exit 0; }
-      die "the approval hold $hold is no longer open (answered or dropped); a revision of $what needs the captain's call, not a new hold"
+    dec=$(meta "$field")
+    if [ -n "$dec" ]; then
+      st=$(hold_state "$dec")
+      [ "$st" != open ] || { echo "already awaiting approval: $dec"; exit 0; }
+      [ "$tests" = 1 ] && [ "$st" = closed ] || die "the approval hold $dec is no longer open ($st); a revision of $what needs the captain's call, not a new hold"
+      n=${dec#"$hold"}
+      n=${n#-}
+      case $n in ''|*[!0-9]*) n=1 ;; esac
+      hold="$hold-$((n + 1))"
     fi
     repo=$(meta project)
+    next=" Start the implementation."
+    [ "$tests" = 1 ] || [ "$(testing_state)" = na ] || next=" Write, record and publish only the unit tests; do not implement yet."
     args=(hold "$hold" --title "$label: $(meta title)" --origin "$id" --reason "$reason"
-      --option "$label=$what approved. Start the implementation.")
+      --option "$label=$what approved.$next")
     [ -z "$repo" ] || args+=(--repo "$repo")
     "$HOLD" "${args[@]}"
     set_meta "$field" "$hold"
@@ -352,8 +379,8 @@ PY
     dec=$(meta tests_decision)
     if [ -n "$dec" ]; then
       case "$(hold_state "$dec")" in
-        closed) locked=1 ;;
-        unknown) die "cannot read whether the owner approved the tests ($dec); try again" ;;
+        approved) locked=1 ;;
+        unknown) [ -n "$amend" ] || die "cannot read whether the owner approved the tests ($dec); try again"; locked=1 ;;
       esac
     fi
     [ "$locked" = 0 ] || [ -n "$amend" ] || die "the owner approved these tests; changing one needs the owner's OK first (needs-decision keyed test-change, then --amend <why>)"
@@ -408,6 +435,7 @@ PY
     [ -n "$dec" ] || die "the recorded tests were never put to the owner (fm-spec.sh request $id --tests)"
     case "$(hold_state "$dec")" in
       open) die "the owner has not approved the recorded tests yet ($dec is still open)" ;;
+      closed|gone) die "the owner never approved the recorded tests ($dec closed without Approve tests, or is missing)" ;;
       unknown) die "cannot read whether the owner approved the tests ($dec); try again" ;;
     esac
     bad=0
