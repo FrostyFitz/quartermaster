@@ -179,6 +179,9 @@ export FM_SUPERVISION_ENGINE_GRACE=1
 # Each case below expects its captain outcome relayed at once; the debounce
 # cases set their own window.
 export FM_SUPERVISION_HOST_RELAY_DEBOUNCE=0
+# Likewise each case expects a non-urgent close at once; the batching cases
+# set their own window.
+export FM_SUPERVISION_HOST_BATCH_WINDOW=0
 export FM_ARM_CONFIRM_TIMEOUT=30
 unset FM_SUPERVISION_ACTOR FM_BRANCH_REPORT_TURN FM_LEASE_HOLDER_PID PI_CODING_AGENT
 
@@ -1116,6 +1119,175 @@ test_rearm_resurface_with_an_inbox_note_still_wakes_main() {
   [ "$(grep -c 'merge landed' "$home/state/.wake-queue")" -eq 1 ] || fail "settle: a refused settle consumed a row beside the note"
   assert_no_grep '	settled	' "$home/state/.supervision-host.log" "a queue holding a note must not settle"
   pass "host: a rearm-resurface close beside an inbox note wakes main with every row untouched"
+}
+
+# --- batched wakes and host cleanup ------------------------------------------
+
+hold_file() { printf '%s\n' "$1/state/.supervision-host-hold"; }
+add_note() {  # <home> <text>; a captain inbox note, queued and announced
+  FM_HOME="$1" "$ROOT/bin/fm-inbox.sh" note "$2" >/dev/null || fail "fixture: the inbox note was not saved and announced"
+}
+# A teardown stand-in that the settle path runs for a merged task: it logs its
+# arguments, and either removes the task's record or refuses, as its mode file says.
+teardown_stub() {  # <home> <ok|refuse>; prints the stand-in's path
+  local home=$1
+  printf '%s\n' "$2" > "$home/teardown-mode"
+  : > "$home/teardown.log"
+  cat > "$home/teardown" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$FM_HOME/teardown.log"
+if [ "$(cat "$FM_HOME/teardown-mode")" = ok ]; then
+  rm -f "$FM_HOME/state/$1.meta"
+else
+  echo "refusing: $1 has unlanded work"
+  exit 1
+fi
+SH
+  chmod +x "$home/teardown"
+  printf '%s\n' "$home/teardown"
+}
+
+# Several non-urgent rows that land inside one window reach main as one wake.
+test_non_urgent_rows_inside_the_window_wake_main_once() {
+  local home
+  home=$(make_home batch-once attended)
+  FM_SUPERVISION_HOST_BATCH_WINDOW=8 start_host "$home"
+  wait_until 150 watcher_live "$home" || fail "batch: the host never started a watcher cycle"
+  add_note "$home" "first note"
+  wait_until 100 test -s "$(hold_file "$home")" || fail "batch: the first note was not held: $(cat "$home/state/.supervision-host.log"; cat "$home/host.out" 2>/dev/null)"
+  sleep 1
+  host_exited "$home" && fail "batch: the first note woke main at once: $(cat "$home/host.out")"
+  add_note "$home" "second note"
+  add_note "$home" "third note"
+  sleep 1
+  host_exited "$home" && fail "batch: a later note inside the window woke main: $(cat "$home/host.out")"
+  wait_until 250 host_exited "$home" || fail "batch: the window never ended in a wake: $(cat "$home/state/.supervision-host.log")"
+  expect_code 0 "$(cat "$home/host.rc")" "a batched wake must exit 0 for the owner to deliver"
+  [ "$(grep -c '^supervision-host: batched:' "$home/host.out")" -eq 1 ] || fail "batch: main was not woken exactly once: $(cat "$home/host.out")"
+  [ "$(grep -c 'check: captain inbox note' "$home/state/.wake-queue")" -eq 3 ] || fail "batch: holding consumed or lost a row"
+  [ "$(engine_calls "$home")" -eq 0 ] || fail "batch: the engine ran for a held close"
+  [ ! -e "$(hold_file "$home")" ] || fail "batch: the hold record outlived its wake"
+  pass "host: several non-urgent rows inside the window reach main as one wake, every row still queued"
+}
+
+# An urgent row never waits, and it ends a hold already open: the held rows
+# ride the same drain.
+test_urgent_row_is_not_delayed_by_an_open_hold() {
+  local home
+  home=$(make_home batch-urgent attended)
+  FM_SUPERVISION_HOST_BATCH_WINDOW=600 start_host "$home"
+  wait_until 150 watcher_live "$home" || fail "urgent: the host never started a watcher cycle"
+  add_note "$home" "held note"
+  wait_until 100 test -s "$(hold_file "$home")" || fail "urgent: the note was not held: $(cat "$home/state/.supervision-host.log")"
+  host_exited "$home" && fail "urgent: the held note woke main"
+  append_status "$home" 'which export format?' needs-decision
+  wait_until 150 host_exited "$home" || fail "urgent: the decision waited behind the hold: $(cat "$home/state/.supervision-host.log")"
+  assert_re '^signal: .*demo.status' "$home/host.out" "the decision close must reach main as the arm printed it"
+  assert_grep 'captain inbox note' "$home/state/.wake-queue" "the held note must ride main's drain"
+  assert_grep 'demo.status' "$home/state/.wake-queue" "the decision must stay queued"
+  [ ! -e "$(hold_file "$home")" ] || fail "urgent: the flushed hold's record stayed"
+  pass "host: an urgent row reaches main at once and takes the held rows with it"
+}
+
+# With no hold open an urgent close is still delivered exactly as today.
+test_urgent_close_passes_straight_through_with_batching_on() {
+  local home
+  home=$(make_home batch-urgent-alone attended)
+  FM_SUPERVISION_HOST_BATCH_WINDOW=600 start_host "$home"
+  wait_until 150 watcher_live "$home" || fail "urgent alone: the host never started a watcher cycle"
+  append_status "$home" 'which export format?' needs-decision
+  wait_until 150 host_exited "$home" || fail "urgent alone: the decision did not reach main: $(cat "$home/state/.supervision-host.log")"
+  assert_re '	pass-through	attended	main-only	signal:' "$home/state/.supervision-host.log" "the ledger must record the pass-through"
+  [ ! -e "$(hold_file "$home")" ] || fail "urgent alone: an urgent close left a hold record"
+  pass "host: an urgent close with batching on still passes straight to main"
+}
+
+# What main drains inside the window needs no wake at the window's end.
+test_a_held_queue_main_drained_meanwhile_wakes_nobody() {
+  local home
+  home=$(make_home batch-drain attended)
+  FM_SUPERVISION_HOST_BATCH_WINDOW=4 start_host "$home"
+  wait_until 150 watcher_live "$home" || fail "drain: the host never started a watcher cycle"
+  add_note "$home" "held note"
+  wait_until 100 test -s "$(hold_file "$home")" || fail "drain: the note was not held: $(cat "$home/state/.supervision-host.log")"
+  main_drain "$home" >/dev/null
+  # shellcheck disable=SC2086 # the printed acknowledgement arguments
+  FM_HOME="$home" "$ROOT/bin/fm-wake-drain.sh" $MAIN_ACK >/dev/null 2>&1 || fail "drain: main's acknowledgement was refused: $MAIN_ACK"
+  sleep 6
+  host_exited "$home" && fail "drain: an already drained hold still woke main: $(cat "$home/host.out")"
+  watcher_live "$home" || fail "drain: the host stopped parking after dropping the hold"
+  [ ! -e "$(hold_file "$home")" ] || fail "drain: the dropped hold's record stayed"
+  stop_home_processes "$home"
+  pass "host: a hold whose rows main already drained is dropped without waking it"
+}
+
+# The hold survives the host: its successor fires it once overdue.
+test_restarted_host_fires_an_overdue_hold() {
+  local home
+  home=$(make_home batch-restart attended)
+  FM_SUPERVISION_HOST_BATCH_WINDOW=600 start_host "$home"
+  wait_until 150 watcher_live "$home" || fail "restart: the host never started a watcher cycle"
+  add_note "$home" "held note"
+  wait_until 100 test -s "$(hold_file "$home")" || fail "restart: the note was not held: $(cat "$home/state/.supervision-host.log")"
+  stop_home_processes "$home"
+  rm -f "$home/host.rc"
+  # The record's first epoch is long past the new host's window.
+  { printf '1\n'; sed -n '2,$p' "$(hold_file "$home")"; } > "$home/hold.new"
+  mv "$home/hold.new" "$(hold_file "$home")"
+  FM_SUPERVISION_HOST_BATCH_WINDOW=5 start_host "$home"
+  wait_until 250 host_exited "$home" || fail "restart: the overdue hold was lost: $(cat "$home/state/.supervision-host.log")"
+  assert_re '^supervision-host: batched:' "$home/host.out" "the restarted host must fire the held wake"
+  assert_grep 'captain inbox note' "$home/state/.wake-queue" "the held row must still be queued"
+  pass "host: a restarted host fires an overdue hold instead of losing the wake"
+}
+
+# A merged PR whose task cleans up is finished on the host: main never wakes.
+test_a_merged_pr_whose_cleanup_succeeds_wakes_nobody() {
+  local home url=https://github.com/o/r/pull/11
+  home=$(make_home cleanup-quiet attended)
+  printf 'project=demo\nwindow=fm-shipped\nharness=claude\n' > "$home/state/shipped.meta"
+  append_wake "$home/state" check "merged-shipped-$url" "check: merge landed: shipped $url"
+  FM_WAKE_SETTLE_TEARDOWN=$(teardown_stub "$home" ok) start_host "$home"
+  wait_until 250 grep -q '	settled	' "$home/state/.supervision-host.log" \
+    || fail "cleanup: the host never settled the merge: $(cat "$home/state/.supervision-host.log"; cat "$home/host.out" 2>/dev/null)"
+  host_exited "$home" && fail "cleanup: a clean teardown woke main: $(cat "$home/host.out")"
+  [ "$(cat "$home/teardown.log")" = shipped ] || fail "cleanup: teardown was not run once for the task, unforced: $(cat "$home/teardown.log")"
+  [ ! -e "$home/state/shipped.meta" ] || fail "cleanup: the task record survived"
+  [ ! -s "$home/state/.wake-queue" ] || fail "cleanup: the merge row stayed queued"
+  [ "$(engine_calls "$home")" -eq 0 ] || fail "cleanup: a clean teardown cost an engine turn"
+  watcher_live "$home" || fail "cleanup: the host stopped parking after the cleanup"
+  stop_home_processes "$home"
+  pass "host: a merged PR whose cleanup succeeds is finished on the host without waking main"
+}
+
+# A refusal is main's: the row is untouched, nothing was forced.
+test_a_merged_pr_whose_cleanup_is_refused_wakes_main() {
+  local home url=https://github.com/o/r/pull/12
+  home=$(make_home cleanup-refused attended)
+  printf 'project=demo\nwindow=fm-shipped\nharness=claude\n' > "$home/state/shipped.meta"
+  append_wake "$home/state" check "merged-shipped-$url" "check: merge landed: shipped $url"
+  FM_WAKE_SETTLE_TEARDOWN=$(teardown_stub "$home" refuse) start_host "$home"
+  wait_until 250 host_exited "$home" || fail "refused: the refusal never reached main: $(cat "$home/state/.supervision-host.log")"
+  [ "$(cat "$home/teardown.log")" = shipped ] || fail "refused: teardown was not asked once, unforced: $(cat "$home/teardown.log")"
+  assert_re '^check: rearm-resurface' "$home/host.out" "the close must reach main as the arm printed it"
+  assert_grep 'merge landed: shipped' "$home/state/.wake-queue" "the merge row must stay queued for main"
+  [ -e "$home/state/shipped.meta" ] || fail "refused: the task record was removed"
+  assert_re '	cleanup-refused	.*shipped' "$home/state/.supervision-host.log" "the ledger must name the refusal"
+  [ ! -e "$(hold_file "$home")" ] || fail "refused: a refusal was held instead of delivered"
+  pass "host: a refused cleanup wakes main at once with the row untouched and nothing forced"
+}
+
+# A window of 0 is today's behavior.
+test_a_window_of_zero_delivers_a_note_at_once() {
+  local home
+  home=$(make_home batch-off attended)
+  FM_SUPERVISION_HOST_BATCH_WINDOW=0 start_host "$home"
+  wait_until 150 watcher_live "$home" || fail "off: the host never started a watcher cycle"
+  add_note "$home" "plain note"
+  wait_until 150 host_exited "$home" || fail "off: the note did not reach main: $(cat "$home/state/.supervision-host.log")"
+  assert_no_re '^supervision-host: batched:' "$home/host.out" "a window of 0 must not batch"
+  [ ! -e "$(hold_file "$home")" ] || fail "off: a hold record was written"
+  pass "host: a batch window of 0 delivers a non-urgent note at once"
 }
 
 # The live failure this guards (2026-10-04): a turn's handling handoff
@@ -3441,6 +3613,14 @@ test_restarted_host_fires_an_overdue_relay
 test_main_only_close_clears_a_pending_relay
 test_settled_rearm_resurface_never_wakes_main
 test_rearm_resurface_with_an_inbox_note_still_wakes_main
+test_non_urgent_rows_inside_the_window_wake_main_once
+test_urgent_row_is_not_delayed_by_an_open_hold
+test_urgent_close_passes_straight_through_with_batching_on
+test_a_held_queue_main_drained_meanwhile_wakes_nobody
+test_restarted_host_fires_an_overdue_hold
+test_a_merged_pr_whose_cleanup_succeeds_wakes_nobody
+test_a_merged_pr_whose_cleanup_is_refused_wakes_main
+test_a_window_of_zero_delivers_a_note_at_once
 test_captain_outcome_after_a_handling_handoff_restores_downtime
 test_recovery_marker_restore_downtime_restores_its_own_handling_token
 test_recovery_marker_restore_downtime_leaves_a_foreign_generation_untouched
