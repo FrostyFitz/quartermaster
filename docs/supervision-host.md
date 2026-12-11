@@ -127,7 +127,8 @@ A handled wake with only routine outcomes never reaches main.
 A handled wake that recorded a captain outcome while the captain is still attended starts a short relay window, then exits with one `supervision-host: branch-outcome:` line naming every unprocessed store row, without the close it handled; see [Captain outcomes](#captain-outcomes).
 A turn that fails hands its close to main with one `supervision-host:` line, as away.
 Main-only rows that share the queue with the branch's rows stay queued for main.
-A main-only close whose every wake line is a `check: rearm-resurface`, `check: merge landed:`, or `check: inactive-outcome` line is settled instead of passed through when `bin/fm-wake-settle.sh` finds every queued row already settled; see [Settled closes](#settled-closes).
+A main-only close whose every wake line is a `check: rearm-resurface`, `check: merge landed:`, `check: inactive-outcome`, or `check: captain inbox note` line is settled instead of passed through when `bin/fm-wake-settle.sh` finds every queued row settled or cleanable; see [Settled closes](#settled-closes).
+A main-only close that holds only non-urgent rows is held for a short window and delivered with the rows that join it as one wake; see [Batched wakes](#batched-wakes).
 The [handling-successor recovery contract](watcher-continuity.md#durable-queue-and-turn-end-backstop) guarantees that a main-only row appended after the predecessor closes, including before the successor initializes or while the host is parked, reaches main as a pass-through.
 The engine turn runs beside a captain who is present, so its guarded actions take the task leases that keep it and main off the same task.
 
@@ -205,11 +206,26 @@ One example is a Cursor park superseded by the return turn's own end, which stop
 
 Some main-only closes need no main turn.
 `bin/fm-wake-settle.sh` owns which queued rows count as settled; its header lists them.
-In short: a merge for a task whose record is already gone, an inactive outcome whose PR was already presented, and the bare `rearm-resurface` label.
-When every wake line of an attended close is one of those kinds and the queue holds rows that all settle, the host starts its successor as for any handled wake, acknowledges the rows through the drain's own main acknowledgement, logs one `settled` line in its ledger, and keeps parking.
+In short: a merge for a task whose record is already gone, an inactive outcome whose PR was already presented, the bare `rearm-resurface` label, and a deck note that records a dropped decision for a task with no live record.
+A merge whose task record still exists is cleaned up on the host: the settle step runs `bin/fm-teardown.sh <task>` unforced, bounded by `FM_SUPERVISION_HOST_CLEANUP_TIMEOUT` seconds (default 300), and teardown keeps every refusal it has.
+When every wake line of an attended close is one of those kinds and the queue holds rows that all settle once those cleanups succeed, the host starts its successor as for any handled wake, runs the cleanups, acknowledges the rows through the drain's own main acknowledgement, logs one `settled` line in its ledger, and keeps parking.
+A refused or timed-out cleanup logs `cleanup-refused` and passes the close to main at once, with every row untouched and nothing forced, so main handles it as it would an uncleaned merge.
+Main's re-evaluation of queued backlog work after a teardown then happens at its next turn rather than at the merge.
+A deck answer settles only when its option is `Dropped` and neither the task nor any dash-cut prefix of it has a live record; every other answer, spec or tests approval, spec feedback, review question, and unknown or unreadable note still wakes main, because it unblocks or redirects work.
 An empty queue is never settled, because a recovery episode with nothing queued still owes main its recovery presentation.
-A queue holding any other row, such as a captain inbox note, a ready PR, a decision, a failure, a signal, a stale row, or a heartbeat, passes through to main exactly as before with every row untouched, and an acknowledgement that cannot be written hands the close to main.
+A queue holding any other row, such as another captain inbox note, a ready PR, a decision, a failure, a signal, a stale row, or a heartbeat, is not settled and passes through or is held as described next, with every row untouched, and an acknowledgement that cannot be written hands the close to main.
 The `cycle boundary` close is structural and is never settled: the hook that parked the host is gone by then, so that close is the only thing that starts the next park.
+
+## Batched wakes
+
+Most wake turns cost the main session its whole context for little work, and many arrive back to back.
+An attended main-only close that is not settled is therefore held when `bin/fm-wake-settle.sh --hold-check` finds every queued row non-urgent: a captain inbox note, a merge landed, a stale row, a `rearm-resurface` or inactive-outcome row, or a signal whose task's newest status line is `done`, `working`, or `paused` and that is not marked `needs-decision`.
+The first held close opens a window of `FM_SUPERVISION_HOST_BATCH_WINDOW` seconds (default 120, 0 delivers each close at once); the host keeps parking on its successor and handling other closes, and rows that arrive meanwhile join the same hold.
+When the window ends with rows still queued, the host exits once with a `supervision-host: batched:` line and the held wake lines, and main drains every row in one turn.
+Holding acknowledges nothing, so every row stays queued, and a window that ends after main drained and acknowledged them wakes nobody.
+A heartbeat, any other check, a blocked, failed, needs-decision, or unreadable signal, and any unknown row are urgent: the close passes straight to main as before, and because any exit to main ends the hold, the held rows ride the same drain.
+The hold's record is `state/.supervision-host-hold`, so a restarted host fires an overdue hold instead of losing it.
+The cost is latency: a non-urgent wake, including a deck answer that unblocks a worker, can reach main up to the window later.
 
 ## Captain outcomes
 
