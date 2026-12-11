@@ -8,6 +8,7 @@ import { createHolds } from './holds.mjs';
 import { createDeliverables } from './deliverables.mjs';
 import { createReviews } from './reviews.mjs';
 import { createSpecs } from './specs.mjs';
+import { createTeam } from './team.mjs';
 import { prReady, workerSummary } from './summaries.mjs';
 import { workerUsage } from './usage.mjs';
 
@@ -248,5 +249,7 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {}, clau
     return { ok: true, answer, ...note };
   }
   const deliverables = createDeliverables({ home, env });
-  return { fleet, receipts, sendNote, refresh, reviews, specs, deliverables, answerDecision };
+  // null unless config/team exists: a single-user home has no team client, no timer and no network use.
+  const team = createTeam({ home, env, exec, bin, specs, sendNote });
+  return { fleet, receipts, sendNote, refresh, reviews, specs, deliverables, answerDecision, team };
 }

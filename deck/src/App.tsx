@@ -13,6 +13,7 @@ import { ReviewView } from './views/ReviewView';
 import { SpecListView } from './views/SpecListView';
 import { SpecNewView } from './views/SpecNewView';
 import { SpecView } from './views/SpecView';
+import { TeamSpecView } from './views/TeamSpecView';
 import { WaitingView } from './views/WaitingView';
 import { WorkersView } from './views/WorkersView';
 import { useEffect } from 'react';
@@ -35,6 +36,8 @@ function Routes({ path }: { path: string }) {
       if (ext) return <ext.Component />;
       const id = path.startsWith(deckPaths.review + '/') ? decodeURIComponent(path.slice(deckPaths.review.length + 1)) : null;
       const specId = path.startsWith(deckPaths.spec + '/') ? decodeURIComponent(path.slice(deckPaths.spec.length + 1)) : null;
+      const team = /^\/spec\/team\/([^/]+)\/([^/]+)$/.exec(path);
+      if (team) return <TeamSpecView key={path} owner={decodeURIComponent(team[1])} task={decodeURIComponent(team[2])} />;
       if (specId) return <SpecView key={specId} id={specId} />;
       return id ? <ReviewView key={id} id={id} /> : <WaitingView />;
     }

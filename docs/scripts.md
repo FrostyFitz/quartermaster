@@ -19,7 +19,8 @@ The shared no-mistakes gate lifecycle boundary is summarized in [architecture.md
 | `fm-fleet-ledger.sh`     | Append the opt-in fleet activity ledger's records ([contract](fleet-ledger.md))      |
 | `fm-deck.sh`             | Start, stop and report the local browser deck for this home (loopback by default; builds on first start)  |
 | `fm-review-publish.sh`   | Publish a review item (report, plan, PR text or screenshots with ranked findings and decision options) for the deck's Review page ([format](reviews.md)) |
-| `fm-spec.sh`             | Scaffold, check, post and request approval for a task's spec and two diagrams, shown and edited live on the deck's Spec page ([format](specs.md)) |
+| `fm-spec.sh`             | Scaffold, check, post and request approval for a task's spec and two diagrams, shown and edited live on the deck's Spec page; `share` and `unshare` put a spec on the team server or take it back ([format](specs.md), [team](team-specs.md)) |
+| `fm-team.sh`             | Connect this home to a team spec server (`login <url>`, `status`); writes `config/team` and the owner-only `config/team-token` ([team specs](team-specs.md)) |
 | `fm-fleet-view.sh`       | Render the fleet snapshot as a human Markdown view                                   |
 | `fm-bearings-snapshot.sh` | Project the bounded remote-ledger fleet snapshot to compact TOON; `--include-prs` adds live GitHub enrichment |
 | `fm-bearings-board.sh`   | Build and arm the stable interactive `/bearings lavish` fleet board                  |

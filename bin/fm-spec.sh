@@ -19,6 +19,8 @@
 #   fm-spec.sh request <task-id> [--tests | --test-change --reason <text>]        (supervisor)
 #   fm-spec.sh tests <task-id> [--amend <why>] <test-file>...                     (worker)
 #   fm-spec.sh verify-tests <task-id> [--if-spec] [--repo <dir>] [--ref <ref>]    (worker, supervisor)
+#   fm-spec.sh share <task-id>                                                    (owner)
+#   fm-spec.sh unshare <task-id>                                                  (owner)
 #
 # draft is the deck's New spec: the captain starts a spec before any worker exists. It writes
 # the same files as init and marks spec.json "draft": true; the deck then saves whatever text
@@ -64,6 +66,10 @@
 # ref (default HEAD) in the repo (default the current directory; --if-spec passes a task with no
 # spec), or when the spec needs tests that
 # were never recorded and approved. bin/fm-dod-lib.sh runs it before accepting a ship `done:`.
+#
+# share marks the spec for the team spec server ("team": {"shared": true} in spec.json) and unshare
+# withdraws it ({"shared": false}); the deck's team client does the sending (docs/team-specs.md). share
+# refuses when this home has no config/team, and nothing in this tool writes a team key otherwise.
 #
 # Test seam: FM_DATA_OVERRIDE moves the data directory, as for the other tools, and
 # FM_CAPTAIN_HOLD_OVERRIDE names a stand-in for fm-captain-hold.sh.
@@ -424,6 +430,24 @@ PY
     [ "$bad" = 0 ] || die "approved tests must not be changed to make them pass; ask the owner (needs-decision keyed test-change) and, once they agree, tests --amend <why>"
     echo "ok: $(recorded_tests | wc -l | tr -d ' ') approved test file(s) unchanged at $ref"
     python3 -c 'import json,sys; [print("amended with the owner'"'"'s OK: " + a["why"] + " (" + a["at"] + ")") for a in json.load(open(sys.argv[1])).get("tests",{}).get("amendments",[])]' "$dir/spec.json"
+    ;;
+  share|unshare)
+    need_spec
+    [ "$#" -eq 0 ] || die "usage: fm-spec.sh $cmd <task-id>"
+    if [ "$cmd" = share ] && [ ! -s "$FM_HOME/config/team" ]; then
+      die "this home is not connected to a team spec server: run bin/fm-team.sh login <url> first"
+    fi
+    python3 - "$dir/spec.json" "$cmd" <<'PY'
+import json, os, sys
+f, cmd = sys.argv[1:3]
+d = json.load(open(f))
+d["team"] = {"shared": cmd == "share"}
+with open(f + ".tmp", "w") as out:
+    json.dump(d, out, indent=2)
+    out.write("\n")
+os.replace(f + ".tmp", f)
+PY
+    if [ "$cmd" = share ]; then echo "shared: $id is marked for the team (the deck sends it within a few seconds)"; else echo "unshared: $id is withdrawn from the team (the server keeps your copy and its comments)"; fi
     ;;
   *) die "unknown command: $cmd" ;;
 esac

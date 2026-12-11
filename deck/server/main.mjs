@@ -39,6 +39,7 @@ try {
     publicHost: arg('public-host') ?? process.env.DECK_PUBLIC_HOST ?? '',
   });
   push.start();
+  records.team?.start();
   console.log(`quartermaster deck listening on ${deck.url}`);
   const stop = () => deck.close().then(() => process.exit(0));
   process.on('SIGTERM', stop);

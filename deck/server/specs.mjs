@@ -32,7 +32,7 @@ const MAX_DIAGRAM_TITLE = 60;
 const MAX_DESCRIPTION = 4000;
 
 // A drawing is empty (no file yet) or an Excalidraw scene; anything else would blank the captain's canvas.
-const isScene = (s) => {
+export const isScene = (s) => {
   if (s === '') return true;
   try {
     const d = JSON.parse(s);

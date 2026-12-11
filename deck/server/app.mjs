@@ -87,6 +87,27 @@ async function readBody(req) {
   }
 }
 
+// The team page's routes (docs/team-specs.md). A teammate's spec is only ever read through here; nothing saves or approves it.
+async function teamRoute(team, req, res, url) {
+  const p = url.pathname;
+  const get = req.method === 'GET';
+  const post = req.method === 'POST';
+  if (p === '/api/team') {
+    if (!get) throw new HttpError(405, 'method not allowed');
+    return json(res, 200, team.status()), true;
+  }
+  if (p === '/api/team/specs' && get) return json(res, 200, await team.list()), true;
+  const one = /^\/api\/team\/specs\/([^/]+)\/([^/]+)(?:\/(comments|delete))?$/.exec(p);
+  if (one) {
+    const [, owner, task, action] = one.map((s) => (s === undefined ? s : decodeURIComponent(s)));
+    if (!action && get) return json(res, 200, await team.read(owner, task)), true;
+    if (action === 'comments' && post) return json(res, 201, await team.comment(owner, task, await readBody(req))), true;
+    if (action === 'delete' && post) return json(res, 200, await team.remove(owner, task)), true;
+    throw new HttpError(405, 'method not allowed');
+  }
+  return false;
+}
+
 /**
  * Build the request handler. `getAllowedHosts` returns the Host header values that
  * are accepted (it depends on the port the server ended up on).
@@ -208,7 +229,7 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
         if (action === 'finish' && req.method === 'POST') return json(res, 200, await records.reviews.finishQuestions(id));
         throw new HttpError(405, 'method not allowed');
       }
-      const spec = /^\/api\/specs(?:\/([^/]+)(?:\/(approve|approve-tests|changes|layout|diagrams)|\/files\/([^/]+)|\/diagrams\/([^/]+)\/remove)?)?$/.exec(url.pathname);
+      const spec = /^\/api\/specs(?:\/([^/]+)(?:\/(approve|approve-tests|changes|layout|diagrams|share|unshare)|\/files\/([^/]+)|\/diagrams\/([^/]+)\/remove)?)?$/.exec(url.pathname);
       if (spec) {
         const [, id, action, file, diagram] = spec;
         if (!id && req.method === 'GET') return json(res, 200, await records.specs.list());
@@ -223,8 +244,14 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
         if (diagram && req.method === 'POST') return json(res, 200, await records.specs.removeDiagram(id, diagram, await readBody(req)));
         if (action === 'approve' && req.method === 'POST') return json(res, 200, await records.specs.approve(id, await readBody(req)));
         if (action === 'approve-tests' && req.method === 'POST') return json(res, 200, await records.specs.approveTests(id, await readBody(req)));
+        if ((action === 'share' || action === 'unshare') && req.method === 'POST' && records.team) return json(res, 200, await records.team[action](id));
         if (action === 'changes' && req.method === 'POST') return json(res, 201, await records.specs.requestChanges(id, await readBody(req)));
         throw new HttpError(405, 'method not allowed');
+      }
+      if (!records.team && url.pathname === '/api/team' && req.method === 'GET') return json(res, 200, { configured: false });
+      if (records.team && (url.pathname === '/api/team' || url.pathname.startsWith('/api/team/'))) {
+        const handled = await teamRoute(records.team, req, res, url);
+        if (handled) return;
       }
       const deliv = /^\/api\/deliverables(?:\/([^/]+)\/file)?$/.exec(url.pathname);
       if (deliv && req.method === 'GET') {

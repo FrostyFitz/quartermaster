@@ -79,6 +79,7 @@ Each effective `FM_HOME` contains private operational directories.
 - Explicitly installed content-addressed extension packages under `data/extensions/packages/`.
 - Review items published for the deck's Review page under `data/reviews/<id>/` (`bin/fm-review-publish.sh` writes them; [`reviews.md`](reviews.md) owns the format).
 - A task's spec and its two diagrams under `data/<task-id>/spec/` for the deck's Spec page (`bin/fm-spec.sh` scaffolds them; [`specs.md`](specs.md) owns the format).
+- `config/team` and `config/team-token` connect this home to a team spec server so specs can be shared and commented on (`bin/fm-team.sh login` writes both; [`team-specs.md`](team-specs.md) owns the format and the `QM_TEAM_TOKEN` override).
 
 `state/` holds runtime records:
 
