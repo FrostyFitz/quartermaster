@@ -5,14 +5,28 @@
 import { HttpError, run } from './records.mjs';
 
 const OPEN_TTL_MS = 5_000;
+// A list asks about every item's decisions at once; this many lookup processes at a time keeps that quick without a spawn storm.
+const MAX_LOOKUPS = 8;
 
 export function createHolds({ bin, env, exec = run }) {
   // Is the captain-held task still open? 0 open, 1 closed, 3 gone, else unknown.
   const openCache = new Map();
+  let running = 0;
+  const waiting = [];
+  async function lookup(task) {
+    if (running >= MAX_LOOKUPS) await new Promise((go) => waiting.push(go));
+    running += 1;
+    try {
+      return await exec(bin('fm-captain-hold.sh'), ['open', task, '--distinguish-absent'], { env, timeout: 20_000 });
+    } finally {
+      running -= 1;
+      waiting.shift()?.();
+    }
+  }
   function state(task) {
     const hit = openCache.get(task);
     if (hit && Date.now() - hit.at < OPEN_TTL_MS) return hit.p;
-    const p = exec(bin('fm-captain-hold.sh'), ['open', task, '--distinguish-absent'], { env, timeout: 20_000 })
+    const p = lookup(task)
       .then(() => 'open')
       .catch((e) => (e.code === 1 ? 'closed' : e.code === 3 ? 'gone' : 'unknown'));
     openCache.set(task, { at: Date.now(), p });

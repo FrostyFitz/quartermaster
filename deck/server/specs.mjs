@@ -143,6 +143,7 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
   async function get(id) {
     const m = await meta(id);
     const { spec, testing, report, diagrams, legacy, layout, updated } = await readFiles(id);
+    const [state, tests] = await Promise.all([stateOf(m), testsOf(m, testing, report)]);
     return {
       id,
       title: m.title,
@@ -150,12 +151,12 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
       issue: /^https:\/\//.test(m.issue ?? "") ? m.issue : null,
       decision: m.decision ?? null,
       queued: m.draft === true, // started in the deck; no worker has taken it over yet
-      state: await stateOf(m),
+      state,
       // The approval names this: it changes when the text, any drawing, or their order or titles change.
       rev: hashOf([spec.hash, testing.hash, layout.hash, ...diagrams.map((d) => d.id + d.hash)].join('.')),
       updated,
       files: { spec, testing },
-      tests: await testsOf(m, testing, report),
+      tests,
       diagrams,
       layout,
       legacy, // older Mermaid diagrams, shown read-only
@@ -169,15 +170,18 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
     } catch (e) {
       if (e.code !== 'ENOENT') throw e;
     }
-    const items = [];
-    for (const id of names.filter((n) => ID.test(n))) {
-      try {
-        const { files, diagrams, layout, legacy, tests, ...rest } = await get(id);
-        items.push({ ...rest, tests: { state: tests.state } });
-      } catch {
-        // A task without a spec, or one unreadable spec, must not hide the others.
-      }
-    }
+    const found = await Promise.all(
+      names.filter((n) => ID.test(n)).map(async (id) => {
+        try {
+          const { files, diagrams, layout, legacy, tests, ...rest } = await get(id);
+          return { ...rest, tests: { state: tests.state } };
+        } catch {
+          // A task without a spec, or one unreadable spec, must not hide the others.
+          return null;
+        }
+      }),
+    );
+    const items = found.filter(Boolean);
     items.sort((a, b) => (b.updated ?? '').localeCompare(a.updated ?? ''));
     return { items, open: items.filter((i) => i.state === 'awaiting' || i.tests.state === 'awaiting').length, projects: (await projects()).items };
   }

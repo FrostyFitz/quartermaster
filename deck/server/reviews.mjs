@@ -90,14 +90,13 @@ export function createReviews({ home, env, sendNote, receipts, holds, notifyDeci
     } catch (e) {
       if (e.code !== 'ENOENT') throw e;
     }
-    const items = [];
-    for (const id of names.filter((n) => ID.test(n))) {
-      try {
-        items.push(await summarize(id));
-      } catch {
+    const found = await Promise.all(
+      names.filter((n) => ID.test(n)).map((id) =>
         // One unreadable item must not hide the others.
-      }
-    }
+        summarize(id).catch(() => null),
+      ),
+    );
+    const items = found.filter(Boolean);
     items.sort((a, b) => Date.parse(b.published) - Date.parse(a.published));
     return { items, open: items.reduce((n, i) => n + i.decisionsOpen, 0) };
   }
