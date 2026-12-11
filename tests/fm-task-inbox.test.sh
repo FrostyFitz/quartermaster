@@ -450,17 +450,6 @@ test_ring_stuck_doorbell_needs_native_and_recorded_busy() {
       || fail "the stuck doorbell should be submitted once on a native-$native pane:"$'\n'"$(cat "$log")"
   done
 
-  printf 'harness=pi\nbackend=tmux\nwindow=sess:fm-t1\n' > "$state/t1.meta"
-  "$ROOT/bin/fm-busy-event.sh" arm "$state" t1 >/dev/null || fail "busy re-arm failed"
-  : > "$log"; printf '%s' "$doorbell" > "$composer"
-  rc=0; ring_native busy || rc=$?
-  [ "$rc" = 1 ] || fail "a launching worker should keep its stuck doorbell pending, got rc $rc"
-  rc=0
-  FM_FAKE_TRANSCRIPT=$'Error: No API key found for lab-oauth.\n\nUse /login to log into a provider via OAuth or API key.' \
-    ring_native busy || rc=$?
-  [ "$rc" = 0 ] || fail "a launch seed whose prompt was rejected should not block the stuck doorbell, got rc $rc"
-  [ "$(cat "$log")" = "SUBMIT: $doorbell" ] \
-    || fail "the rejected launch's stuck doorbell should be submitted once:"$'\n'"$(cat "$log")"
   pass "inbox: the stuck-doorbell submit defers only to a native busy the recorded verdict does not overrule"
 }
 

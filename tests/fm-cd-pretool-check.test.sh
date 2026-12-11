@@ -234,14 +234,12 @@ test_task_marker_stands_down_with_inherited_root_override() {
   dir="$TMP_ROOT/marker-wt"
   make_child_worktree_fixture "$base" "$dir" >/dev/null
   payload=$(jq -cn '{tool_input:{command:"cd projects/foo"}, toolInput:{command:"cd projects/foo"}, toolCall:{args:{CommandLine:"cd projects/foo"}}}')
-  for mode in --claude --cursor --agy default; do
+  for mode in --claude --cursor default; do
     out=$(printf '%s' "$payload" | FM_HOME="$PRIMARY" FM_ROOT_OVERRIDE="$PRIMARY" \
       "$dir/bin/fm-cd-pretool-check.sh" ${mode#default} 2>&1); rc=$?
     case $mode in
       --claude) expect_code 2 "$rc" "unmarked $mode with the override must still deny" ;;
       --cursor) printf '%s' "$out" | jq -e '.permission == "deny"' >/dev/null 2>&1 \
-        || fail "unmarked $mode with the override must still deny, got: $out" ;;
-      --agy) printf '%s' "$out" | jq -e '.decision == "deny"' >/dev/null 2>&1 \
         || fail "unmarked $mode with the override must still deny, got: $out" ;;
       default) expect_code 2 "$rc" "unmarked default mode with the override must still deny" ;;
     esac

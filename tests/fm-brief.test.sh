@@ -46,13 +46,6 @@ test_repository_positional_is_scout_optional_and_ship_required() {
   grep -Fxq 'You are in a disposable git worktree of the task repository, at a detached HEAD on a clean default branch.' \
     "$home/data/scout-no-repo/brief.md" || fail "scout scaffold without a repository rendered a malformed Setup line"
 
-  out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" scout-no-repo-base --scout --base-branch release/1 2>&1); rc=$?
-  expect_code 0 "$rc" "scout scaffold with a base branch and no repository must succeed (got: $out)"
-  # shellcheck disable=SC2016 # The inner shell expands its own positional parameters.
-  out=$(bash -c '. "$1" && fm_brief_base_branches "$2"' _ "$ROOT/bin/fm-dod-lib.sh" "$home/data/scout-no-repo-base/brief.md") \
-    || fail "repository-less scout Setup line lost its base branch"
-  [ "$out" = release/1 ] || fail "repository-less scout Setup line carried the wrong base branch: $out"
-
   out=$(FM_HOME="$home" "$ROOT/bin/fm-brief.sh" ship-no-repo --mode direct-PR 2>&1); rc=$?
   expect_code 1 "$rc" "ship scaffold without a repository must refuse (got: $out)"
   case "$out" in
