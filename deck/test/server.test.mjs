@@ -165,6 +165,79 @@ describe('local-only access', () => {
   });
 });
 
+describe('sign-in form and persistent cookie', () => {
+  let ctx;
+  const form = (body, headers = {}) => ({ method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: ctx.origin, ...headers }, body: new URLSearchParams(body).toString() });
+  before(async () => { ctx = await boot({ token: 'sekret-token' }); });
+  after(() => ctx.deck.close());
+
+  test('cookie is persistent, and Secure only over https', async () => {
+    const plain = (await ctx.get('/?token=sekret-token', { redirect: 'manual' })).headers.get('set-cookie');
+    assert.match(plain, /Max-Age=31536000/);
+    assert.match(plain, /HttpOnly/);
+    assert.match(plain, /SameSite=Strict/);
+    assert.doesNotMatch(plain, /Secure/);
+    const tls = (await ctx.get('/?token=sekret-token', { redirect: 'manual', headers: { 'x-forwarded-proto': 'https' } })).headers.get('set-cookie');
+    assert.match(tls, /Secure/);
+  });
+
+  test('a page without a token gets the sign-in form, the API keeps the plain 401', async () => {
+    const page = await ctx.get('/specs');
+    assert.equal(page.status, 401);
+    assert.match(page.headers.get('content-type'), /text\/html/);
+    const html = await page.text();
+    assert.match(html, /<label[^>]*>[^<]*token/i);
+    assert.match(html, /type="password"/);
+    assert.match(html, />Sign in</);
+    const api = await ctx.get('/api/fleet');
+    assert.equal(api.status, 401);
+    assert.match(api.headers.get('content-type'), /text\/plain/);
+  });
+
+  test('the right token sets the cookie and goes to the requested page', async () => {
+    const res = await fetch(ctx.origin + '/login', form({ token: 'sekret-token', next: '/specs' }));
+    assert.equal(res.status, 303);
+    assert.equal(res.headers.get('location'), '/specs');
+    const cookie = res.headers.get('set-cookie');
+    assert.match(cookie, /Max-Age=31536000/);
+    assert.equal((await ctx.get('/api/fleet', { headers: { cookie: cookie.split(';')[0] } })).status, 200);
+  });
+
+  test('a wrong or empty token shows the form again with a specific error and no cookie', async () => {
+    for (const token of ['nope', '']) {
+      const res = await fetch(ctx.origin + '/login', form({ token, next: '/specs' }));
+      assert.equal(res.status, 401);
+      assert.equal(res.headers.get('set-cookie'), null);
+      const html = await res.text();
+      assert.match(html, /That token is not correct/);
+      assert.match(html, /name="next" value="\/specs"/);
+    }
+  });
+
+  test('next cannot leave the site', async () => {
+    for (const next of ['//evil.com', 'https://evil.com', '/\\evil.com']) {
+      const res = await fetch(ctx.origin + '/login', form({ token: 'sekret-token', next }));
+      assert.equal(res.status, 303);
+      assert.equal(res.headers.get('location'), '/', next);
+    }
+  });
+
+  test('a cross-origin login is refused', async () => {
+    const res = await fetch(ctx.origin + '/login', form({ token: 'sekret-token' }, { origin: 'http://evil.example' }));
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.get('set-cookie'), null);
+  });
+
+  test('a tokenless server has no sign-in step', async () => {
+    const open = await boot();
+    try {
+      assert.equal((await open.get('/specs')).status, 200);
+      const res = await fetch(open.origin + '/login', form({ token: 'x' }));
+      assert.equal(res.headers.get('set-cookie'), null);
+    } finally { await open.deck.close(); }
+  });
+});
+
 describe('static files', () => {
   let ctx;
   before(async () => { ctx = await boot({ fixture: makeHome({ populated: false }) }); });

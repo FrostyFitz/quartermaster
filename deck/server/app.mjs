@@ -66,6 +66,45 @@ function cookieValue(req, name) {
   return '';
 }
 
+const MAX_AGE = 31536000; // about a year, so iOS home-screen apps keep the sign-in
+
+function authCookie(req, token) {
+  const https = req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https';
+  return `${COOKIE}=${encodeURIComponent(token)}; Path=/; Max-Age=${MAX_AGE}; HttpOnly; SameSite=Strict${https ? '; Secure' : ''}`;
+}
+
+// Only a same-site path may be redirected to after sign-in.
+function safeNext(next) {
+  return /^\/(?![/\\])/.test(next) ? next : '/';
+}
+
+const esc = (t) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+function loginPage(next, error = '') {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in - Quartermaster Deck</title>
+<style>body{font:16px system-ui,sans-serif;max-width:24rem;margin:3rem auto;padding:0 1rem}label{display:block;margin:1rem 0 .25rem}input,button{font:inherit;width:100%;box-sizing:border-box;padding:.6rem}.err{color:#b00020}.hint{color:#555;font-size:.9rem}</style></head><body>
+<h1>Sign in to the deck</h1>
+<form method="post" action="/login">
+${error ? `<p class="err" role="alert">${esc(error)}</p>` : ''}<input type="hidden" name="next" value="${esc(next)}">
+<label for="token">Deck token</label>
+<input id="token" name="token" type="password" autocomplete="current-password" required autofocus>
+<p class="hint">Signing in keeps this device signed in for a year. The token is never put in the address.</p>
+<button type="submit">Sign in</button>
+</form></body></html>
+`;
+}
+
+async function readForm(req) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw new HttpError(413, 'request body too large');
+    chunks.push(chunk);
+  }
+  return new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+}
+
 function json(res, status, body) {
   const data = JSON.stringify(body);
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -142,11 +181,31 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
           // First visit with ?token=: remember it in a cookie and drop it from the address bar.
           res.writeHead(303, {
             location: url.pathname,
-            'set-cookie': `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict`,
+            'set-cookie': authCookie(req, token),
           });
           return res.end();
         }
+        if (url.pathname === '/login' && req.method === 'POST') {
+          let originHost = '';
+          try {
+            originHost = new URL(req.headers.origin).host.toLowerCase();
+          } catch {}
+          if (!originHost || originHost !== host) throw new HttpError(403, 'cross-origin request refused');
+          const form = await readForm(req);
+          const next = safeNext(form.get('next') ?? '');
+          const given = form.get('token') ?? '';
+          if (given && safeEqual(given, token)) {
+            res.writeHead(303, { location: next, 'set-cookie': authCookie(req, token) });
+            return res.end();
+          }
+          res.writeHead(401, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+          return res.end(loginPage(next, 'That token is not correct. Copy it again from the deck owner and re-enter it.'));
+        }
         if (!((cookie && safeEqual(cookie, token)) || (bearer && safeEqual(bearer, token)))) {
+          if ((req.method === 'GET' || req.method === 'HEAD') && !url.pathname.startsWith('/api/')) {
+            res.writeHead(401, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+            return res.end(req.method === 'HEAD' ? undefined : loginPage(safeNext(url.pathname + url.search)));
+          }
           res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
           return res.end('This deck needs its token: open the address with ?token=<token>.\n');
         }
