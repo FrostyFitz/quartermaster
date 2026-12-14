@@ -301,6 +301,22 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
         res.writeHead(200, headers);
         return f.stream().on('error', () => res.destroy()).pipe(res);
       }
+      const proof = /^\/api\/proof\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname);
+      if (proof) {
+        if (req.method !== 'GET') throw new HttpError(405, 'method not allowed');
+        let task, name;
+        try {
+          task = decodeURIComponent(proof[1]);
+          name = proof[2] === undefined ? undefined : decodeURIComponent(proof[2]);
+        } catch {
+          throw new HttpError(404, 'no such proof file');
+        }
+        if (name === undefined) return json(res, 200, await records.proof.list(task));
+        const f = await records.proof.file(task, name, { range: req.headers.range ?? '', download: url.searchParams.get('download') === '1' });
+        res.writeHead(f.status, f.headers);
+        if (!f.stream) return res.end();
+        return f.stream().on('error', () => res.destroy()).pipe(res);
+      }
       if (url.pathname.startsWith('/api/')) {
         for (const handle of extensions) if (await handle(req, res, url)) return;
         throw new HttpError(404, 'not found');
