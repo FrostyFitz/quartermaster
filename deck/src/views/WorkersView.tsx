@@ -1,6 +1,6 @@
 import { GitPullRequest, Ship } from 'lucide-react';
 import { Page } from '../components/Page';
-import { Badge, type Tone, Card, EmptyState, ErrorNotice, ListSkeleton, Meta, StatRow, UrlLink } from '../components/ui';
+import { Badge, CareLabel, type Tone, Card, EmptyState, ErrorNotice, ListSkeleton, Meta, StatRow, UrlLink } from '../components/ui';
 import { useDeck } from '../lib/deck';
 import { ago } from '../lib/time';
 
@@ -40,6 +40,7 @@ export function WorkersView() {
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   {w.repo && <Badge>{w.repo}</Badge>}
+                  <CareLabel care={w.care} />
                   {w.kind && <Meta>{w.kind}</Meta>}
                   {w.harness && <Meta>· {w.harness}</Meta>}
                 </div>

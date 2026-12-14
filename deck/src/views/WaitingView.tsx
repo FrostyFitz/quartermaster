@@ -2,7 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { BellRing, Check, GitMerge, GitPullRequest, HelpCircle, Loader2, MessageCircleQuestion } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Page } from '../components/Page';
-import { Badge, Button, Card, EmptyState, ErrorNotice, ListSkeleton, Meta, SectionTitle, StatRow, UrlLink } from '../components/ui';
+import { Badge, Button, Card, CareLabel, EmptyState, ErrorNotice, ListSkeleton, Meta, SectionTitle, StatRow, UrlLink } from '../components/ui';
 import { postJson, useResource } from '../lib/api';
 import { Questions } from '../review/Questions';
 import { useDeck, waitingCount } from '../lib/deck';
@@ -233,6 +233,7 @@ export function WaitingView() {
                           return to ? <Link to={to} className="block w-fit max-w-full break-all font-mono text-[12.5px] text-accent underline-offset-2 hover:underline">{pr.url}</Link> : <UrlLink url={pr.url} />;
                         })()}
                         {pr.repo && <Meta>{pr.repo}</Meta>}
+                        <CareLabel care={pr.care} />
                         {merged.has(pr.url) ? (
                           <p role="status" className="flex items-center gap-1.5 text-[13px] text-ok-text"><Check size={14} aria-hidden /> Merged.</p>
                         ) : (

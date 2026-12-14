@@ -36,6 +36,11 @@ Nothing installs a service or starts it for you.
 | Deliverables | Every file Quartermaster has sent you (builds such as an Android .aab, icons, videos, reports), newest first, with a project filter, a Download button, and an inline preview for images, PDFs and markdown. An entry whose file was moved or deleted is marked and offers no download | `data/deliverables.jsonl`, written by `bin/fm-deliver.sh` |
 | Notifications | Turns phone push on or off for this device, sends a test, and says how many devices are subscribed | `/api/push` |
 
+Worker cards and ready pull request cards carry a care label saying how carefully that task is shipped, read from the task's recorded kind, delivery mode and yolo posture and never changed by the deck: **Careful** (no-mistakes: full automated review, tests and CI before the PR), **Default** (direct-PR: a PR without the full pipeline), **Quick** (local-only: a clean local branch, no PR) and **Research** (a scout: a report, never a PR).
+A task whose merge posture is yolo also shows an **Auto-merge** marker, and a task with no recorded mode (a secondmate, for example) shows no label.
+Hover the label for its meaning (with the auto-merge rule added when it applies), or tap it to show it under the label.
+The mapping lives only in `deck/server/care.mjs`; the page renders what `/api/fleet` sends.
+
 Quartermaster registers each file it sends you with `bin/fm-deliver.sh <path> --title "<title>" [--project <name>]` (`--help` has the details).
 The deck serves a file only by the id of a registered entry, never by a path in the request, and re-resolves the stored real path on every read, so a file that was moved, deleted or swapped for a link elsewhere is shown as missing and never served.
 

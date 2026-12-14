@@ -23,12 +23,18 @@ export interface WorkerUsage {
   cacheWrite: number;
   turns: number;
 }
+export interface Care {
+  level: string;
+  explain: string;
+  autoMerge: boolean;
+}
 export interface Worker {
   id: string;
   title: string;
   repo: string | null;
   kind: string | null;
   harness: string | null;
+  care: Care | null;
   state: string;
   detail: string | null;
   pr: string | null;
@@ -44,7 +50,7 @@ export interface Fleet {
   waiting: {
     decisions: QueueItem[];
     questions: { workerId: string; workerTitle: string; key: string | null; summary: string }[];
-    prs: { id: string; title: string; repo: string | null; url: string }[];
+    prs: { id: string; title: string; repo: string | null; url: string; care: Care | null }[];
     deferred: number;
   };
   workers: Worker[];
