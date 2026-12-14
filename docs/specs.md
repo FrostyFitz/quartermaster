@@ -76,6 +76,9 @@ data/<task-id>/spec/
   program.excalidraw        the program-level drawing (required)
   <id>.excalidraw           any further drawings, one file each
   diagrams.json             optional: {"order": [ids], "titles": {id: name}}
+  critique-request.json     written by the deck's Critique spec button: {requested_at, rev}
+  critique.working          empty marker Quartermaster creates when it dispatches the critic; the critic deletes it
+  critique.md               the critic's findings, markdown
   post/                     written by fm-spec.sh comment: the SVGs and comment.md it posts
 ```
 
@@ -83,6 +86,15 @@ data/<task-id>/spec/
 The content files are edited by the worker (directly, as ordinary files) and by the captain (through the deck), and each side's change shows on the other's page within a few seconds with no reload.
 The deck keeps no copy: every read goes to these files, and a save from the deck is refused when the file has changed since the page loaded it, so a worker's edit is never silently overwritten.
 A refused save is held in the captain's browser until they take the worker's version or keep their own.
+
+## Critique
+
+While a spec awaits approval, the Spec page has a Critique spec button for an optional, advisory second opinion.
+Pressing it records `critique-request.json` and sends Quartermaster one note whose first line is `Critique requested for spec <task-id>`; the deck starts no worker.
+The `spec-phase` skill has Quartermaster dispatch a short read-only critic, which writes `critique.md` and deletes `critique.working`.
+The page shows Critique requested (request only), Critique in progress (`critique.working` present) or Critique ready (`critique.md` written at or after the request), with the findings and when they were written, and says so when the spec changed after the request.
+A new request replaces the previous critique, and is refused while one is requested or in progress.
+Approve spec and Ask for changes are unaffected: a critique never approves or blocks anything.
 
 ## Diagrams
 
