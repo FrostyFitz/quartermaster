@@ -38,7 +38,7 @@ Nothing installs a service or starts it for you.
 
 Worker cards and ready pull request cards carry a care label saying how carefully that task is shipped, read from the task's recorded kind, delivery mode and yolo posture and never changed by the deck: **Careful** (no-mistakes: full automated review, tests and CI before the PR), **Default** (direct-PR: a PR without the full pipeline), **Quick** (local-only: a clean local branch, no PR) and **Research** (a scout: a report, never a PR).
 A task whose merge posture is yolo also shows an **Auto-merge** marker, and a task with no recorded mode (a secondmate, for example) shows no label.
-Hover the label for its one-sentence meaning, or tap it to show that sentence under the label.
+Hover the label for its meaning (with the auto-merge rule added when it applies), or tap it to show it under the label.
 The mapping lives only in `deck/server/care.mjs`; the page renders what `/api/fleet` sends.
 
 Quartermaster registers each file it sends you with `bin/fm-deliver.sh <path> --title "<title>" [--project <name>]` (`--help` has the details).
