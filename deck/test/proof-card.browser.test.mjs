@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { startServer } from '../server/app.mjs';
+import { createRadar } from '../server/radar.mjs';
 import { createRecords } from '../server/records.mjs';
 import { browser, DIST, skip, until } from './browser.mjs';
 import { makeHome, ROOT } from './fixture-home.mjs';
@@ -16,7 +17,9 @@ describe('PR card proof in a real browser', { skip }, () => {
 
   before(async () => {
     fixture = makeHome();
-    deck = await startServer({ records: createRecords({ root: ROOT, home: fixture.home, env: fixture.env }), distDir: DIST, host: '127.0.0.1', port: 0 });
+    const records = createRecords({ root: ROOT, home: fixture.home, env: fixture.env });
+    const radar = createRadar({ root: ROOT, home: fixture.home, records, env: fixture.env, selfDir: fixture.selfDir });
+    deck = await startServer({ records, radar, distDir: DIST, host: '127.0.0.1', port: 0 });
     b = await browser();
   });
   after(async () => {
