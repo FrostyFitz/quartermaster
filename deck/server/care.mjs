@@ -6,10 +6,11 @@ const BY_MODE = {
   'local-only': ['Quick', 'Quick: the worker leaves a clean local branch, with no PR and no automated review.'],
 };
 const RESEARCH = ['Research', 'Research: investigation only, which produces a report and never a PR.'];
-export const AUTO_MERGE_EXPLAIN = 'Auto-merge: Quartermaster merges this PR itself once it is green and in scope; otherwise you approve every merge.';
+const AUTO_MERGE_EXPLAIN = 'Auto-merge: Quartermaster merges this PR itself once it is green and in scope; otherwise you approve every merge.';
 
 /** { level, explain, autoMerge } for a ship or scout task, or null when the records do not say (no guessing). */
 export function careOf({ kind, mode, yolo } = {}) {
   const hit = kind === 'scout' ? RESEARCH : kind === 'ship' || !kind ? BY_MODE[mode] : null;
-  return hit ? { level: hit[0], explain: hit[1], autoMerge: yolo === 'on' } : null;
+  const autoMerge = yolo === 'on';
+  return hit ? { level: hit[0], explain: autoMerge ? `${hit[1]} ${AUTO_MERGE_EXPLAIN}` : hit[1], autoMerge } : null;
 }

@@ -187,7 +187,6 @@ export function CareLabel({ care }: { care: Care | null }) {
       </button>
       <span id={id} className={open ? 'text-[12px] text-muted' : 'sr-only'}>
         {care.explain}
-        {care.autoMerge && ' Auto-merge: Quartermaster merges this PR itself once it is green and in scope; otherwise you approve every merge.'}
       </span>
     </span>
   );
