@@ -313,6 +313,10 @@
       "audience": "operator-current"
     },
     {
+      "path": "docs/proof.md",
+      "audience": "operator-current"
+    },
+    {
       "path": "docs/sessionstart-nudge.md",
       "audience": "operator-current"
     },
