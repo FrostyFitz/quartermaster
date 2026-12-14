@@ -8,6 +8,7 @@ import { createHolds } from './holds.mjs';
 import { createDeliverables } from './deliverables.mjs';
 import { createReviews } from './reviews.mjs';
 import { createSpecs } from './specs.mjs';
+import { careOf } from './care.mjs';
 import { prReady, workerSummary } from './summaries.mjs';
 import { workerUsage } from './usage.mjs';
 
@@ -84,6 +85,7 @@ export function projectFleet(snap) {
       repo: str(t.backlog?.repo) ?? str(t.project),
       kind: str(t.kind),
       harness: str(t.harness),
+      care: careOf({ kind: str(t.kind), mode: str(t.mode), yolo: str(t.yolo) }),
       state: t.current_state?.state ?? 'unknown',
       detail: str(t.current_state?.detail),
       pr: str(t.pr?.url),
@@ -95,7 +97,7 @@ export function projectFleet(snap) {
 
   const prs = workers
     .filter(prReady)
-    .map((w) => ({ id: w.id, title: w.title, repo: w.repo, url: w.pr }));
+    .map((w) => ({ id: w.id, title: w.title, repo: w.repo, url: w.pr, care: w.care }));
   // A question Quartermaster already put to the owner as a held decision (id "<task>-<key>") is answered there, with its buttons.
   const heldIds = new Set(decisions.map((d) => d.id));
   const questions = workers.flatMap((w) => w.questions.filter((q) => !(q.key && heldIds.has(`${w.id}-${q.key}`))).map((q) => ({ workerId: w.id, workerTitle: w.title, ...q })));

@@ -1,5 +1,6 @@
 import { AlertTriangle, ExternalLink, Inbox as InboxIcon } from 'lucide-react';
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { useId, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import type { Care } from '../lib/types';
 import { cn } from '../lib/cn';
 
 export function Card({ className, id, children }: { className?: string; id?: string; children: ReactNode }) {
@@ -170,5 +171,24 @@ export function ListSkeleton({ count = 4 }: { count?: number }) {
         ))}
       </div>
     </>
+  );
+}
+
+/** How carefully a task is shipped, with its one-sentence meaning: a tooltip on hover, and text a tap or focus opens (so touch screens get it too). */
+export function CareLabel({ care }: { care: Care | null }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  if (!care) return null;
+  return (
+    <span className="inline-flex flex-col items-start gap-1">
+      <button type="button" title={care.explain} aria-describedby={id} aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex items-center gap-1 rounded-full">
+        <Badge tone={care.level === 'Careful' ? 'ok' : care.level === 'Quick' ? 'warn' : 'neutral'}>{care.level}</Badge>
+        {care.autoMerge && <Badge tone="info">Auto-merge</Badge>}
+      </button>
+      <span id={id} className={open ? 'text-[12px] text-muted' : 'sr-only'}>
+        {care.explain}
+        {care.autoMerge && ' Auto-merge: Quartermaster merges this PR itself once it is green and in scope; otherwise you approve every merge.'}
+      </span>
+    </span>
   );
 }
