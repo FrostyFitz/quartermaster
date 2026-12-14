@@ -11,6 +11,7 @@
 // names the hash it started from and is refused when the file moved on, so neither side
 // silently overwrites the other. Approval is the task's captain-held decision closing
 // (the same keyed-answer path as every other answer), never a state the deck keeps.
+// The critique is advisory: critique-request.json (the deck), critique.working (the supervisor) and critique.md (the critic) hold its state.
 import { createHash } from 'node:crypto';
 import { access, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -141,10 +142,34 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
     };
   }
 
+  // The advisory critique (docs/specs.md): the deck's request file, the supervisor's working marker, the critic's findings.
+  async function critiqueOf(id, rev) {
+    const d = dir(id);
+    let req = null;
+    try {
+      req = JSON.parse(await readFile(join(d, 'critique-request.json'), 'utf8'));
+    } catch {
+      /* none yet, or half-written */
+    }
+    const at = Date.parse(req?.requested_at) || 0;
+    const findings = await readText(join(d, 'critique.md'));
+    const wrote = findings ? await mtime(join(d, 'critique.md')) : 0;
+    const ready = !!findings.trim() && wrote >= at;
+    const state = ready ? 'ready' : !req ? 'none' : (await exists(join(d, 'critique.working'))) ? 'in-progress' : 'requested';
+    return {
+      state,
+      requested: req ? new Date(at).toISOString() : null,
+      findings: findings.trim() ? findings : '',
+      written: wrote ? new Date(Math.round(wrote)).toISOString() : null,
+      stale: !!req && req.rev !== rev, // the spec changed since the critique was asked about
+    };
+  }
+
   async function get(id) {
     const m = await meta(id);
     const { spec, testing, report, diagrams, legacy, layout, updated } = await readFiles(id);
     const [state, tests] = await Promise.all([stateOf(m), testsOf(m, testing, report)]);
+    const rev = hashOf([spec.hash, testing.hash, layout.hash, ...diagrams.map((d) => d.id + d.hash)].join('.'));
     return {
       id,
       title: m.title,
@@ -154,8 +179,9 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
       queued: m.draft === true, // started in the deck; no worker has taken it over yet
       state,
       // The approval names this: it changes when the text, any drawing, or their order or titles change.
-      rev: hashOf([spec.hash, testing.hash, layout.hash, ...diagrams.map((d) => d.id + d.hash)].join('.')),
+      rev,
       updated,
+      critique: await critiqueOf(id, rev),
       files: { spec, testing },
       tests,
       diagrams,
@@ -174,7 +200,7 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
     const found = await Promise.all(
       names.filter((n) => ID.test(n)).map(async (id) => {
         try {
-          const { files, diagrams, layout, legacy, tests, ...rest } = await get(id);
+          const { files, diagrams, layout, legacy, tests, critique, ...rest } = await get(id);
           return { ...rest, tests: { state: tests.state } };
         } catch {
           // A task without a spec, or one unreadable spec, must not hide the others.
@@ -316,6 +342,33 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
     return { id: note.id };
   }
 
+  // Critique spec: record the request and file one note; the deck never starts the critic (the spec-phase skill does).
+  function requestCritique(id, { requestId } = {}) {
+    return chained(async () => {
+      const cur = await get(id);
+      if (cur.state !== 'awaiting') throw new HttpError(409, 'a critique can only be requested while the spec is awaiting your approval');
+      if (['requested', 'in-progress'].includes(cur.critique.state)) throw new HttpError(409, 'a critique is already on its way; it shows here when it is ready');
+      const d = dir(id);
+      const file = join(d, 'critique-request.json');
+      await unlink(join(d, 'critique.md')).catch(() => {}); // a new request replaces the previous critique
+      await unlink(join(d, 'critique.working')).catch(() => {});
+      await atomic(file, JSON.stringify({ requested_at: new Date().toISOString(), rev: cur.rev }, null, 2) + '\n');
+      const lines = [
+        `Critique requested for spec ${id}`,
+        `The owner asked for an independent critique of the spec "${cur.title}" (project ${cur.project ?? 'unknown'}) before approving it. Advisory only: it never approves or blocks anything.`,
+        `Spec folder: ${d}`,
+        `Dispatch a short read-only critique on a different model from the spec's worker (see the spec-phase skill); it writes its findings to ${join(d, 'critique.md')}.`,
+      ];
+      try {
+        await sendNote(lines.join('\n'), requestId);
+      } catch (e) {
+        await unlink(file).catch(() => {}); // not filed, so do not show it as requested
+        throw e;
+      }
+      return { ok: true };
+    });
+  }
+
   // The registered projects (data/projects.md: "- <name> [<mode>] - <description>"), the only ones a new spec may name.
   async function projects() {
     let text = '';
@@ -397,5 +450,5 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
     return next;
   }
 
-  return { list, get, save, addDiagram, saveLayout, removeDiagram, approve, approveTests, requestChanges, create };
+  return { list, get, save, addDiagram, saveLayout, removeDiagram, approve, approveTests, requestChanges, requestCritique, create };
 }

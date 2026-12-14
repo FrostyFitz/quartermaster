@@ -265,7 +265,15 @@ export interface SpecDiagram {
   content: string;
   hash: string;
 }
+export interface SpecCritique {
+  state: 'none' | 'requested' | 'in-progress' | 'ready';
+  requested: string | null;
+  findings: string; // markdown written by the critic
+  written: string | null;
+  stale: boolean; // the spec changed since the critique was asked about
+}
 export interface SpecItem extends SpecSummary {
+  critique: SpecCritique;
   files: { spec: { content: string; hash: string }; testing: { content: string; hash: string } };
   tests: {
     state: TestsState;

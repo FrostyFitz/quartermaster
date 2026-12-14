@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, ExternalLink, Send } from 'lucide-react';
+import { ArrowLeft, Check, ExternalLink, MessageSquareText, Send } from 'lucide-react';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Markdown } from '../components/Markdown';
 import { Page } from '../components/Page';
@@ -13,6 +13,8 @@ import { Diagrams } from '../spec/Diagrams';
 import { SyncNotices, SyncStatus } from '../spec/SyncNotice';
 import { useSpecFile, type SpecFile } from '../spec/useSpecFile';
 import { SPEC_STATE, TESTS_STATE } from './SpecListView';
+
+const CRITIQUE_STATE = { requested: 'Critique requested', 'in-progress': 'Critique in progress', ready: 'Critique ready' } as const;
 
 export function Pane({ title, hint, file, preview }: { title: string; hint: string; file: SpecFile; preview: ReactNode }) {
   return (
@@ -136,6 +138,34 @@ export function SpecView({ id }: { id: string }) {
                 <ul className="mt-1 list-disc pl-5 text-[13px] text-text">
                   {item.tests.amendments.map((a) => <li key={a.at}>{a.why}</li>)}
                 </ul>
+              </div>
+            )}
+          </Card>
+        )}
+        {(item.state === 'awaiting' || item.critique.state !== 'none') && (
+          <Card className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <h2 className="text-[15px] font-semibold text-text-strong">Critique</h2>
+                <Meta>An independent reviewer reads this spec and writes its findings here. It is advice only: it never approves or blocks anything.</Meta>
+              </div>
+              {item.critique.state !== 'none' && <Badge tone={item.critique.state === 'ready' ? 'ok' : 'accent'}>{CRITIQUE_STATE[item.critique.state]}</Badge>}
+            </div>
+            {item.critique.state === 'ready' && (
+              <>
+                <Meta>Critique written {ago(item.critique.written!)}{item.critique.stale ? '. The spec has changed since it was asked for, so some findings may be out of date.' : '.'}</Meta>
+                <Markdown text={item.critique.findings} />
+              </>
+            )}
+            {item.critique.state === 'requested' && <Meta>Critique requested {ago(item.critique.requested!)}. Quartermaster will start the reviewer; the findings show here when they are written.</Meta>}
+            {item.critique.state === 'in-progress' && <Meta>The reviewer is reading the spec now. The findings show here when they are written; you can approve or ask for changes meanwhile.</Meta>}
+            {item.critique.state === 'none' && <Meta>No critique yet. Ask for one before you approve; it is optional.</Meta>}
+            {item.state === 'awaiting' && ['none', 'ready'].includes(item.critique.state) && (
+              <div>
+                <Button variant="ghost" className="border border-border-strong" disabled={busy} onClick={() => void act('critique', { requestId: crypto.randomUUID() }, 'Critique requested. Quartermaster will start the reviewer; the findings show in this card.')}>
+                  <MessageSquareText size={15} aria-hidden />
+                  {item.critique.state === 'ready' ? 'Critique spec again' : 'Critique spec'}
+                </Button>
               </div>
             )}
           </Card>

@@ -2,7 +2,7 @@
 name: spec-phase
 description: >-
   Agent-only procedure for the spec phase every ship task runs before implementing.
-  Load as the worker before changing project code on a ship task (your brief's "Spec phase" section says so), and as the supervisor on a `needs-decision` keyed `spec-approval`, `tests-approval` or `test-change`, on any note beginning "Spec feedback for task" or "The owner started a new spec", and when a spec approval is answered.
+  Load as the worker before changing project code on a ship task (your brief's "Spec phase" section says so), and as the supervisor on a `needs-decision` keyed `spec-approval`, `tests-approval` or `test-change`, on any note beginning "Spec feedback for task", "Critique requested for spec" or "The owner started a new spec", and when a spec approval is answered.
 user-invocable: false
 metadata:
   internal: true
@@ -88,6 +88,10 @@ Otherwise, once approval arrives, write only the unit tests `testing.md` promise
   Steer the worker to change the test only after the captain says yes, and quote their words so the worker can pass them to `--amend`.
 - On a note beginning "Spec feedback for task <task-id> (unit tests", relay it the same way: revise the tests, record again, wait again.
 - Before reporting a PR ready, read `tests.amendments` in `spec.json`; when approved tests were amended, say so with the reasons.
+- On a note beginning "Critique requested for spec <task-id>", the captain wants an independent, advisory critique before approving (`docs/specs.md` "Critique").
+  Create the marker `data/<task-id>/spec/critique.working`, then dispatch a short read-only scout-style worker on a different model from the spec's own worker where available, otherwise Sonnet, never Opus.
+  Its brief names the spec folder, asks it to read `spec.md`, `testing.md` and the drawings and write concise findings (gaps, risks, missing acceptance criteria, each with why) to `critique.md`, delete `critique.working` last, and change nothing else.
+  The critique never approves, blocks or answers anything; do not relay it to the spec's worker unless the captain asks for changes.
 - On a note beginning "Spec feedback for task <task-id>", relay its text to the worker as a steer: revise, re-publish, wait again.
   The hold stays open; do not answer it for the captain.
 - A spec hold that was answered another way, or dropped, is the captain's call: read the recorded words, and steer the worker accordingly rather than requesting a new hold.
