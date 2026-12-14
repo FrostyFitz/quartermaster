@@ -1,6 +1,6 @@
 # Proof on a pull request
 
-A worker that has evidence for its change saves it in one flat folder for its task, `data/<task-id>/proof/` in the home it works for: screenshots (`.png`, `.jpg`, `.webp`, `.gif`), recordings (`.mp4`, `.webm`) and test output (`.txt`, `.log`, `.md`, `.json`).
+A worker that has evidence for its change saves it in one flat folder for its task, `data/<task-id>/proof/` in the home it works for: screenshots (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`), recordings (`.mp4`, `.webm`) and test output (`.txt`, `.log`, `.md`, `.json`).
 The deck's Waiting on you page shows that folder on the task's ready pull request card, next to the pull request's CI checks, so a merge decision sees its evidence in place.
 
 - Sub-folders, hidden files and links are ignored, and at most 50 files are listed.
