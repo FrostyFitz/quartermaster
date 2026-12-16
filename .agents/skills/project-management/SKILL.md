@@ -61,6 +61,9 @@ A forge composes with `no-mistakes`, `direct-PR`, and `no-mistakes-prod-only`, a
 `yolo` is inactive on a `forge=gerrit` project, so never propose `+yolo` alongside it.
 `bin/fm-project-mode.sh`'s header owns the binding and `bin/fm-dod-lib.sh` owns what it changes for a worker.
 
+The optional `specs=owner/repo` token (or `specs=none`) sets which GitHub repository reviews this project's specs as pull requests, overriding the home's `config/spec-repo`.
+Register it only on the captain's instruction naming the repository, never from a guess, and never for a repository the captain has not approved; `docs/specs.md` "Spec repository" owns its behaviour.
+
 ## Add or clone an existing project
 
 Confirm the source URL, local project name, delivery posture, and autonomy posture, stating the resolved default for each rather than asking the captain to invent one.

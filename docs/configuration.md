@@ -12,6 +12,7 @@ Start with the directory layout, then use the setting reference for the behavior
 | Worker permissions, accounts, or environment | [Claude permission mode](#claude-permission-mode-configclaude-permission-mode), [worker account pin](#worker-account-pin-configclaude-account), and [worker launch environment](#worker-launch-environment-configlaunch-env-allowlist) |
 | Backlog, preferences, and memory | [Backlog backend](#backlog-backend-taskstoml--configbacklog-backend), [captain preferences](#captain-preferences-memory-vault--datacaptainmd--datacaptain-sharedmd), [startup memory budget](#startup-memory-budget-configstartup-memory-budget), and [stow guard](#stow-guard-configstow-guard) |
 | Supervision | [supervision host](#supervision-host-configsupervision-host) and the [attended-posture backstop](#attended-posture-backstop-configattended-backstop) |
+| Reviewing specs as pull requests in a separate repository | [Spec repository](#spec-repository-configspec-repo-and-specs) |
 | Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) |
 | Fleet and worker metrics sent to an OpenTelemetry collector | [OpenTelemetry metrics](#opentelemetry-metrics-otel_exporter_otlp_endpoint) |
 | Disk reclaimed from a finished task's pool slot | [Pool slot reclaim](#pool-slot-reclaim-configreclaim-pool-slots) |
@@ -371,6 +372,14 @@ When launching a Secondmate, the primary copies the presence flag into its home 
 
 The presence flag is session-scoped enablement, so it transfers at launch and is left unchanged by live convergence into a running home.
 See [`trace-context.md`](trace-context.md) for carrier semantics, supported routes, the manual fleet-restart requirement, the session boundary, and safety limits; `bin/fm-trace-context-lib.sh`'s header owns the exact mechanics, and [`verification/trace-context.md`](verification/trace-context.md) records repeatable evidence.
+
+## Spec repository (config/spec-repo and specs=)
+
+By default a spec stays in `data/<task>/spec/`.
+`config/spec-repo` names a GitHub repository (`owner/repo`, first line that is not blank or a `#` comment, or `none`) whose pull requests review the specs of every project in the home.
+A project's `data/projects.md` entry overrides it with `specs=owner/repo`, or `specs=none` to keep that project's specs local.
+Both are read only by `bin/fm-spec.sh repo`, which `publish`, `approve` and the deck use; no repository name is built in, so a team points it at its own.
+[`specs.md`](specs.md) "Spec repository" owns the behaviour.
 
 ## Fleet activity ledger (config/fleet-ledger)
 

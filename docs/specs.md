@@ -161,6 +161,29 @@ The renderer is [`bin/fm-spec-render.py`](../bin/fm-spec-render.py), using only 
 It draws a clean, readable version of the scene (shapes, bound and free arrows, labels, lines, freehand strokes and text) rather than Excalidraw's hand-drawn look, and skips what it does not know.
 The deck link is the way to see and edit the exact drawing.
 
+## Spec repository
+
+By default a spec lives only in `data/<task>/spec/` and the deck's Spec page.
+A home or a project can instead have its specs reviewed as pull requests in one separate GitHub repository, so a team can read, comment on and approve a spec in GitHub while the deck stays the place to edit it.
+GitHub is the only forge supported.
+
+- **Setting.** `config/spec-repo` holds `owner/repo` (or `none`) as its first line that is not blank or a `#` comment, for the whole home.
+  A project's registry entry overrides it with a `specs=owner/repo` token, or `specs=none` to keep that project's specs local; `bin/fm-spec.sh repo [project]` prints the repository that applies, and nothing when the spec stays local.
+  Nothing is built in: an unset setting is today's local-only behaviour, and a malformed value is refused with a message naming where it was set.
+- **Publish.** `fm-spec.sh publish <task-id>` pushes the spec folder to `<project>/<task-id>/` on the branch `spec/<task-id>` of that repository and opens a pull request with `gh`, or updates the one already open with one commit per change.
+  It publishes `spec.md`, `testing.md`, `test-report.md`, `diagrams.json`, each drawing's `.excalidraw` and a rendered `.svg` so GitHub shows the picture, and never `spec.json`.
+  The review (repository, branch, number, URL) is recorded in `spec.json`, and the pull request is registered with `fm-contributions.sh track` so its comments and its merge reach Quartermaster like other pull request activity.
+  The local copy stays authoritative: edits made on GitHub are not read back into the local files.
+  A spec can opt out: `fm-spec.sh draft --local` or `fm-spec.sh local <task-id> on` keeps it local, and the deck's New spec page offers Keep this spec local whenever the project has a repository.
+- **Review in the deck.** The Spec page shows the pull request's state and comments: line comments beside the spec and testing text, and whole-pull-request comments pinned to a drawing.
+  GitHub has no comments on a drawing, so the deck writes a hidden `<!-- qm-diagram:<drawing id> -->` marker at the start of a drawing comment, and also pins a comment that starts with `[<drawing id>]`; a tag that names no drawing stays a general comment.
+  The owner's comments, replies and edits from the deck are posted under their own GitHub account, and a line comment first pushes pending edits so the line exists on the pull request.
+  Edits saved in the deck are pushed in one commit a few seconds after they stop (`DECK_SPEC_SYNC_MS`), and a failed push shows its message with a button to push again.
+- **Approval is the merge.** GitHub does not let an owner approve a pull request opened under their own account, so merging the spec pull request is the approval.
+  The deck's Approve spec button runs `fm-spec.sh approve <task-id>`, which pushes pending edits, merges with a method the repository allows and closes the spec-approval hold.
+  When someone else merges, `fm-spec.sh settle <task-id>` closes the hold from the merge; the deck runs it on seeing the merge and Quartermaster runs it on the contributions wake.
+  A pull request closed without merging is shown as not an approval and the hold stays open; publishing again opens a new pull request on the same branch.
+
 ## Approval
 
 A spec is a draft until a request exists, awaiting approval while its held task is open, and approved once that task closes.

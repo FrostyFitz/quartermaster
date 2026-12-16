@@ -300,6 +300,7 @@ publish() {
   [ -z "$repo" ] || [ -z "$(review_field repo)" ] || repo=$(review_field repo)
   if [ "$(meta local)" = True ]; then echo "this spec stays local (kept local by the owner); nothing published"; return 0; fi
   if [ -z "$repo" ]; then echo "no spec repository for this project, so the spec stays local; nothing published"; return 0; fi
+  gh auth status >/dev/null 2>&1 || die "gh is not signed in, so the spec cannot be published to $repo (run gh auth login)"
   state=""
   if [ -n "$(review_field number)" ]; then
     state=$(pr_state) || die "could not read the spec PR $(review_field url)"

@@ -6,6 +6,7 @@ import { lazy, Suspense, useEffect, useId, useState } from 'react';
 import { Button, Card, Meta } from '../components/ui';
 import { postJson } from '../lib/api';
 import type { SpecDiagram, SpecItem } from '../lib/types';
+import { DiagramComments } from './Review';
 import { SyncNotices, SyncStatus } from './SyncNotice';
 import { useSpecFile } from './useSpecFile';
 
@@ -15,7 +16,9 @@ export const CanvasFallback = <div className="h-40 animate-pulse rounded-md bg-b
 
 const ICON_BUTTON = 'border border-border-strong';
 
-function DiagramCard({ specId, diagram, first, last, onChanged, onUnsaved, onRename, onMove, onRemove }: {
+function DiagramCard({ item, refresh, specId, diagram, first, last, onChanged, onUnsaved, onRename, onMove, onRemove }: {
+  item: SpecItem;
+  refresh: () => void;
   specId: string;
   diagram: SpecDiagram;
   first: boolean;
@@ -80,6 +83,7 @@ function DiagramCard({ specId, diagram, first, last, onChanged, onUnsaved, onRen
       <Suspense fallback={CanvasFallback}>
         <Canvas file={file} />
       </Suspense>
+      <DiagramComments item={item} diagram={diagram.id} refresh={refresh} />
     </Card>
   );
 }
@@ -107,6 +111,8 @@ export function Diagrams({ item, refresh, onUnsaved }: { item: SpecItem; refresh
       {item.diagrams.map((d, i) => (
         <DiagramCard
           key={d.id}
+          item={item}
+          refresh={refresh}
           specId={item.id}
           diagram={d}
           first={i === 0}

@@ -59,7 +59,7 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
   const github = createGithub({ exec, env: liveEnv });
   const setting = (name, fallback) => Number(env[name] ?? process.env[name] ?? fallback);
   const REVIEW_TTL = setting('DECK_SPEC_REVIEW_TTL_MS', 20_000); // how long one read of the PR is reused
-  const SYNC_WAIT = setting('DECK_SPEC_SYNC_MS', 15_000); // edits settle this long before they are pushed to the PR
+  const SYNC_WAIT = Math.max(250, setting('DECK_SPEC_SYNC_MS', 15_000)); // edits settle this long (at least a quarter second, so a burst of saves is one push) before they reach the PR
   const dataDir = env.FM_DATA_OVERRIDE ?? process.env.FM_DATA_OVERRIDE ?? join(home, 'data');
   const dir = (id) => join(dataDir, id, 'spec');
 

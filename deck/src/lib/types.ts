@@ -263,6 +263,32 @@ export interface SpecList {
   items: SpecSummary[];
   open: number;
   projects: string[];
+  specRepos: Record<string, string>; // the projects whose specs are reviewed in a GitHub repository, and which one
+}
+export interface ReviewComment {
+  author: string | null;
+  body: string;
+  at: string;
+}
+// One conversation on the spec's review pull request: on a line of spec.md or testing.md, pinned to a drawing, or on the spec as a whole.
+export interface ReviewThread {
+  id: string;
+  kind: 'line' | 'diagram' | 'general';
+  file?: 'spec.md' | 'testing.md';
+  line?: number;
+  quote?: string; // the line's current text
+  diagram?: string;
+  resolved: boolean;
+  outdated?: boolean;
+  comments: ReviewComment[];
+}
+export interface SpecReview {
+  state: 'none' | 'open' | 'merged' | 'closed' | 'unavailable'; // none: a repository is set but no pull request is open yet
+  repo: string;
+  url: string | null;
+  error?: string;
+  sync: { state: 'pending' | 'synced' | 'failed'; error: string | null }; // the owner's edits reaching the pull request
+  threads: ReviewThread[];
 }
 export interface SpecDiagram {
   id: string; // the file name <id>.excalidraw; architecture and program are required, canvas is the older Sketch
@@ -279,6 +305,7 @@ export interface SpecCritique {
   stale: boolean; // the spec changed since the critique was asked about
 }
 export interface SpecItem extends SpecSummary {
+  review: SpecReview | null; // null: this spec stays local
   critique: SpecCritique;
   files: { spec: { content: string; hash: string }; testing: { content: string; hash: string } };
   tests: {
