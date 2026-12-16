@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { Page } from '../components/Page';
 import { Badge, Button, Card, CareLabel, EmptyState, ErrorNotice, ListSkeleton, Meta, SectionTitle, StatRow, UrlLink } from '../components/ui';
 import { postJson, useResource } from '../lib/api';
+import { ProofPanel } from './ProofPanel';
 import { Questions } from '../review/Questions';
 import { useDeck, waitingCount } from '../lib/deck';
 import { parseItemUrl, radarHref } from '../lib/radarLink';
@@ -234,6 +235,7 @@ export function WaitingView() {
                         })()}
                         {pr.repo && <Meta>{pr.repo}</Meta>}
                         <CareLabel care={pr.care} />
+                        <ProofPanel task={pr.id} repo={canMerge && target ? repos.find((r) => r.toLowerCase() === target.repo.toLowerCase()) ?? target.repo : null} number={canMerge && target ? target.number : null} />
                         {merged.has(pr.url) ? (
                           <p role="status" className="flex items-center gap-1.5 text-[13px] text-ok-text"><Check size={14} aria-hidden /> Merged.</p>
                         ) : (
