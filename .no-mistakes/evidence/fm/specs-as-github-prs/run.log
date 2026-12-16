@@ -1,0 +1,54 @@
+ok - fm-spec.sh check refuses a missing, empty or malformed required drawing
+ok - fm-spec.sh check passes a finished spec and comment attaches every drawing as an image
+ok - fm-spec.sh check requires the unit-testing section, or N/A with a reason
+ok - fm-spec.sh orders, names and checks any number of drawings
+ok - fm-spec.sh comment leaves the local deck link out
+ok - fm-spec.sh handles a legacy spec: .mmd ignored, Sketch kept as a drawing
+ok - fm-spec.sh issue takes an https url or none
+ok - fm-spec.sh draft + init carries the captain's draft over to the worker and writes the real title
+ok - fm-spec.sh tests records committed files and comment posts the report; verify-tests refuses unrequested tests
+ok - fm-spec.sh request --tests holds one Approve tests decision and allows revision until it closes
+ok - fm-spec.sh request --test-change holds one decision with Allow and Show me first, and needs --reason
+ok - fm-spec.sh verify-tests fails on a changed or deleted approved test and names it
+ok - fm-spec.sh locks approved tests behind a logged --amend
+ok - fm-spec.sh verify-tests passes an N/A spec and a legacy one
+ok - fm-spec.sh reads an archived approval through fm-captain-hold: answered with Approve tests counts, anything else does not
+ok - fm-spec.sh treats a missing approval hold as unapproved and honours FM_ROOT_OVERRIDE
+ok - fm-spec-render.py refuses what is not a scene
+ok - fm-captain-hold.sh archived answers 0 for an answered entry, 1 for another resolution, 3 for none
+ok - fm-spec.sh repo resolves project token, then home setting, then local, and refuses malformed values
+ok - fm-spec.sh publish opens one PR with the spec folder, records it and registers it for the contributions check
+ok - fm-spec.sh publish updates the same PR, skips no-change, and mirrors removed drawings
+ok - fm-spec.sh publish does nothing, and says why, for a local spec or a project with no repository
+ok - fm-spec.sh settle closes the approval once on a merge and never on an open or closed PR
+ok - fm-spec.sh publish opens a new PR on the same branch after one was closed unmerged
+ok - fm-spec.sh approve pushes edits, merges with the allowed method and closes the hold; a refused merge leaves it open
+ok - a forge failure wakes only on the fourth consecutive failed poll, once per episode, and a success resets the count
+ok - failures without forge error text still store a sanitized cause
+ok - a late owner does not restart a shared forge failure episode
+ok - an Azure DevOps pull request is observed through az and its human comment wakes once
+ok - a cold az read slower than five seconds still completes
+ok - rejected, queued, and stale-head Azure DevOps policies are never green
+ok - an unmet Azure DevOps reviewer policy reads as review required, not as a check
+ok - an Azure DevOps rejection is a change request, and a foreign or moving pull request is never recorded
+▶ spec review on GitHub
+  ✔ a spec with a PR shows its link and state, and the PR comments land where they were made (218.496148ms)
+  ✔ a spec with no PR offers one only when it has a repository, and a local spec shows nothing (392.965087ms)
+  ✔ a line comment pushes the pending edits first, then posts to the PR with the path, line and head commit (69.478483ms)
+  ✔ a drawing comment is a whole-PR comment that carries the marker; a spec-wide one does not (70.243289ms)
+  ✔ a reply posts into the thread it answers (67.030415ms)
+  ✔ empty and oversized comments, an unknown thread and a line outside the file are refused with a reason, and nothing is posted (40.05595ms)
+  ✔ a failed push shows gh's own reason and the comment is not posted (3.144395ms)
+  ✔ saves from the Deck are batched into one publish, and a failed publish shows its message until the next one works (1097.552362ms)
+  ✔ closing the PR without merging is shown as not an approval and leaves the approval open (74.415999ms)
+  ✔ approving a spec with an open PR runs approve, which merges it and closes the hold; a stale revision is refused first (2591.582954ms)
+  ✔ a PR merged by someone else is settled once and the spec shows as approved (3968.60486ms)
+✔ spec review on GitHub (11365.556836ms)
+ℹ tests 11
+ℹ suites 1
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 11573.014532
