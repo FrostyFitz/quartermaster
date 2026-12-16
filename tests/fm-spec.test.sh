@@ -359,3 +359,184 @@ mkdir -p "$TMP_ROOT/no-archive-home/data"
 rc=0; FM_HOME="$TMP_ROOT/no-archive-home" "$ROOT/bin/fm-captain-hold.sh" archived arch-answered >/dev/null 2>&1 || rc=$?
 [ "$rc" = 3 ] || fail "archived exit $rc with no archive file at all (wanted 3)"
 pass "fm-captain-hold.sh archived answers 0 for an answered entry, 1 for another resolution, 3 for none"
+
+# --- Specs reviewed as pull requests in a separate repository -------------------------------------
+# A stand-in gh serves a local bare repository as the specs repo and keeps one PR's state in files.
+PH="$TMP_ROOT/pubhome"
+GH_DIR="$TMP_ROOT/gh"
+REMOTE="$GH_DIR/remote.git"
+mkdir -p "$PH/data" "$PH/config" "$GH_DIR"
+git init -q --bare -b main "$REMOTE"
+git clone -q "$REMOTE" "$GH_DIR/seed" 2>/dev/null
+git -C "$GH_DIR/seed" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m seed
+git -C "$GH_DIR/seed" push -q origin HEAD:main
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+printf 'OPEN\n' >"$GH_DIR/state"
+printf 'squash\n' >"$GH_DIR/allowed"
+cat >"$FAKEBIN/gh" <<'EOF2'
+#!/usr/bin/env bash
+# Stand-in gh: clones the local bare repo, opens numbered PRs, reports $GH_DIR/state, merges or refuses.
+printf '%s\n' "$*" >>"$GH_DIR/log"
+repo=""; jqx=""; prev=""
+for a in "$@"; do
+  case "$prev" in --repo|-R) repo=$a ;; --jq) jqx=$a ;; esac
+  prev=$a
+done
+emit() { if [ -n "$jqx" ]; then printf '%s' "$1" | jq -r "$jqx"; else printf '%s\n' "$1"; fi; }
+case "$1 $2" in
+  "repo clone") git clone -q "$GH_DIR/remote.git" "$4" ;;
+  "repo view")
+    a=$(cat "$GH_DIR/allowed")
+    emit "{\"squashMergeAllowed\":$([ "$a" = squash ] && echo true || echo false),\"mergeCommitAllowed\":$([ "$a" = merge ] && echo true || echo false),\"rebaseMergeAllowed\":false,\"defaultBranchRef\":{\"name\":\"main\"}}" ;;
+  "pr create")
+    n=$(( $(cat "$GH_DIR/count" 2>/dev/null || echo 0) + 1 )); printf '%s\n' "$n" >"$GH_DIR/count"; printf 'OPEN\n' >"$GH_DIR/state"
+    printf 'https://github.com/%s/pull/%s\n' "$repo" "$n" ;;
+  "pr view")
+    n=$(cat "$GH_DIR/count"); s=$(cat "$GH_DIR/state")
+    emit "{\"number\":$n,\"url\":\"https://github.com/$repo/pull/$n\",\"state\":\"$s\",\"mergedAt\":$([ "$s" = MERGED ] && echo '"2026-12-16T00:00:00Z"' || echo null),\"headRefName\":\"spec/pub-task\"}" ;;
+  "pr merge")
+    [ -e "$GH_DIR/merge-refuse" ] && { echo "Pull request is not mergeable: required review is missing" >&2; exit 1; }
+    printf 'MERGED\n' >"$GH_DIR/state" ;;
+esac
+exit 0
+EOF2
+chmod +x "$FAKEBIN/gh"
+export GH_DIR
+# A stand-in for fm-captain-hold.sh: a hold is open while its file exists, and an answer closes it and is logged.
+STUB2="$TMP_ROOT/hold-stub2.sh"
+cat >"$STUB2" <<'EOF2'
+#!/usr/bin/env bash
+case "$1" in
+  open) [ -e "$HOLD_STATE/$2" ] ;;
+  answers) IFS= read -r line; printf '%s\n' "$line" >>"$ANSWER_LOG"; id=${line%%$'\t'*}; rm -f "$HOLD_STATE/$id"; printf 'closed: %s\n' "$id" ;;
+esac
+EOF2
+chmod +x "$STUB2"
+export ANSWER_LOG="$TMP_ROOT/answers.log"
+pspec() { FM_CAPTAIN_HOLD_OVERRIDE="$STUB2" FM_HOME="$PH" "$SPEC" "$@"; }
+PD="$PH/data/pub-task/spec"
+pr_creates() { grep -c '^pr create' "$GH_DIR/log" 2>/dev/null || true; }
+branch_files() { git -C "$REMOTE" ls-tree -r --name-only spec/pub-task 2>/dev/null; }
+branch_commits() { git -C "$REMOTE" rev-list --count main..spec/pub-task; }
+hold_open() { : >"$HOLD_STATE/pub-task-spec-approval"; }
+
+# Which repository a project's specs go to: the project's token, else the home setting, else nowhere.
+repo_of() { pspec repo "$1" 2>"$TMP_ROOT/repo.err"; }
+[ -z "$(repo_of alpha)" ] || fail "repo resolved a repository with nothing configured"
+printf '# the specs repository\n\nacme/specs\nignored/second-line\n' >"$PH/config/spec-repo"
+[ "$(repo_of alpha)" = "acme/specs" ] || fail "repo ignored config/spec-repo: $(repo_of alpha)"
+printf -- '- alpha [no-mistakes specs=other/team-specs] - the alpha app\n- alphabet [no-mistakes specs=none] - another\n- beta [no-mistakes specs=none] - local only\n- gamma [no-mistakes] - plain\n' >"$PH/data/projects.md"
+[ "$(repo_of alpha)" = "other/team-specs" ] || fail "a project's specs= token did not beat the home setting"
+[ -z "$(repo_of beta)" ] || fail "specs=none still resolved the home repository"
+[ "$(repo_of gamma)" = "acme/specs" ] || fail "a project with no token did not use the home setting"
+[ -z "$(repo_of alphabet)" ] && [ "$(repo_of alpha)" = "other/team-specs" ] || fail "alpha and alphabet shared a token"
+printf -- '- alpha [no-mistakes specs=notarepo] - the alpha app\n' >"$PH/data/projects.md"
+pspec repo alpha >/dev/null 2>"$TMP_ROOT/repo.err" && fail "repo accepted a malformed specs= token"
+grep -q 'specs=' "$TMP_ROOT/repo.err" || fail "the malformed token error does not name specs=: $(cat "$TMP_ROOT/repo.err")"
+printf -- '- alpha [no-mistakes] - the alpha app\n' >"$PH/data/projects.md"
+printf 'not a repo\n' >"$PH/config/spec-repo"
+pspec repo alpha >/dev/null 2>"$TMP_ROOT/repo.err" && fail "repo accepted a malformed config/spec-repo"
+grep -q 'config/spec-repo' "$TMP_ROOT/repo.err" || fail "the malformed setting error does not name config/spec-repo: $(cat "$TMP_ROOT/repo.err")"
+pass "fm-spec.sh repo resolves project token, then home setting, then local, and refuses malformed values"
+
+# First publish: one PR, the folder under <project>/<task>/ on spec/<task>, the PR recorded and registered with the contributions check.
+printf 'acme/specs\n' >"$PH/config/spec-repo"
+pspec init pub-task --title "Pub thing" --project alpha >/dev/null || fail "init failed for the publish spec"
+pspec publish pub-task >/dev/null 2>&1 && fail "publish opened a PR for an unfinished spec"
+[ "$(pr_creates)" = 0 ] || fail "publish opened a PR for an unfinished spec"
+printf '# Pub thing\n\n## What changes\nA thing.\n' >"$PD/spec.md"
+printf 'One test per branch.\n' >"$PD/testing.md"
+scene "$(box a 0 Browser)" "$(box b 300 App)" >"$PD/architecture.excalidraw"
+scene "$(box r 0 redirect)" >"$PD/program.excalidraw"
+pspec issue pub-task https://github.com/acme/alpha/issues/3 >/dev/null
+out=$(pspec publish pub-task 2>&1) || fail "publish failed for a finished spec: $out"
+[ "$(pr_creates)" = 1 ] || fail "the first publish did not open exactly one PR"
+for f in spec.md testing.md architecture.excalidraw program.excalidraw architecture.svg program.svg; do
+  branch_files | grep -qx "alpha/pub-task/$f" || fail "the branch does not hold alpha/pub-task/$f: $(branch_files)"
+done
+branch_files | grep -q 'spec.json' && fail "publish pushed the local spec.json"
+[ "$(branch_commits)" = 1 ] || fail "the first publish is not one commit"
+[ "$(jq -r .review.url "$PD/spec.json")" = "https://github.com/acme/specs/pull/1" ] || fail "spec.json does not record the PR: $(cat "$PD/spec.json")"
+[ "$(jq -r .review.repo "$PD/spec.json")" = "acme/specs" ] && [ "$(jq -r .review.branch "$PD/spec.json")" = "spec/pub-task" ] && [ "$(jq -r .review.number "$PD/spec.json")" = 1 ] || fail "spec.json review record is incomplete"
+[ "$(jq -r '.records[0].url' "$PH/data/pub-task/contributions.json")" = "https://github.com/acme/specs/pull/1" ] || fail "publish did not register the PR with the contributions check"
+pass "fm-spec.sh publish opens one PR with the spec folder, records it and registers it for the contributions check"
+
+# Later publishes update the branch: one commit per change, none for no change, removed drawings leave the branch, and no second PR.
+printf '\nAn edit from the Deck.\n' >>"$PD/spec.md"
+pspec publish pub-task >/dev/null 2>&1 || fail "update publish failed"
+[ "$(branch_commits)" = 2 ] || fail "an edit did not become one new commit: $(branch_commits)"
+pspec publish pub-task >/dev/null 2>&1 || fail "no-change publish failed"
+[ "$(branch_commits)" = 2 ] || fail "publishing with no change pushed a commit"
+scene "$(box x 0 Extra)" >"$PD/extra.excalidraw"
+pspec publish pub-task >/dev/null 2>&1 || fail "publish with an extra drawing failed"
+branch_files | grep -qx 'alpha/pub-task/extra.svg' || fail "the new drawing's render is not on the branch"
+rm -f "$PD/extra.excalidraw"
+pspec publish pub-task >/dev/null 2>&1 || fail "publish after removing a drawing failed"
+branch_files | grep -q 'extra' && fail "a drawing removed locally is still on the branch: $(branch_files)"
+[ "$(pr_creates)" = 1 ] || fail "an update opened a second PR"
+git -C "$REMOTE" show spec/pub-task:alpha/pub-task/spec.md | grep -q 'An edit from the Deck' || fail "the branch does not carry the local edit"
+pass "fm-spec.sh publish updates the same PR, skips no-change, and mirrors removed drawings"
+
+# A spec kept local, a project with specs=none, and a home with no repository publish nothing and say why.
+calls=$(wc -l <"$GH_DIR/log")
+pspec init loc-task --title "Local thing" --project alpha >/dev/null
+pspec local loc-task on >/dev/null || fail "local on failed"
+grep -q '"local": true' "$PH/data/loc-task/spec/spec.json" || fail "local on did not record the choice"
+msg=$(pspec publish loc-task 2>&1) || fail "publish of a local spec failed instead of saying it stays local"
+case "$msg" in *local*) ;; *) fail "publish does not say the spec stays local: $msg" ;; esac
+[ "$(wc -l <"$GH_DIR/log")" = "$calls" ] || fail "publish of a local spec called gh"
+pspec local loc-task off >/dev/null || fail "local off failed"
+grep -q '"local": true' "$PH/data/loc-task/spec/spec.json" && fail "local off left the choice on"
+pspec draft loc-draft --title "Draft" --project alpha --local >/dev/null || fail "draft --local failed"
+grep -q '"local": true' "$PH/data/loc-draft/spec/spec.json" || fail "draft --local did not record the choice"
+printf -- '- alpha [no-mistakes specs=none] - the alpha app\n' >"$PH/data/projects.md"
+msg=$(pspec publish pub-task 2>&1) || fail "publish for a specs=none project failed instead of saying so"
+case "$msg" in *local*|*"no spec repository"*) ;; *) fail "publish does not say there is no repository: $msg" ;; esac
+printf -- '- alpha [no-mistakes] - the alpha app\n' >"$PH/data/projects.md"
+pass "fm-spec.sh publish does nothing, and says why, for a local spec or a project with no repository"
+
+# Settle: merging the PR is the approval, once; open and closed-unmerged PRs are not.
+hold_open
+: >"$ANSWER_LOG"
+printf 'OPEN\n' >"$GH_DIR/state"
+pspec settle pub-task >/dev/null 2>&1 || fail "settle failed on an open PR"
+[ -e "$HOLD_STATE/pub-task-spec-approval" ] && [ ! -s "$ANSWER_LOG" ] || fail "settle closed the hold for a PR that is still open"
+printf 'CLOSED\n' >"$GH_DIR/state"
+msg=$(pspec settle pub-task 2>&1) || fail "settle failed on a closed PR"
+[ ! -s "$ANSWER_LOG" ] || fail "settle approved a PR closed without merging"
+case "$msg" in *"not an approval"*) ;; *) fail "settle does not say a closed PR is not an approval: $msg" ;; esac
+printf 'MERGED\n' >"$GH_DIR/state"
+pspec settle pub-task >/dev/null 2>&1 || fail "settle failed on a merged PR"
+[ "$(grep -c '^pub-task-spec-approval' "$ANSWER_LOG")" = 1 ] || fail "settle did not close the hold exactly once: $(cat "$ANSWER_LOG")"
+[ ! -e "$HOLD_STATE/pub-task-spec-approval" ] || fail "the spec-approval hold is still open after the merge"
+pspec settle pub-task >/dev/null 2>&1 || fail "second settle failed"
+[ "$(wc -l <"$ANSWER_LOG")" = 1 ] || fail "a second settle answered again"
+pspec settle loc-task >/dev/null 2>&1 || fail "settle failed for a spec with no review"
+[ "$(wc -l <"$ANSWER_LOG")" = 1 ] || fail "settle answered a spec with no review"
+pspec publish pub-task >/dev/null 2>&1 && fail "publish updated a spec whose PR is merged"
+pass "fm-spec.sh settle closes the approval once on a merge and never on an open or closed PR"
+
+# A PR closed unmerged gets a fresh PR on the same branch when published again.
+printf 'CLOSED\n' >"$GH_DIR/state"
+printf '\nAnother edit.\n' >>"$PD/spec.md"
+pspec publish pub-task >/dev/null 2>&1 || fail "publish after a closed PR failed"
+[ "$(pr_creates)" = 2 ] || fail "publish did not open a new PR after the old one was closed"
+[ "$(jq -r .review.number "$PD/spec.json")" = 2 ] || fail "spec.json still records the closed PR"
+pass "fm-spec.sh publish opens a new PR on the same branch after one was closed unmerged"
+
+# Approve: push pending edits, merge with the repository's allowed method, settle; a refused merge leaves the hold open.
+hold_open
+: >"$ANSWER_LOG"
+printf '\nLast edit before approval.\n' >>"$PD/spec.md"
+before=$(branch_commits)
+: >"$GH_DIR/merge-refuse"
+msg=$(pspec approve pub-task 2>&1) && fail "approve succeeded though the merge was refused"
+case "$msg" in *"required review is missing"*) ;; *) fail "approve does not show gh's own message: $msg" ;; esac
+[ -e "$HOLD_STATE/pub-task-spec-approval" ] || fail "a refused merge closed the hold"
+rm -f "$GH_DIR/merge-refuse"
+pspec approve pub-task >/dev/null 2>&1 || fail "approve failed"
+[ "$(branch_commits)" = "$((before + 1))" ] || fail "approve did not push the pending edit first (before $before, now $(branch_commits))"
+git -C "$REMOTE" show spec/pub-task:alpha/pub-task/spec.md | grep -q 'Last edit before approval' || fail "the merged branch lacks the last edit"
+grep '^pr merge' "$GH_DIR/log" | tail -1 | grep -q -- '--squash' || fail "approve did not use the merge method the repository allows: $(grep '^pr merge' "$GH_DIR/log" | tail -1)"
+[ "$(grep -c '^pub-task-spec-approval' "$ANSWER_LOG")" = 1 ] || fail "approve did not close the hold exactly once"
+pass "fm-spec.sh approve pushes edits, merges with the allowed method and closes the hold; a refused merge leaves it open"

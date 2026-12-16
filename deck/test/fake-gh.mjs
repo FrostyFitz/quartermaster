@@ -27,6 +27,23 @@ const pr = (number, title, o = {}) => ({
 const webapp = 'acme/webapp';
 const store = 'acme/storefront';
 const self = 'acme/quartermaster';
+const specs = 'acme/specs';
+// The specs repository's one PR: the Deck's spec review tests set FAKE_GH_SPEC_STATE to OPEN, MERGED or CLOSED.
+const specState = process.env.FAKE_GH_SPEC_STATE || 'OPEN';
+const specComment = (databaseId, login, body, days) => ({ databaseId, author: { login }, createdAt: ago(days), body });
+const specPr = {
+  ...pr(12, 'Spec: Add single sign-on', { repo: specs, author: 'fitz', state: specState, branch: 'spec/sso-login', checks: 'none' }),
+  commentNodes: [
+    specComment(901, 'fitz', '<!-- qm-diagram:architecture -->\nThe app should talk to the identity provider, not the browser.', 0.5),
+    specComment(902, 'li', '[program] Name the callback handler.', 0.4),
+    specComment(903, 'maria', 'Overall this looks good.', 0.3),
+    specComment(904, 'li', '[nothing] Not a drawing this spec has.', 0.2),
+  ],
+  threadNodes: [
+    { isResolved: false, isOutdated: false, path: 'webapp/sso-login/spec.md', line: 4, comments: { nodes: [specComment(501, 'li', 'Which provider do we mean?', 0.6), specComment(502, 'fitz', 'Okta.', 0.5)] } },
+    { isResolved: true, isOutdated: false, path: 'webapp/sso-login/testing.md', line: 1, comments: { nodes: [specComment(503, 'maria', 'Add a test for expired sessions.', 0.4)] } },
+  ],
+};
 export const DATA = {
   [webapp]: {
     issues: [
@@ -46,17 +63,18 @@ export const DATA = {
     issues: [issue(7, 'Checkout total ignores the coupon', { repo: store, labels: ['bug'], author: 'maria', comments: 1, upd: 0.4 })],
     prs: [pr(15, 'Stabilize the flaky checkout test', { repo: store, author: 'fitz-bot', checks: 'PENDING', runs: [run('lint', 'SUCCESS'), run('test', null, 'IN_PROGRESS')], upd: 0.3 })],
   },
+  [specs]: { issues: [], prs: [specPr] },
   [self]: { issues: [issue(3, 'Doc: how to run the deck for a team', { repo: self, labels: ['docs'], author: 'sam', upd: 4 })], prs: [] },
 };
 
 const timeline = (n) => ({
-  comments: { nodes: [{ author: { login: 'li' }, createdAt: ago(0.8), body: 'I can reproduce this on Safari 17 as well.\nThe click handler never fires.' }] },
+  comments: n.commentNodes ? { nodes: n.commentNodes } : { nodes: [{ author: { login: 'li' }, createdAt: ago(0.8), body: 'I can reproduce this on Safari 17 as well.\nThe click handler never fires.' }] },
   timelineItems: { nodes: [{ __typename: 'LabeledEvent', createdAt: ago(0.9), actor: { login: 'maria' }, label: { name: 'bug' } }, ...(n.state === 'CLOSED' ? [{ __typename: 'ClosedEvent', createdAt: ago(1), actor: { login: 'sam' } }] : [])] },
   assignees: { nodes: [{ login: 'li' }] },
 });
 const prExtras = (n) => ({
   reviews: { nodes: [{ author: { login: 'li' }, createdAt: ago(0.4), state: n.reviewDecision === 'CHANGES_REQUESTED' ? 'CHANGES_REQUESTED' : 'APPROVED', body: n.reviewDecision === 'CHANGES_REQUESTED' ? 'The retry should back off.' : 'Looks good to me.' }] },
-  reviewThreads: { nodes: [{ isResolved: false, isOutdated: false, path: 'src/export.ts', line: 58, comments: { nodes: [{ author: { login: 'li' }, createdAt: ago(0.4), body: 'Retrying immediately will hammer the server.' }] } }] },
+  reviewThreads: n.threadNodes ? { nodes: n.threadNodes } : { nodes: [{ isResolved: false, isOutdated: false, path: 'src/export.ts', line: 58, comments: { nodes: [{ author: { login: 'li' }, createdAt: ago(0.4), body: 'Retrying immediately will hammer the server.' }] } }] },
 });
 
 const flag = (name) => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
