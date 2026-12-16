@@ -2,7 +2,7 @@
 name: spec-phase
 description: >-
   Agent-only procedure for the spec phase every ship task runs before implementing.
-  Load as the worker before changing project code on a ship task (your brief's "Spec phase" section says so), and as the supervisor on a `needs-decision` keyed `spec-approval`, `tests-approval` or `test-change`, on any note beginning "Spec feedback for task", "Critique requested for spec" or "The owner started a new spec", and when a spec approval is answered.
+  Load as the worker before changing project code on a ship task (your brief's "Spec phase" section says so), and as the supervisor on a `needs-decision` keyed `spec-approval`, `tests-approval` or `test-change`, on any note beginning "Spec feedback for task", "Critique requested for spec" or "The owner started a new spec", on a contributions wake for a spec's review pull request, and when a spec approval is answered.
 user-invocable: false
 metadata:
   internal: true
@@ -32,7 +32,8 @@ Run `fm-spec.sh` from the firstmate root as `FM_HOME=<home that holds your steer
    The captain may edit any file in the deck while you work, so re-read a file before you rewrite it.
 3. Find the task's issue (a GitHub issue, or an Azure DevOps work item for an Azure DevOps project), or create one first when the task has none, using `gh-axi` or `az boards` (read current help for flags).
    Record it with `fm-spec.sh issue <task-id> <url>`, or `none` when the project has no issue tracker.
-4. Run `fm-spec.sh check <task-id>`, then run `fm-spec.sh comment <task-id>` and run the posting command it prints on stderr, which attaches every drawing to the issue comment as an image.
+4. Run `fm-spec.sh check <task-id>`, then, when `fm-spec.sh repo <project>` prints a repository, run `fm-spec.sh publish <task-id>` to open or update the spec's review pull request (it prints the URL; a spec marked local, or a project with no repository, prints that and does nothing).
+   Then run `fm-spec.sh comment <task-id>` and run the posting command it prints on stderr, which attaches every drawing to the issue comment as an image.
    Re-post it as a new comment after a revision.
 5. Append `needs-decision [at=<epoch>] [key=spec-approval]: spec ready for approval in the deck's Spec page` and end your turn.
 6. Do not touch project code until a steering message says the spec is approved.
@@ -94,5 +95,9 @@ Otherwise, once approval arrives, write only the unit tests `testing.md` promise
   The critique never approves, blocks or answers anything; do not relay it to the spec's worker unless the captain asks for changes.
 - On a note beginning "Spec feedback for task <task-id>", relay its text to the worker as a steer: revise, re-publish, wait again.
   The hold stays open; do not answer it for the captain.
+- A spec with a review pull request (`review` in `spec.json`, `docs/specs.md` "Spec repository") is registered with the contributions check under its task id.
+  On a contributions wake for that URL, a reviewer's comment is spec feedback: relay it to the worker as "Spec feedback for task" does, and never treat the pull request as the ship's own.
+  When it was merged, run `fm-spec.sh settle <task-id>`; it closes the spec-approval hold once (the merge is the approval), then continue as for any answered approval.
+  Closed without merging is not an approval; leave the hold open.
 - A spec hold that was answered another way, or dropped, is the captain's call: read the recorded words, and steer the worker accordingly rather than requesting a new hold.
   A tests hold closed without Approve tests is the exception: once the worker revises the tests and asks again, `request --tests` opens a fresh hold.

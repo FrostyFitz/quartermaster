@@ -227,7 +227,7 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {}, clau
     return note;
   }
   const reviews = createReviews({ home, env, sendNote, receipts, holds, notifyDecision });
-  const specs = createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecision });
+  const specs = createSpecs({ home, env, liveEnv: () => ({ ...extraEnv, FM_HOME: home }), exec, bin, sendNote, holds, notifyDecision });
 
   // Reply to a decision held for the owner, or drop it: either way the words close the held task.
   async function answerDecision(task, text, drop, option) {

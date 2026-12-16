@@ -8,6 +8,11 @@
 #   fm-contributions.sh verdict <task> <url> <judged-head> <source-url> <actor> <summary>
 #   fm-contributions.sh ack <task> <url> <event-token>
 #   fm-contributions.sh arm [--if-owned]
+#   fm-contributions.sh track <task> <pull-request-url>
+#
+# track registers a pull request that no backlog row or task links, such as a spec's
+# review PR in the separate specs repository (bin/fm-spec.sh publish): it writes the
+# default unobserved record for the task, once, so the poll owns and observes it from then on.
 #
 # snapshot is read-only and never contacts a forge. Its input is the canonical
 # fleet snapshot's backlog/tasks pair; --all adds rows for supervisor inspection.
@@ -604,6 +609,18 @@ case "${1:-}" in
     ;;
   poll) poll ;;
   arm) arm "${2:-}" ;;
+  track)
+    [ "$#" -eq 3 ] || fail 'track needs a task and a pull request URL'
+    fm_pr_task_id_valid "$2" || fail 'invalid contribution task'
+    case "$3" in https://github.com/*/*/pull/[0-9]*) ;; *) fail 'track takes a GitHub pull request URL' ;; esac
+    mkdir -p "$STATE"
+    acquire; read_saved
+    [ "$ERRORS" -eq 0 ] || fail "$ERRORS unreadable contribution record(s); not adding to them"
+    if ! jq -e --arg task "$2" --arg url "$3" 'any(.[]; .task == $task and any(.records[]; .url == $url))' "$TMP/saved.json" >/dev/null; then
+      jq -n --arg url "$3" '{url:$url,kind:"pr",checked_at:null,observation:null,verdict:null,seen:[],pending:[],notified:[]}' > "$TMP/row.json"
+      write_record "$2" "$TMP/row.json"
+    fi
+    ;;
   pending)
     read_saved
     [ "$ERRORS" -eq 0 ] || fail "$ERRORS unreadable contribution record(s); pending signals are unverified"

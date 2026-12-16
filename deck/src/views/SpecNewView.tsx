@@ -53,13 +53,15 @@ export function SpecNewView() {
   const change = (key: string, patch: Partial<NewDiagram>) => setDiagrams((cur) => cur.map((d) => (d.key === key ? { ...d, ...patch } : d)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [keepLocal, setKeepLocal] = useState(false);
+  const repo = specs.data?.specRepos?.[project];
   const [warning, setWarning] = useState<{ text: string; path: string } | null>(null);
 
   const create = async () => {
     setBusy(true);
     setError(null);
     try {
-      const out = await postJson<{ id: string; warning?: string }>('/api/specs', { project, title, description, files: { spec, testing }, diagrams: diagrams.map(({ id, title: name, content }) => ({ id, title: name, content })) });
+      const out = await postJson<{ id: string; warning?: string }>('/api/specs', { project, title, description, ...(repo && keepLocal ? { local: true } : {}), files: { spec, testing }, diagrams: diagrams.map(({ id, title: name, content }) => ({ id, title: name, content })) });
       specs.refresh();
       const path = `${deckPaths.spec}/${encodeURIComponent(out.id)}`;
       if (out.warning) {
@@ -130,6 +132,15 @@ export function SpecNewView() {
           <Plus size={15} aria-hidden />
           Add diagram
         </Button>
+        {repo && (
+          <label className="flex items-start gap-2 text-[13px] text-text">
+            <input type="checkbox" checked={keepLocal} onChange={(e) => setKeepLocal(e.target.checked)} className="mt-0.5" />
+            <span>
+              <span className="font-medium text-text-strong">Keep this spec local</span>
+              <Meta>Otherwise the worker opens it for review as a pull request in {repo}. A local spec is never sent to GitHub.</Meta>
+            </span>
+          </label>
+        )}
         <div className="flex flex-wrap items-center gap-3">
           <Button disabled={busy || !project || !title.trim() || !testing.trim()} onClick={() => void create()}>Create spec</Button>
           <Meta>The worker starts from this draft and keeps what you write. You can keep editing it after it is created.</Meta>

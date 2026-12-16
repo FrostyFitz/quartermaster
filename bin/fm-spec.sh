@@ -12,13 +12,32 @@
 #
 # Usage:
 #   fm-spec.sh init <task-id> --title <title> [--project <name>] [--issue <url>]   (worker)
-#   fm-spec.sh draft <task-id> --title <title> [--project <name>] [--description <text>]   (deck)
+#   fm-spec.sh draft <task-id> --title <title> [--project <name>] [--description <text>] [--local]   (deck)
 #   fm-spec.sh issue <task-id> <url|none>                                         (worker)
 #   fm-spec.sh check <task-id>                                                    (worker)
 #   fm-spec.sh comment <task-id>                                                  (worker)
 #   fm-spec.sh request <task-id> [--tests | --test-change --reason <text>]        (supervisor)
 #   fm-spec.sh tests <task-id> [--amend <why>] <test-file>...                     (worker)
 #   fm-spec.sh verify-tests <task-id> [--if-spec] [--repo <dir>] [--ref <ref>]    (worker, supervisor)
+#   fm-spec.sh repo [<project>]                                                   (anyone)
+#   fm-spec.sh publish <task-id>                                                  (worker, deck)
+#   fm-spec.sh local <task-id> on|off                                             (worker, deck)
+#   fm-spec.sh settle <task-id>                                                   (supervisor, deck)
+#   fm-spec.sh approve <task-id>                                                  (deck)
+#
+# A spec can be reviewed as a GitHub pull request in a separate specs repository (docs/specs.md).
+# repo prints the repository for a project: its `specs=<owner/repo>` token in data/projects.md,
+# else the first line of config/spec-repo, else nothing (the spec stays local, as before);
+# `specs=none` keeps one project local even when the home sets a repository. publish copies the
+# spec folder to <project>/<task-id>/ on branch spec/<task-id> of that repository (a clone kept
+# in data/<task-id>/spec-repo), renders an SVG per drawing so GitHub can show it, and opens one
+# pull request, recorded as "review" in spec.json and registered with fm-contributions.sh track so
+# comments from others reach Quartermaster; every later publish adds a commit to the same PR (a PR
+# closed unmerged gets a new one; a merged one is refused). The local files stay authoritative.
+# local marks one spec as never publishing (draft --local starts it that way). settle is the
+# approval: when the PR is merged it closes the open spec-approval hold once, through the same
+# keyed answer as the deck's Approve spec; an open or closed-unmerged PR approves nothing.
+# approve pushes pending edits, merges the PR with the method the repository allows, and settles.
 #
 # draft is the deck's New spec: the captain starts a spec before any worker exists. It writes
 # the same files as init and marks spec.json "draft": true; the deck then saves whatever text
@@ -82,6 +101,45 @@ die() { printf 'fm-spec: %s\n' "$*" >&2; exit 1; }
 usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 
 command -v python3 >/dev/null 2>&1 || die "python3 is required"
+CONFIG="${FM_CONFIG_OVERRIDE:-$FM_HOME/config}"
+
+# resolve_repo <project>: the owner/repo this project's specs are reviewed in, or nothing. The project's
+# specs= token (data/projects.md) wins, then config/spec-repo; specs=none keeps a project local.
+resolve_repo() {
+  python3 - "$DATA/projects.md" "$CONFIG/spec-repo" "$1" <<'PY'
+import re, sys
+reg, cfg, project = sys.argv[1:4]
+ok = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
+def lines(f):
+    try:
+        return open(f).read().splitlines()
+    except OSError:
+        return []
+tok = None
+for l in lines(reg):
+    m = re.match(r"- (\S+) \[([^\]]*)\]", l)
+    if m and project and m.group(1) == project:
+        for t in m.group(2).split():
+            if t.startswith("specs="):
+                tok = t[6:]
+if tok is not None:
+    if tok == "none":
+        sys.exit(0)
+    if not ok.fullmatch(tok):
+        sys.exit("fm-spec: specs=%s for project %s must be owner/repo or none" % (tok, project))
+    print(tok)
+    sys.exit(0)
+for l in lines(cfg):
+    l = l.strip()
+    if l and not l.startswith("#"):
+        if l == "none":
+            sys.exit(0)
+        if not ok.fullmatch(l):
+            sys.exit("fm-spec: config/spec-repo must hold owner/repo (or none), not: %s" % l)
+        print(l)
+        break
+PY
+}
 
 case "${1:-}" in
   -h|--help) usage; exit 0 ;;
@@ -89,6 +147,7 @@ case "${1:-}" in
 esac
 cmd=$1
 shift
+if [ "$cmd" = repo ]; then resolve_repo "${1:-}"; exit; fi
 [ "$#" -ge 1 ] || die "$cmd needs a task id"
 id=$1
 shift
@@ -218,10 +277,162 @@ check() {
   [ -n "$(meta issue)" ] || die "no issue url recorded (create or find the issue, then: fm-spec.sh issue $id <url>)"
 }
 
+# review_field <key>: one field of spec.json's review record ("" when there is none).
+review_field() {
+  python3 -c 'import json,sys; v=(json.load(open(sys.argv[1])).get("review") or {}).get(sys.argv[2]); print("" if v is None else v)' "$dir/spec.json" "$1"
+}
+# pr_state: OPEN, CLOSED or MERGED for the recorded spec PR.
+pr_state() {
+  gh pr view "$(review_field number)" --repo "$(review_field repo)" --json state --jq .state
+}
+# project_folder: the project's folder name in the specs repository (lowercase, non-alphanumerics as dashes).
+project_folder() {
+  local f
+  f=$(printf '%s' "$(meta project)" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]\{1,\}/-/g; s/^-//; s/-$//')
+  printf '%s\n' "${f:-unassigned}"
+}
+
+# publish: put the spec folder on its branch in the specs repository and make sure a PR is open for it.
+publish() {
+  need_spec
+  local repo clone branch base dest d did dtitle state url n msg body
+  repo=$(resolve_repo "$(meta project)")
+  [ -z "$repo" ] || [ -z "$(review_field repo)" ] || repo=$(review_field repo)
+  if [ "$(meta local)" = True ]; then echo "this spec stays local (kept local by the owner); nothing published"; return 0; fi
+  if [ -z "$repo" ]; then echo "no spec repository for this project, so the spec stays local; nothing published"; return 0; fi
+  gh auth status >/dev/null 2>&1 || die "gh is not signed in, so the spec cannot be published to $repo (run gh auth login)"
+  state=""
+  if [ -n "$(review_field number)" ]; then
+    state=$(pr_state) || die "could not read the spec PR $(review_field url)"
+    [ "$state" != MERGED ] || die "the spec PR is merged, so the spec is approved; publish no longer updates it"
+  else
+    check
+  fi
+  clone="$DATA/$id/spec-repo"
+  branch="spec/$id"
+  if [ -d "$clone/.git" ]; then
+    git -C "$clone" fetch -q origin || die "could not fetch $repo"
+  else
+    mkdir -p "$DATA/$id"
+    gh repo clone "$repo" "$clone" >/dev/null 2>&1 || die "could not clone $repo (is it there, and can this account push to it?)"
+  fi
+  git -C "$clone" reset -q --hard
+  git -C "$clone" clean -fdq
+  base=$(git -C "$clone" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null) || die "$repo has no default branch to base the spec branch on (is it empty?)"
+  base=${base#origin/}
+  if git -C "$clone" rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null; then
+    git -C "$clone" checkout -q -B "$branch" "origin/$branch"
+  else
+    git -C "$clone" checkout -q -B "$branch" "origin/$base"
+  fi
+  dest="$clone/$(project_folder)/$id"
+  rm -rf "$dest"
+  mkdir -p "$dest"
+  for d in spec.md testing.md diagrams.json test-report.md; do
+    [ ! -s "$dir/$d" ] || cp "$dir/$d" "$dest/$d"
+  done
+  while IFS=$'\t' read -r did dtitle; do
+    cp "$dir/$did.excalidraw" "$dest/$did.excalidraw"
+    [ "$(scene_elements "$dir/$did.excalidraw" || echo 0)" -gt 0 ] || continue
+    python3 "$SELF_DIR/fm-spec-render.py" "$dir/$did.excalidraw" "$dest/$did.svg" || die "could not render $did.excalidraw"
+  done < <(diagrams)
+  git -C "$clone" add -A
+  if ! git -C "$clone" diff --cached --quiet; then
+    if ! git -C "$clone" var GIT_COMMITTER_IDENT >/dev/null 2>&1; then
+      git -C "$clone" config user.email "quartermaster@localhost"
+      git -C "$clone" config user.name "Quartermaster"
+    fi
+    git -C "$clone" commit -q -m "spec: $(meta title) ($id)" || die "could not commit the spec"
+  fi
+  msg=$(git -C "$clone" push -q origin "$branch" 2>&1) || die "could not push $branch to $repo: $msg"
+  if [ "$state" = OPEN ]; then
+    echo "updated: $(review_field url)"
+    return 0
+  fi
+  body="The spec for task $id (project $(meta project)), reviewed here. Comment on the lines or drawings; merging this PR approves the spec. The worker's local copy stays authoritative: edits made in the Deck land here as commits."
+  msg=$(gh pr create --repo "$repo" --head "$branch" --base "$base" --title "Spec: $(meta title)" --body "$body" 2>&1) || die "could not open the spec PR: $msg"
+  url=$(printf '%s\n' "$msg" | grep -Eo 'https://[^ ]+/pull/[0-9]+' | tail -1)
+  [ -n "$url" ] || die "gh did not report the spec PR's address: $msg"
+  n=${url##*/}
+  python3 - "$dir/spec.json" "$repo" "$branch" "$n" "$url" <<'PY'
+import json, os, sys
+f, repo, branch, n, url = sys.argv[1:6]
+d = json.load(open(f))
+d["review"] = {"repo": repo, "branch": branch, "number": int(n), "url": url}
+with open(f + ".tmp", "w") as out:
+    json.dump(d, out, indent=2)
+    out.write("\n")
+os.replace(f + ".tmp", f)
+PY
+  { "$SELF_DIR/fm-contributions.sh" track "$id" "$url" && "$SELF_DIR/fm-contributions.sh" arm; } >/dev/null 2>&1 || echo "fm-spec: the PR is open but could not be registered for comment wakes: $url" >&2
+  echo "published: $url"
+}
+
+# settle: a merged spec PR is the approval; close the open spec-approval hold once.
+settle() {
+  need_spec
+  [ -n "$(review_field number)" ] || return 0
+  local state hold next
+  state=$(pr_state) || die "could not read the spec PR $(review_field url)"
+  case "$state" in
+    OPEN) echo "the spec PR is still open; nothing is approved yet"; return 0 ;;
+    MERGED) ;;
+    *) echo "the spec PR was closed without merging: that is not an approval, and the approval stays open"; return 0 ;;
+  esac
+  hold=$(meta decision)
+  hold=${hold:-$id-spec-approval}
+  "$HOLD" open "$hold" >/dev/null 2>&1 || { echo "the spec PR is merged; no approval of $id is open, so nothing to close"; return 0; }
+  next="Start the implementation."
+  [ "$(testing_state)" = na ] || next="Write, record and publish only the unit tests; do not implement yet."
+  printf '%s\t%s\t%s\tdone\n' "$hold" "Spec approved: the spec PR was merged. $next" "Approve spec" \
+    | "$HOLD" answers --any-origin --source "the merged spec PR for $id" | grep -q "closed: $hold" \
+    || die "the spec PR is merged, but the approval $hold could not be recorded"
+  echo "approved: $hold"
+}
+
 case "$cmd" in
+  publish) publish ;;
+  settle) settle ;;
+  approve)
+    need_spec
+    [ -n "$(review_field number)" ] || die "this spec has no pull request to merge; publish it first"
+    state=$(pr_state) || die "could not read the spec PR $(review_field url)"
+    case "$state" in
+      MERGED) settle; exit 0 ;;
+      CLOSED) die "the spec PR was closed without merging; open a new review (publish) before approving" ;;
+    esac
+    publish >/dev/null
+    method=$(gh repo view "$(review_field repo)" --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed \
+      --jq 'if .squashMergeAllowed then "--squash" elif .mergeCommitAllowed then "--merge" elif .rebaseMergeAllowed then "--rebase" else "" end') \
+      || die "could not read which merge methods $(review_field repo) allows"
+    [ -n "$method" ] || die "$(review_field repo) allows no merge method"
+    msg=$(gh pr merge "$(review_field number)" --repo "$(review_field repo)" "$method" 2>&1) || die "could not merge the spec PR: $msg"
+    settle
+    ;;
+  local)
+    need_spec
+    case "${1:-}" in
+      on|off) python3 - "$dir/spec.json" "$1" <<'PY'
+import json, os, sys
+f, v = sys.argv[1:3]
+d = json.load(open(f))
+if v == "on":
+    d["local"] = True
+else:
+    d.pop("local", None)
+with open(f + ".tmp", "w") as out:
+    json.dump(d, out, indent=2)
+    out.write("\n")
+os.replace(f + ".tmp", f)
+PY
+        echo "this spec $([ "$1" = on ] && echo stays local || echo can be published)" ;;
+      *) die "usage: fm-spec.sh local <task-id> on|off" ;;
+    esac
+    ;;
   init|draft)
-    title="" project="" issue="" description=""
+    title="" project="" issue="" description="" keep_local=0
     while [ "$#" -gt 0 ]; do
+      if [ "$1" = --local ]; then [ "$cmd" = draft ] || die "unknown option: $1"; keep_local=1; shift; continue; fi
       [ "$#" -ge 2 ] || die "$1 needs a value"
       case "$1" in
         --title) title=$2 ;;
@@ -258,13 +469,15 @@ case "$cmd" in
     [ -s "$dir/testing.md" ] || printf 'TODO(spec) Describe the unit tests this change needs and what each proves. If unit tests do not apply, replace this with a first line "N/A: <reason>".\n' >"$dir/testing.md"
     [ -s "$dir/architecture.excalidraw" ] || starter architecture "Architecture level: draw the parts of the system this change touches and how they connect."
     [ -s "$dir/program.excalidraw" ] || starter program "Program level: draw the modules, functions or calls inside the change."
-    python3 - "$dir/spec.json" "$id" "$title" "$project" "$issue" "$cmd" "$adopt" <<'PY'
+    python3 - "$dir/spec.json" "$id" "$title" "$project" "$issue" "$cmd" "$adopt" "$keep_local" <<'PY'
 import json, os, sys
-f, task, title, project, issue, cmd, adopt = sys.argv[1:8]
+f, task, title, project, issue, cmd, adopt, keep_local = sys.argv[1:9]
 d = json.load(open(f)) if adopt == "1" else {"schema": "qm-spec.v1", "task": task, "decision": None}
 d.update({"title": title, "project": project or None})
 if issue or "issue" not in d:
     d["issue"] = issue or None
+if keep_local == "1":
+    d["local"] = True
 if cmd == "draft":
     d["draft"] = True
 else:
