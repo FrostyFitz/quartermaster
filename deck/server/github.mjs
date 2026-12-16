@@ -46,9 +46,9 @@ const DETAIL_PR = `query($owner:String!,$name:String!,$number:Int!){
     headRefName baseRefName headRefOid additions deletions changedFiles
     labels(first:20){nodes{name color}}
     assignees(first:10){nodes{login}}
-    comments(first:100){nodes{${ACTORS} body}}
+    comments(first:100){nodes{databaseId ${ACTORS} body}}
     reviews(first:100){nodes{author{login} createdAt state body}}
-    reviewThreads(first:50){nodes{isResolved isOutdated path line comments(first:20){nodes{author{login} createdAt body}}}}
+    reviewThreads(first:50){nodes{isResolved isOutdated path line comments(first:20){nodes{databaseId author{login} createdAt body}}}}
     ${CHECKS}
   }}
 }`;
@@ -115,7 +115,7 @@ function listItem(repo, kind, n) {
 /** Comments, reviews, review threads and label/state events as one oldest-first timeline. */
 function timeline(n, kind) {
   const out = [];
-  for (const c of nodes(n.comments)) out.push({ type: 'comment', at: c.createdAt, who: login(c.author), body: c.body });
+  for (const c of nodes(n.comments)) out.push({ type: 'comment', id: c.databaseId, at: c.createdAt, who: login(c.author), body: c.body });
   for (const r of nodes(n.reviews)) {
     const verdict = { APPROVED: 'approved', CHANGES_REQUESTED: 'requested changes', COMMENTED: 'reviewed', DISMISSED: 'review dismissed' }[r.state];
     if (verdict && (r.state !== 'COMMENTED' || r.body)) out.push({ type: 'review', at: r.createdAt, who: login(r.author), verdict, body: r.body ?? '' });
@@ -137,7 +137,7 @@ function timeline(n, kind) {
 }
 
 export function createGithub({ exec, env = {}, gh = 'gh' }) {
-  const run = (args, opts = {}) => exec(gh, args, { env, timeout: 45_000, ...opts });
+  const run = (args, opts = {}) => exec(gh, args, { env: typeof env === 'function' ? env() : env, timeout: 45_000, ...opts });
   const gql = async (query, vars) => {
     const args = ['api', 'graphql', '-f', `query=${query}`];
     for (const [k, v] of Object.entries(vars)) args.push(typeof v === 'number' ? '-F' : '-f', `${k}=${v}`);
@@ -218,7 +218,7 @@ export function createGithub({ exec, env = {}, gh = 'gh' }) {
             outdated: t.isOutdated,
             path: t.path,
             line: t.line,
-            comments: nodes(t.comments).map((c) => ({ at: c.createdAt, who: login(c.author), body: c.body })),
+            comments: nodes(t.comments).map((c) => ({ id: c.databaseId, at: c.createdAt, who: login(c.author), body: c.body })),
           })),
         }),
       };
@@ -239,6 +239,19 @@ export function createGithub({ exec, env = {}, gh = 'gh' }) {
       const m = /https:\/\/github\.com\/[^\s/]+\/[^\s/]+\/issues\/(\d+)/.exec(out);
       if (!m) throw new HttpError(502, `GitHub did not report the new issue's address: ${String(out).trim().slice(0, 200)}`);
       return { ok: true, repo, kind: 'issue', number: Number(m[1]), url: m[0] };
+    },
+
+    /** A review comment on one line of a file in the pull request's head commit, or a reply in an existing thread (`replyTo` is its first comment's id). */
+    async reviewComment(repo, number, { path, line, commit, body, replyTo }) {
+      target(repo);
+      const base = `repos/${repo}/pulls/${num(number)}/comments`;
+      try {
+        if (replyTo) await run(['api', `${base}/${Number(replyTo)}/replies`, '-f', `body=${body}`]);
+        else await run(['api', base, '-f', `body=${body}`, '-f', `path=${path}`, '-F', `line=${line}`, '-f', 'side=RIGHT', '-f', `commit_id=${commit}`]);
+      } catch (e) {
+        throw ghFail(e);
+      }
+      return { ok: true };
     },
 
     /** One triage or PR action. gh's own error text is surfaced untouched. */

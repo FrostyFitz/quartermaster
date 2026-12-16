@@ -267,7 +267,7 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
         if (action === 'finish' && req.method === 'POST') return json(res, 200, await records.reviews.finishQuestions(id));
         throw new HttpError(405, 'method not allowed');
       }
-      const spec = /^\/api\/specs(?:\/([^/]+)(?:\/(approve|approve-tests|changes|critique|layout|diagrams)|\/files\/([^/]+)|\/diagrams\/([^/]+)\/remove)?)?$/.exec(url.pathname);
+      const spec = /^\/api\/specs(?:\/([^/]+)(?:\/(approve|approve-tests|changes|critique|layout|diagrams|review\/comments|review\/publish)|\/files\/([^/]+)|\/diagrams\/([^/]+)\/remove)?)?$/.exec(url.pathname);
       if (spec) {
         const [, id, action, file, diagram] = spec;
         if (!id && req.method === 'GET') return json(res, 200, await records.specs.list());
@@ -282,6 +282,8 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
         if (diagram && req.method === 'POST') return json(res, 200, await records.specs.removeDiagram(id, diagram, await readBody(req)));
         if (action === 'approve' && req.method === 'POST') return json(res, 200, await records.specs.approve(id, await readBody(req)));
         if (action === 'approve-tests' && req.method === 'POST') return json(res, 200, await records.specs.approveTests(id, await readBody(req)));
+        if (action === 'review/comments' && req.method === 'POST') return json(res, 201, await records.specs.postComment(id, await readBody(req)));
+        if (action === 'review/publish' && req.method === 'POST') return json(res, 200, await records.specs.publishReview(id));
         if (action === 'changes' && req.method === 'POST') return json(res, 201, await records.specs.requestChanges(id, await readBody(req)));
         if (action === 'critique' && req.method === 'POST') return json(res, 201, await records.specs.requestCritique(id, await readBody(req)));
         throw new HttpError(405, 'method not allowed');

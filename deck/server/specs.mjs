@@ -11,10 +11,14 @@
 // names the hash it started from and is refused when the file moved on, so neither side
 // silently overwrites the other. Approval is the task's captain-held decision closing
 // (the same keyed-answer path as every other answer), never a state the deck keeps.
+// A spec can be reviewed as a pull request in a separate specs repository (docs/specs.md "Spec repository"): bin/fm-spec.sh
+// publish|approve|settle own every git and gh step that changes it, and this file only shows the PR's comments, posts the owner's,
+// batches the owner's saves into one publish, and runs approve or settle.
 // The critique is advisory: critique-request.json (the deck), critique.working (the supervisor) and critique.md (the critic) hold its state.
 import { createHash } from 'node:crypto';
 import { access, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { createGithub } from './github.mjs';
 import { HttpError } from './records.mjs';
 
 const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
@@ -31,6 +35,8 @@ const MAX_COMMENT = 1500;
 const MAX_TITLE = 120;
 const MAX_DIAGRAM_TITLE = 60;
 const MAX_DESCRIPTION = 4000;
+const MARKER = /^<!-- qm-diagram:([a-z0-9-]+) -->\n?/;
+const TAG = /^\[([a-z0-9-]+)\]\s*/;
 const NOTE_QUOTE = 1500; // how much of the description the worker-start note quotes
 
 // A drawing is empty (no file yet) or an Excalidraw scene; anything else would blank the captain's canvas.
@@ -48,7 +54,12 @@ const SCENE_ERROR = 'the drawing must be an Excalidraw scene: JSON with "type": 
 
 const hashOf = (s) => createHash('sha256').update(s).digest('hex').slice(0, 12);
 
-export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecision }) {
+// liveEnv, when given, is read at every gh call, so a change to the caller's environment reaches the next one.
+export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNote, holds, notifyDecision }) {
+  const github = createGithub({ exec, env: liveEnv });
+  const setting = (name, fallback) => Number(env[name] ?? process.env[name] ?? fallback);
+  const REVIEW_TTL = setting('DECK_SPEC_REVIEW_TTL_MS', 20_000); // how long one read of the PR is reused
+  const SYNC_WAIT = setting('DECK_SPEC_SYNC_MS', 15_000); // edits settle this long before they are pushed to the PR
   const dataDir = env.FM_DATA_OVERRIDE ?? process.env.FM_DATA_OVERRIDE ?? join(home, 'data');
   const dir = (id) => join(dataDir, id, 'spec');
 
@@ -165,11 +176,125 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
     };
   }
 
-  async function get(id) {
+  // Which repository holds this home's or project's specs: bin/fm-spec.sh repo owns the rule; nothing means the spec stays local.
+  const repoCache = new Map();
+  async function repoFor(project) {
+    const hit = repoCache.get(project);
+    if (hit && Date.now() - hit.at < REVIEW_TTL) return hit.repo;
+    let repo = '';
+    try {
+      repo = (await exec(bin('fm-spec.sh'), ['repo', project ?? ''], { env, timeout: 15_000 })).trim();
+    } catch {
+      /* a malformed setting: the Deck shows the spec as local, and fm-spec.sh publish names the setting */
+    }
+    repoCache.set(project, { at: Date.now(), repo });
+    return repo;
+  }
+
+  // The review state this process knows: pushes waiting or failed, specs it has settled, the last PR state seen.
+  const sync = new Map(); // id -> { state: 'pending' | 'synced' | 'failed', error, timer }
+  const lastState = new Map();
+  const settling = new Set();
+  const prCache = new Map();
+  const syncOf = (id) => ({ state: sync.get(id)?.state ?? 'synced', error: sync.get(id)?.error ?? null });
+
+  const pr = async (m, fresh) => {
+    const key = `${m.review.repo}#${m.review.number}`;
+    const hit = prCache.get(key);
+    if (!fresh && hit && Date.now() - hit.at < REVIEW_TTL) return hit.value;
+    const value = await github.detail(m.review.repo, 'pr', m.review.number);
+    prCache.set(key, { at: Date.now(), value });
+    return value;
+  };
+
+  // The PR's comments as the page shows them: line threads beside spec.md / testing.md, drawing comments pinned by marker or [tag], the rest general.
+  function threadsOf(id, d, files, drawings) {
+    const out = [];
+    const lines = { 'spec.md': files.spec.content.split('\n'), 'testing.md': files.testing.content.split('\n') };
+    const shown = (c) => ({ author: c.who, body: c.body, at: c.at });
+    for (const t of d.threads) {
+      const file = ['spec.md', 'testing.md'].find((f) => t.path?.endsWith(`/${id}/${f}`));
+      if (!file || !t.comments.length) continue;
+      out.push({ id: String(t.comments[0].id), kind: 'line', file, line: t.line, quote: lines[file][t.line - 1] ?? '', resolved: t.resolved, outdated: t.outdated, comments: t.comments.map(shown) });
+    }
+    for (const e of d.timeline) {
+      if (e.type !== 'comment' && !(e.type === 'review' && e.body)) continue;
+      let body = e.body;
+      let diagram = null;
+      const m = MARKER.exec(body) ?? TAG.exec(body);
+      if (m && drawings.includes(m[1])) {
+        diagram = m[1];
+        body = body.slice(m[0].length);
+      } else if (m && body.startsWith('<!--')) {
+        body = body.slice(m[0].length); // a marker for a drawing since removed
+      }
+      out.push({ id: String(e.id ?? `${e.at}`), kind: diagram ? 'diagram' : 'general', ...(diagram ? { diagram } : {}), resolved: false, comments: [shown({ ...e, body })] });
+    }
+    return out;
+  }
+
+  async function reviewOf(id, m, files, drawings, fresh = false) {
+    if (m.local === true) return null;
+    const repo = m.review?.repo ?? (await repoFor(m.project));
+    if (!repo) return null;
+    if (!m.review?.number) return { state: 'none', repo, url: null, sync: syncOf(id), threads: [] };
+    try {
+      const d = await pr(m, fresh);
+      const state = d.state === 'merged' ? 'merged' : d.state === 'closed' ? 'closed' : 'open';
+      lastState.set(id, state);
+      return { state, repo, url: m.review.url, number: m.review.number, head: d.head, sync: syncOf(id), threads: threadsOf(id, d, files, drawings) };
+    } catch (e) {
+      return { state: 'unavailable', repo, url: m.review.url, sync: syncOf(id), threads: [], error: `could not read the review on GitHub: ${e.message}` };
+    }
+  }
+
+  // Run bin/fm-spec.sh publish now; its own message is what the page shows when it fails.
+  async function publishNow(id) {
+    const cur = sync.get(id);
+    if (cur?.timer) clearTimeout(cur.timer);
+    sync.set(id, { state: 'pending', error: null });
+    try {
+      await exec(bin('fm-spec.sh'), ['publish', id], { env, timeout: 120_000 });
+    } catch (e) {
+      sync.set(id, { state: 'failed', error: e.message });
+      throw new HttpError(502, e.message);
+    }
+    sync.set(id, { state: 'synced', error: null });
+    prCache.clear();
+  }
+
+  // After the owner's edits, push them to the PR once they stop coming; a spec with no PR yet, or one whose PR is closed, is left alone.
+  function scheduleSync(id) {
+    meta(id).then((m) => {
+      if (m.local === true || !m.review?.number || ['closed', 'merged'].includes(lastState.get(id))) return;
+      const cur = sync.get(id);
+      if (cur?.timer) clearTimeout(cur.timer);
+      const timer = setTimeout(() => publishNow(id).catch(() => {}), SYNC_WAIT);
+      timer.unref?.();
+      sync.set(id, { state: 'pending', error: null, timer });
+    }).catch(() => {});
+  }
+
+  // The PR was merged by someone else: close the approval once, as the merge is the approval.
+  function settleMerged(id, m) {
+    if (settling.has(id)) return;
+    settling.add(id);
+    exec(bin('fm-spec.sh'), ['settle', id], { env, timeout: 60_000 })
+      .then(async () => {
+        holds.forget(m.decision);
+        const cur = await get(id, { review: false });
+        if (cur.state === 'approved' && m.decision) await notifyDecision({ task: m.decision, label: 'Approve spec', answer: 'Spec approved: the spec PR was merged.', from: `the deck's spec page for ${id}` });
+      })
+      .catch(() => setTimeout(() => settling.delete(id), 60_000).unref?.());
+  }
+
+  async function get(id, { review = true } = {}) {
     const m = await meta(id);
     const { spec, testing, report, diagrams, legacy, layout, updated } = await readFiles(id);
     const [state, tests] = await Promise.all([stateOf(m), testsOf(m, testing, report)]);
     const rev = hashOf([spec.hash, testing.hash, layout.hash, ...diagrams.map((d) => d.id + d.hash)].join('.'));
+    const reviewed = review ? await reviewOf(id, m, { spec, testing }, diagrams.map((d) => d.id)) : null;
+    if (reviewed?.state === 'merged' && state === 'awaiting') settleMerged(id, m);
     return {
       id,
       title: m.title,
@@ -178,6 +303,7 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
       decision: m.decision ?? null,
       queued: m.draft === true, // started in the deck; no worker has taken it over yet
       state,
+      review: reviewed,
       // The approval names this: it changes when the text, any drawing, or their order or titles change.
       rev,
       updated,
@@ -200,7 +326,7 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
     const found = await Promise.all(
       names.filter((n) => ID.test(n)).map(async (id) => {
         try {
-          const { files, diagrams, layout, legacy, tests, critique, ...rest } = await get(id);
+          const { files, diagrams, layout, legacy, tests, critique, review, ...rest } = await get(id, { review: false });
           return { ...rest, tests: { state: tests.state } };
         } catch {
           // A task without a spec, or one unreadable spec, must not hide the others.
@@ -210,7 +336,13 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
     );
     const items = found.filter(Boolean);
     items.sort((a, b) => (b.updated ?? '').localeCompare(a.updated ?? ''));
-    return { items, open: items.filter((i) => i.state === 'awaiting' || i.tests.state === 'awaiting').length, projects: (await projects()).items };
+    const projectNames = (await projects()).items;
+    const specRepos = {}; // the registered projects whose specs go to a repository, so New spec can offer to keep one local
+    for (const p of projectNames) {
+      const r = await repoFor(p);
+      if (r) specRepos[p] = r;
+    }
+    return { items, open: items.filter((i) => i.state === 'awaiting' || i.tests.state === 'awaiting').length, projects: projectNames, specRepos };
   }
 
   // Writes are chained; each hash check and the write that follows it happen together. `name` is spec or a drawing's id.
@@ -239,6 +371,7 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
       if (drawing && !(await exists(file))) throw new HttpError(404, 'no such diagram');
       if (hashOf(await readText(file)) !== baseHash) throw new HttpError(409, 'this file was changed by the agent since you opened it; take its version or copy yours first');
       await atomic(file, content);
+      scheduleSync(id);
       return { hash: hashOf(content) };
     });
   }
@@ -266,6 +399,7 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
       const did = freeId(slugId(title), [...diagrams.map((d) => d.id), ...RESERVED]);
       await writeFile(join(dir(id), `${did}.excalidraw`), EMPTY_SCENE, { flag: 'wx' });
       await writeLayout(id, [...layout.order, did], { ...titles, [did]: title });
+      scheduleSync(id);
       return { id: did, hash: hashOf(EMPTY_SCENE) };
     });
   }
@@ -284,6 +418,7 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
         out[i] = t;
       }
       await writeLayout(id, order, out);
+      scheduleSync(id);
       return { hash: hashOf(await readText(manifestFile(id))) };
     });
   }
@@ -300,6 +435,7 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
       await unlink(file);
       const { [did]: _gone, ...rest } = titles;
       await writeLayout(id, layout.order.filter((i) => i !== did), rest);
+      scheduleSync(id);
       return { ok: true };
     });
   }
@@ -311,8 +447,67 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
     // With tests to build, only the tests come next; the tests' own approval gates the implementation.
     const next = cur.tests.state === 'na' ? 'Start the implementation.' : 'Write, record and publish only the unit tests; do not implement yet.';
     const answer = `Spec approved (revision ${cur.rev}). ${next}`;
+    if (cur.review?.number) {
+      // Reviewed on GitHub: the merge is the approval, and fm-spec.sh approve pushes the edits, merges the PR and closes the hold.
+      if (cur.review.state === 'closed') throw new HttpError(409, 'the review pull request was closed without being merged, which is not an approval; open a new review, then approve');
+      if (cur.review.state === 'unavailable') throw new HttpError(502, cur.review.error);
+      if (cur.review.state === 'open') {
+        await publishNow(id).catch(() => {}); // approve pushes too; a failure here is reported by it
+        try {
+          await exec(bin('fm-spec.sh'), ['approve', id], { env, timeout: 120_000 });
+        } catch (e) {
+          throw new HttpError(502, e.message);
+        }
+      } else {
+        await exec(bin('fm-spec.sh'), ['settle', id], { env, timeout: 60_000 }).catch((e) => { throw new HttpError(502, e.message); });
+      }
+      prCache.clear();
+      holds.forget(cur.decision);
+      return { ok: true, ...(await notifyDecision({ task: cur.decision, label: 'Approve spec', answer, from: `the deck's spec page for ${id}` })) };
+    }
     await holds.record({ task: cur.decision, answer, label: 'Approve spec', source: `the Quartermaster deck, spec ${id}` });
     return { ok: true, ...(await notifyDecision({ task: cur.decision, label: 'Approve spec', answer, from: `the deck's spec page for ${id}` })) };
+  }
+
+  // Post the owner's comment to the spec's PR: a line comment (after pushing the pending edits so the line exists there), a reply, or a whole-PR comment.
+  async function postComment(id, { body, on } = {}) {
+    const m = await meta(id);
+    const text = typeof body === 'string' ? body.trim() : '';
+    if (!text) throw new HttpError(400, 'write a comment first; an empty comment is not posted');
+    if (text.length > MAX_COMMENT) throw new HttpError(400, `the comment must be at most ${MAX_COMMENT} characters`);
+    if (!m.review?.number) throw new HttpError(409, 'this spec has no review pull request yet; open the review first');
+    const { spec, testing, diagrams } = await readFiles(id);
+    const kind = on?.kind;
+    if (kind === 'line') {
+      if (!['spec.md', 'testing.md'].includes(on.file)) throw new HttpError(400, 'a line comment goes on spec.md or testing.md');
+      const content = (on.file === 'spec.md' ? spec : testing).content.replace(/\n$/, '');
+      const n = content === '' ? 0 : content.split('\n').length;
+      if (!Number.isInteger(on.line) || on.line < 1 || on.line > n) throw new HttpError(400, `line ${on.line} is not in ${on.file}, which has ${n} lines`);
+      await publishNow(id);
+      const d = await pr(m, true);
+      const folder = (m.project ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'unassigned'; // as fm-spec.sh project_folder
+      await github.reviewComment(m.review.repo, m.review.number, { path: `${folder}/${id}/${on.file}`, line: on.line, commit: d.head, body: text });
+    } else if (kind === 'reply') {
+      const d = await pr(m, true);
+      if (!d.threads.some((t) => t.comments[0] && String(t.comments[0].id) === String(on.thread))) throw new HttpError(400, 'that thread is not on the review any more; reload the page');
+      await github.reviewComment(m.review.repo, m.review.number, { replyTo: on.thread, body: text });
+    } else if (kind === 'diagram') {
+      if (!diagrams.some((x) => x.id === on.diagram)) throw new HttpError(400, `this spec has no drawing named ${on.diagram}`);
+      await github.act(m.review.repo, 'pr', m.review.number, 'comment', { body: `<!-- qm-diagram:${on.diagram} -->\n${text}` });
+    } else if (kind === 'general') {
+      await github.act(m.review.repo, 'pr', m.review.number, 'comment', { body: text });
+    } else {
+      throw new HttpError(400, 'a comment goes on a line, a drawing, a thread, or the spec as a whole');
+    }
+    prCache.clear();
+    return { ok: true };
+  }
+
+  // Push the spec to its PR now (and open it the first time).
+  async function publishReview(id) {
+    await meta(id);
+    await publishNow(id);
+    return { ok: true };
   }
 
   // The unit tests the worker wrote first: approving closes the "<task>-tests-approval" hold, like Approve spec.
@@ -416,7 +611,7 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
       let id = slug(title) === 'new' ? 'new-spec' : slug(title); // /spec/new is the form
       for (let n = 2; await exists(join(dataDir, id)); n++) id = `${slug(title).slice(0, 36)}-${n}`;
       try {
-        await exec(bin('fm-spec.sh'), ['draft', id, '--title', title, '--project', project, '--description', description], { env, timeout: 30_000 });
+        await exec(bin('fm-spec.sh'), ['draft', id, '--title', title, '--project', project, '--description', description, ...(body?.local === true ? ['--local'] : [])], { env, timeout: 30_000 });
       } catch (e) {
         throw new HttpError(502, `could not save the draft: ${e.message}`);
       }
@@ -450,5 +645,5 @@ export function createSpecs({ home, env, exec, bin, sendNote, holds, notifyDecis
     return next;
   }
 
-  return { list, get, save, addDiagram, saveLayout, removeDiagram, approve, approveTests, requestChanges, requestCritique, create };
+  return { list, get, save, addDiagram, saveLayout, removeDiagram, approve, approveTests, requestChanges, requestCritique, create, postComment, publishReview };
 }

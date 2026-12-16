@@ -165,10 +165,12 @@ describe('spec review on GitHub', () => {
   test('a failed push shows gh\'s own reason and the comment is not posted', async () => {
     outcome = { fail: 'remote: protected branch hook declined' };
     const before = ghWrites().length;
+    const posted = () => ghWrites().filter((c) => c.args.join(' ').includes('pulls/12/comments')).length;
+    const postedBefore = posted();
     const res = await post('hi', { kind: 'line', file: 'spec.md', line: 4 });
     assert.ok(res.status >= 400);
     assert.match((await res.json()).error, /protected branch hook declined/);
-    assert.equal(ghWrites().filter((c) => c.args.join(' ').includes('pulls/12/comments')).length, 0);
+    assert.equal(posted(), postedBefore);
     assert.equal(ghWrites().length, before + 1, 'only the marker for the failed publish');
   });
 

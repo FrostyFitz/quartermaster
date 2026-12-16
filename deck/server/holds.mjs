@@ -83,5 +83,8 @@ export function createHolds({ bin, env, exec = run, ttlMs = OPEN_TTL_MS }) {
     if (!out.includes(`closed: ${task}`)) throw new HttpError(409, `answer not recorded: ${out.trim().slice(0, 300)}`);
   }
 
-  return { state, record };
+  /** A hold was closed outside this process (bin/fm-spec.sh approve|settle): drop what was cached about it. */
+  const forget = (task) => cache.delete(task);
+
+  return { state, record, forget };
 }
