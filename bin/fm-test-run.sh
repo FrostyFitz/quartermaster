@@ -523,6 +523,7 @@ tests/fm-ensure-agents-md.test.sh 895
 tests/fm-grok-harness.test.sh 7666
 tests/fm-herdr-lab.test.sh 18325
 tests/fm-lint.test.sh 252498
+tests/fm-otel.test.sh 9000
 tests/fm-pi-primary-types.test.sh 5426
 tests/fm-pr-merge.test.sh 300199
 tests/fm-review-diff.test.sh 4134
@@ -530,6 +531,7 @@ tests/fm-send-popup-settle.test.sh 6624
 tests/fm-send-settle.test.sh 2310
 tests/fm-send-strict.test.sh 4804
 tests/fm-spawn-batch.test.sh 2987
+tests/fm-spawn-otel.test.sh 12000
 tests/fm-supervision-instructions.test.sh 809
 tests/fm-test-run.test.sh 156781
 tests/fm-tmux-submit-busy.test.sh 2600

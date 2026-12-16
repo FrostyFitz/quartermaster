@@ -5191,6 +5191,14 @@ fi
 # launch and the launch-env-allowlist `env -i` wrapper.
 LAUNCH="export FM_TASK_INBOX=$(shell_quote "$STATE_REAL/$ID.inbox"); $LAUNCH"
 LAUNCH="export COMPACT_ADVISER_DISABLE=1; $LAUNCH"
+# Opt-in OpenTelemetry (docs/configuration.md "OpenTelemetry metrics"): a local
+# Claude Code worker starts with the standard telemetry settings when an OTLP
+# endpoint is configured. They ride the launch text, never a pane export, because
+# the headers may be credentials; fm-otel.sh prints nothing when it is off.
+if [ "$HARNESS" = claude ]; then
+  OTEL_EXPORTS=$(FM_HOME=$FM_HOME "$SCRIPT_DIR/fm-otel.sh" worker-env "${PROJ_ABS##*/}" "$KIND" 2>/dev/null || true)
+  [ -z "$OTEL_EXPORTS" ] || LAUNCH="$OTEL_EXPORTS $LAUNCH"
+fi
 # When the live-harness gate has exported DISABLE_AUTOUPDATER into this spawn's
 # own environment, carry it into the launch command text so Claude Code's
 # auto-updater cannot rewrite the shared binary during a live run. Embedding the

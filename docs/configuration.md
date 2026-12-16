@@ -13,6 +13,7 @@ Start with the directory layout, then use the setting reference for the behavior
 | Backlog, preferences, and memory | [Backlog backend](#backlog-backend-taskstoml--configbacklog-backend), [captain preferences](#captain-preferences-memory-vault--datacaptainmd--datacaptain-sharedmd), [startup memory budget](#startup-memory-budget-configstartup-memory-budget), and [stow guard](#stow-guard-configstow-guard) |
 | Supervision | [supervision host](#supervision-host-configsupervision-host) and the [attended-posture backstop](#attended-posture-backstop-configattended-backstop) |
 | Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) |
+| Fleet and worker metrics sent to an OpenTelemetry collector | [OpenTelemetry metrics](#opentelemetry-metrics-otel_exporter_otlp_endpoint) |
 | Disk reclaimed from a finished task's pool slot | [Pool slot reclaim](#pool-slot-reclaim-configreclaim-pool-slots) |
 | Per-run overrides and tuning | [Environment variables](#environment-variables) |
 
@@ -374,6 +375,85 @@ See [`trace-context.md`](trace-context.md) for carrier semantics, supported rout
 ## Fleet activity ledger (config/fleet-ledger)
 
 See [`fleet-ledger.md`](fleet-ledger.md) for the opt-in setup, record contract, and limits.
+
+## OpenTelemetry metrics (OTEL_EXPORTER_OTLP_ENDPOINT)
+
+Quartermaster can send fleet metrics to an OpenTelemetry agent or collector that already runs in your network.
+It is off unless an OTLP endpoint is configured, and it speaks plain OTLP, so nothing here is specific to one backend.
+A collector that forwards to Datadog, or to any other backend, needs no change on the Quartermaster side.
+Running the collector, dashboards, traces and logs are outside this feature.
+
+### Settings
+
+Quartermaster reads the standard OpenTelemetry variables from its process environment first, then from `$FM_HOME/.env`.
+`.env` is gitignored, so it is the place for headers that carry a credential.
+
+| Variable | Meaning |
+| --- | --- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Base URL of the collector, such as `http://collector.example:4318`. Unset means the feature is off. |
+| `OTEL_EXPORTER_OTLP_HEADERS` | Request headers as `name=value,name=value`. Never printed, logged or stored. |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/json` or `http/protobuf`. The fleet emitter always posts JSON, and declines `grpc` with a reason shown by `bin/fm-otel.sh status`. |
+| `OTEL_RESOURCE_ATTRIBUTES` | Extra resource attributes, such as `deployment.environment=prod,team=blue`, added to every metric. |
+
+The fleet metrics also need the [fleet activity ledger](fleet-ledger.md) switched on with `config/fleet-ledger`, because they are derived from the events it records.
+Run `bin/fm-otel.sh status` to see whether the emitter is on and where it stands.
+
+### Fleet metrics
+
+The watcher runs `bin/fm-otel.sh emit` beside each poll, detached, so a slow or unreachable collector never holds up supervision.
+A failed send leaves the metrics queued, pauses retries for a minute, and never affects the work it observes.
+Counters and histograms use delta temporality, and the running gauge is refreshed every minute.
+Metrics are going-forward only.
+The first send, when no state exists yet, starts at the end of the ledger, so earlier history is never counted.
+
+| Metric | Kind | Attributes |
+| --- | --- | --- |
+| `quartermaster.workers.started` | counter | `project`, `kind` |
+| `quartermaster.workers.finished` | counter, first `done` per task | `project`, `kind` |
+| `quartermaster.workers.failed` | counter, first `failed` per task | `project`, `kind` |
+| `quartermaster.workers.running` | gauge, dispatched and not cleaned up | `project`, `kind` |
+| `quartermaster.prs.merged` | counter | `project`, `kind`, `via` (`pr` or `local`) |
+| `quartermaster.pr.merge_wait` | histogram in seconds, from PR ready to merged | `project` |
+| `quartermaster.decision.wait` | histogram in seconds, from a keyed decision to its resolution | `project`, `decision` |
+| `quartermaster.validation.findings` | counter, findings escalated by the validation run | `project` |
+
+`decision` is `spec-approval`, `tests-approval`, `test-change`, `validation` for validation findings, or `other`.
+A task with no project, such as a secondmate, is labelled `project=none`.
+Attributes carry only counts, durations, project names and task kinds, never task titles, instructions, PR titles, paths or other content.
+The resource carries `service.name=quartermaster`, `quartermaster.home` (the name of the home's directory) and your own `OTEL_RESOURCE_ATTRIBUTES`.
+Fix rounds are not recorded anywhere, so `validation.findings` counts only the findings that reached a decision.
+
+### Worker telemetry
+
+A local Claude Code worker started while an endpoint is configured gets Claude Code's own telemetry settings: `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `OTEL_METRICS_EXPORTER=otlp`, the endpoint, the headers, the protocol (`http/protobuf` when you set none), and `OTEL_RESOURCE_ATTRIBUTES` extended with `quartermaster.home`, `quartermaster.project` and `quartermaster.task_kind`.
+Claude Code then reports its own tokens, cost, sessions, lines, commits and pull requests to the same collector.
+Prompt and tool-content logging is never enabled.
+Remote secondmates and other worker harnesses get nothing, and the settings reach a worker through its launch command, never through its terminal, because the headers may be credentials.
+
+### Collector to Datadog
+
+A collector that receives OTLP and forwards to Datadog needs an OTLP receiver and the Datadog exporter.
+The emitter sends delta temporality, which the Datadog exporter accepts for counters and histograms.
+
+```yaml
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+exporters:
+  datadog:
+    api:
+      key: ${env:DD_API_KEY}
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      exporters: [datadog]
+```
+
+Point `OTEL_EXPORTER_OTLP_ENDPOINT` at the collector's `4318` port, and add any `OTEL_EXPORTER_OTLP_HEADERS` the collector requires.
+If the collector is a Datadog Agent with OTLP ingestion enabled instead, point the endpoint at the agent's OTLP HTTP port.
 
 ## Pool slot reclaim (config/reclaim-pool-slots)
 
@@ -1812,6 +1892,9 @@ FM_IMAP_PORT=993   # mail-plane IMAP server port
 FM_SMTP_HOST=      # mail-plane SMTP server hostname
 FM_SMTP_PORT=465   # mail-plane SMTP server port
 TYPESAFE_API_KEY=       # typed dispatch resolution opt-in, from the environment or .env; absent means bin/fm-dispatch-resolve.sh is off (docs/configuration.md "Typed dispatch resolution")
+OTEL_EXPORTER_OTLP_ENDPOINT=   # OpenTelemetry metrics opt-in, from the environment or .env; absent means bin/fm-otel.sh is off (docs/configuration.md "OpenTelemetry metrics"); OTEL_EXPORTER_OTLP_HEADERS, OTEL_EXPORTER_OTLP_PROTOCOL and OTEL_RESOURCE_ATTRIBUTES are read the same way
+FM_OTEL_REFRESH_SECS=60   # seconds between running-gauge refreshes when no new fleet events arrived
+FM_OTEL_RETRY_SECS=60   # seconds to wait after a failed metrics send before retrying
 FM_LOCK_STALE_AFTER=2   # grace seconds for missing or nonnumeric lock-owner PIDs (minimum 2s); dead numeric PIDs, and live ones whose start time (or, for the watch lock, process identity) no longer matches the holder's recorded value, have no age grace
 FM_GUARD_GRACE=300      # beacon freshness threshold for guard verdicts, arm health checks, and the primary turn-end guard; see docs/turnend-guard.md for model-aware exceptions
 FM_CLAUDE_AUTOARM_ATTEMPTS=2   # bounded hook-owned arm attempts per Claude auto-arm cycle; accepted values are 1, 2, or 3
