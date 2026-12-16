@@ -249,7 +249,16 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
   }
 
   // Run bin/fm-spec.sh publish now; its own message is what the page shows when it fails.
-  async function publishNow(id) {
+  const publishing = new Map();
+  function publishNow(id) {
+    const next = (publishing.get(id) || Promise.resolve()).then(() => runPublish(id));
+    const tail = next.catch(() => {});
+    publishing.set(id, tail);
+    tail.then(() => { if (publishing.get(id) === tail) publishing.delete(id); });
+    return next;
+  }
+
+  async function runPublish(id) {
     const cur = sync.get(id);
     if (cur?.timer) clearTimeout(cur.timer);
     sync.set(id, { state: 'pending', error: null });
