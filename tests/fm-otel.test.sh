@@ -200,6 +200,7 @@ test_counters_gauge_and_durations() {
   local out body
   make_case metrics
   ledger_append 1 22
+  printf '0 0 0\n' > "$STATE_DIR/.otel-state"
   out=$(run_otel emit 2>&1) || fail "emit failed: $out"
   assert_equals 1 "$(calls)" "one batch for the whole ledger"
   body="$CURL_DIR/body.1"
@@ -235,6 +236,7 @@ test_labels_carry_no_user_content() {
   make_case labels
   EXTRA_ENV=("OTEL_RESOURCE_ATTRIBUTES=deployment.environment=prod,team=blue")
   ledger_append 1 22
+  printf '0 0 0\n' > "$STATE_DIR/.otel-state"
   run_otel emit >/dev/null 2>&1 || fail "emit failed"
   body="$CURL_DIR/body.1"
   if grep -qi sentinel "$body"; then fail "a task id, status text, path or PR URL leaked into the payload: $(cat "$body")"; fi
@@ -251,6 +253,7 @@ test_incremental_batches() {
   local out i bodies
   make_case incremental
   ledger_append 1 "$FIRST_BATCH_END"
+  printf '0 0 0\n' > "$STATE_DIR/.otel-state"
   out=$(run_otel emit 2>&1) || fail "first emit failed: $out"
   assert_equals 1 "$(calls)" "first batch"
   NOW=$((NOW + 1))
@@ -297,6 +300,7 @@ test_credentials_stay_out_of_everything() {
   make_case creds
   EXTRA_ENV=("OTEL_EXPORTER_OTLP_HEADERS=api-key=SECRETVALUE123,x-team=blue")
   ledger_append 1 22
+  printf '0 0 0\n' > "$STATE_DIR/.otel-state"
   out=$(run_otel emit 2>&1) || fail "emit failed: $out"
   assert_not_contains "$out" SECRETVALUE123 "emit output"
   out=$(run_otel status 2>&1) || fail "status failed: $out"
@@ -318,6 +322,7 @@ test_sender_failure_is_harmless() {
   for variant in exit7 slow nocurl; do
     make_case "fail-$variant"
     ledger_append 1 22
+  printf '0 0 0\n' > "$STATE_DIR/.otel-state"
     EXTRA_ENV=()
     OTEL_PATH=
     case "$variant" in
@@ -359,6 +364,7 @@ test_grpc_is_declined_but_passed_to_workers() {
   make_case grpc
   EXTRA_ENV=(OTEL_EXPORTER_OTLP_PROTOCOL=grpc)
   ledger_append 1 22
+  printf '0 0 0\n' > "$STATE_DIR/.otel-state"
   out=$(run_otel emit 2>&1) || fail "emit failed: $out"
   assert_equals 0 "$(calls)" "the emitter cannot speak gRPC and must send nothing"
   out=$(run_otel status 2>&1)
@@ -391,6 +397,7 @@ OTEL_RESOURCE_ATTRIBUTES=deployment.environment=prod,quartermaster.home=qm-home-
 test_watcher_hook_never_blocks_a_poll() {
   local start elapsed out i
   make_case watcher
+  printf '0 0 0\n' > "$STATE_DIR/.otel-state"
   printf '%s\n' "$$" > "$STATE_DIR/.lock"
   touch "$STATE_DIR/.last-watcher-beat"
   printf 'working [at=1790000000]: hello\n' > "$STATE_DIR/sentinel-w1.status"
@@ -409,6 +416,27 @@ test_watcher_hook_never_blocks_a_poll() {
   pass "the watcher invokes the emitter detached: a hanging sender does not hold the poll"
 }
 
+test_first_enablement_counts_only_going_forward() {
+  local out first second
+  make_case firstrun
+  ledger_append 1 12
+  out=$(run_otel emit 2>&1) || fail "first emit failed: $out"
+  first="$CURL_DIR/body.1"
+  for m in workers.started workers.finished workers.failed prs.merged pr.merge_wait decision.wait; do
+    assert_counts "first enablement must not count history: $m" "" "$(points "$first" "quartermaster.$m")"
+  done
+  ledger_append 13 22
+  NOW=$((NOW + 1))
+  out=$(run_otel emit 2>&1) || fail "second emit failed: $out"
+  second="$CURL_DIR/body.2"
+  assert_counts "workers.started (second)" "" "$(points "$second" quartermaster.workers.started)"
+  assert_counts "workers.finished (second)" "kind=scout,project=projbeta 1
+kind=ship,project=projalpha 1" "$(points "$second" quartermaster.workers.finished)"
+  assert_counts "prs.merged (second)" "kind=scout,project=projbeta,via=local 1
+kind=ship,project=projalpha,via=pr 1" "$(points "$second" quartermaster.prs.merged)"
+  pass "first enablement counts only going forward"
+}
+
 fm_test_run \
   test_off_means_nothing \
   test_environment_wins_over_dotenv \
@@ -420,4 +448,5 @@ fm_test_run \
   test_sender_failure_is_harmless \
   test_grpc_is_declined_but_passed_to_workers \
   test_worker_environment \
+  test_first_enablement_counts_only_going_forward \
   test_watcher_hook_never_blocks_a_poll

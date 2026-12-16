@@ -403,6 +403,8 @@ Run `bin/fm-otel.sh status` to see whether the emitter is on and where it stands
 The watcher runs `bin/fm-otel.sh emit` beside each poll, detached, so a slow or unreachable collector never holds up supervision.
 A failed send leaves the metrics queued, pauses retries for a minute, and never affects the work it observes.
 Counters and histograms use delta temporality, and the running gauge is refreshed every minute.
+Metrics are going-forward only.
+The first send, when no state exists yet, starts at the end of the ledger, so earlier history is never counted.
 
 | Metric | Kind | Attributes |
 | --- | --- | --- |

@@ -14,6 +14,10 @@
 #   fm-otel.sh status                        say whether it is on and where it stands
 #   fm-otel.sh worker-env <project> <kind>   print the `export` lines a Claude worker needs
 #
+# Metrics are going-forward only.
+# The first emit, with no state file, starts at the end of the ledger, so history is never counted.
+# That first send carries only the running gauge.
+#
 # emit derives its metrics (bin/fm-otel.jq) from the fleet activity ledger
 # (docs/fleet-ledger.md), so it needs config/fleet-ledger on. It remembers how
 # many ledger lines it has sent in state/.otel-state ("<lines> <last-send>
@@ -101,6 +105,8 @@ curl_config() {
     name=${pair%%=*}
     value=${pair#*=}
     value=$(printf '%b' "${value//%/\\x}")
+    name=$(printf '%s' "$name" | tr -d '[:cntrl:]')
+    value=$(printf '%s' "$value" | tr -d '[:cntrl:]')
     printf 'header = "%s: %s"\n' "${name//[\\\"]/}" "${value//[\\\"]/}"
   done < <(printf '%s' "$(cfg OTEL_EXPORTER_OTLP_HEADERS)" | tr ',' '\n' | grep '=')
 }
@@ -117,9 +123,9 @@ cmd_emit() {
     exec 9>"$STATE/.otel.lock"
     flock -n 9 || return 0
   fi
-  [ ! -f "$OTEL_STATE" ] || read -r pos last retry < "$OTEL_STATE" || true
-  case "$pos$last$retry" in *[!0-9]*) pos=0 last=0 retry=0 ;; esac
   total=$(wc -l < "$LEDGER" | tr -d ' ')
+  if [ -f "$OTEL_STATE" ]; then read -r pos last retry < "$OTEL_STATE" || true; else pos=$total; fi
+  case "$pos$last$retry" in *[!0-9]*) pos=0 last=0 retry=0 ;; esac
   [ "$total" -gt 0 ] || return 0
   [ "$total" -ge "$pos" ] || pos=0
   [ "$retry" -le "$NOW" ] || return 0
