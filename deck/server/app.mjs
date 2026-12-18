@@ -75,7 +75,9 @@ function authCookie(req, token) {
 
 // Only a same-site path may be redirected to after sign-in.
 function safeNext(next) {
-  return /^\/(?![/\\])/.test(next) ? next : '/';
+  if (!/^\/(?![/\\])/.test(next) || /[\u0000-\u001f\u007f]/.test(next)) return '/';
+  // Browsers strip tabs and newlines, so also check where the URL really resolves.
+  return new URL(next, 'http://deck.invalid').origin === 'http://deck.invalid' ? next : '/';
 }
 
 const esc = (t) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -164,7 +166,7 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
 
   return async function handler(req, res) {
     res.setHeader('x-content-type-options', 'nosniff');
-    res.setHeader('referrer-policy', 'no-referrer');
+    res.setHeader('referrer-policy', 'same-origin');
     res.setHeader('x-frame-options', 'DENY');
     res.setHeader('content-security-policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'");
     try {
