@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -229,5 +229,99 @@ describe('per-question decisions under one held task', () => {
     assert.equal(notes.length, 1);
     assert.match(notes[0].body, /Yes to q3/);
     assert.equal((await post('finish', {})).status, 409);
+  });
+});
+
+describe('review answers: prototype keys, bounded notes, failed notification', () => {
+  let ctx;
+  const hold = (id) => {
+    ctx.bin('fm-tasks-axi.sh', ['add', id, `Answer ${id}`, '--kind', 'captain']);
+    ctx.bin('fm-tasks-axi.sh', ['hold', id, '--reason', 'Questions', '--kind', 'captain']);
+  };
+  const opts = (id) => [{ label: 'Yes', answer: `Yes to ${id}` }, { label: 'No', answer: `No to ${id}` }];
+  const publishItem = (id, body) => {
+    const file = join(mkdtempSync(join(tmpdir(), 'review-qs-')), 'findings.json');
+    writeFileSync(file, JSON.stringify({ summary: 'Questions.', findings: [], ...body }));
+    ctx.publish(id, '--findings', file);
+  };
+  const post = (id, action, body) => ctx.post(`/api/reviews/${id}/${action}`, body);
+  const view = async (id) => (await ctx.get(`/api/reviews/${id}`)).json();
+  const notesFor = async (text) => (await (await ctx.get('/api/inbox')).json()).pending.filter((n) => n.body.includes(text));
+  const isOpen = (task) => {
+    try {
+      ctx.bin('fm-captain-hold.sh', ['open', task]);
+      return true;
+    } catch (e) {
+      if (e.status === 1) return false;
+      throw e;
+    }
+  };
+
+  before(async () => { ctx = await boot(); });
+  after(() => ctx.deck.close());
+
+  test('prototype-key question ids are unanswered until answered, fresh and after answers are reloaded', async () => {
+    hold('proto-qs');
+    publishItem('proto-1', { hold: 'proto-qs', questions: ['constructor', 'toString', 'q3'].map((id) => ({ id, question: `About ${id}?`, options: opts(id) })) });
+    assert.ok((await view('proto-1')).questions.every((q) => q.chosen === null), 'nothing is answered on a fresh item');
+    assert.equal((await post('proto-1', 'finish', {})).status, 400, 'Done for now needs a real answer');
+    assert.equal((await post('proto-1', 'question', { question: 'q3', option: 0 })).status, 200);
+    const r = await view('proto-1');
+    assert.deepEqual(r.questions.map((q) => !!q.chosen), [false, false, true]);
+    assert.equal(r.hold.state, 'open');
+    assert.equal(isOpen('proto-qs'), true, 'answering q3 does not close the hold');
+    const done = await (await post('proto-1', 'finish', {})).json();
+    assert.equal(done.closed, true);
+    assert.match(ctx.bin('fm-tasks-axi.sh', ['show', 'proto-qs']), /Answered 1 of 3 review questions; unanswered: constructor, toString/);
+  });
+
+  test('a decision whose task is a prototype key is not already chosen', async () => {
+    hold('constructor');
+    publishItem('proto-2', { decisions: [{ task: 'constructor', question: 'Which?', options: opts('constructor') }] });
+    assert.equal((await view('proto-2')).decisions[0].chosen, null);
+  });
+
+  test('60 maximum-length answers close the hold with one bounded note that points to the full answers', async () => {
+    hold('big-qs');
+    const ids = Array.from({ length: 60 }, (_, n) => `big${n}`);
+    publishItem('big-1', { hold: 'big-qs', questions: ids.map((id) => ({ id, question: 'Q'.repeat(500), options: [{ label: 'Long', answer: 'A'.repeat(300) }, { label: 'Short', answer: 'no' }] })) });
+    for (const id of ids.slice(0, 59)) assert.equal((await post('big-1', 'question', { question: id, option: 0 })).status, 200);
+    const res = await post('big-1', 'question', { question: ids[59], option: 0 });
+    assert.equal(res.status, 200);
+    const out = await res.json();
+    assert.equal(out.closed, true);
+    assert.equal(out.notified, undefined, 'the note was sent');
+    assert.equal(isOpen('big-qs'), false);
+    const notes = await notesFor('big-qs');
+    assert.equal(notes.length, 1);
+    assert.ok(notes[0].body.length < 4000, `note is ${notes[0].body.length} characters`);
+    assert.match(notes[0].body, /responses\.json/);
+    assert.match(notes[0].body, /\d+ more answers? not shown/);
+    const saved = JSON.parse(readFileSync(join(ctx.fixture.home, 'data', 'reviews', 'big-1', 'responses.json'), 'utf8'));
+    assert.equal(Object.keys(saved.questionAnswers).length, 60, 'every answer is kept');
+  });
+
+  test('a set of answers that fits is sent whole, with no left-out line', async () => {
+    hold('small-qs');
+    publishItem('small-1', { hold: 'small-qs', questions: ['a1', 'a2'].map((id) => ({ id, question: `About ${id}?`, options: opts(id) })) });
+    await post('small-1', 'question', { question: 'a1', option: 0 });
+    await post('small-1', 'question', { question: 'a2', option: 1 });
+    const [note] = await notesFor('small-qs');
+    assert.match(note.body, /Yes to a1/);
+    assert.match(note.body, /No to a2/);
+    assert.doesNotMatch(note.body, /not shown/);
+  });
+
+  test('when the owner cannot be told, the hold still closes and the reply carries a warning', async () => {
+    hold('fail-qs');
+    publishItem('fail-1', { hold: 'fail-qs', questions: [{ id: 'z1', question: 'Z?', options: opts('z1') }] });
+    // A file where the inbox directory belongs makes the note fail.
+    rmSync(join(ctx.fixture.home, 'state', 'inbox'), { recursive: true, force: true });
+    writeFileSync(join(ctx.fixture.home, 'state', 'inbox'), 'not a directory');
+    const out = await (await post('fail-1', 'question', { question: 'z1', option: 0 })).json();
+    assert.equal(out.closed, true);
+    assert.equal(isOpen('fail-qs'), false);
+    assert.equal(out.notified, false);
+    assert.match(out.warning, /could not be notified/);
   });
 });
