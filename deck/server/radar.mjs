@@ -267,7 +267,17 @@ export function createRadar({ root, home, records, exec = run, env: extraEnv = {
         throw new HttpError(409, reasons.join('\n') || e.message || 'the merge was refused');
       }
       records.refresh().catch(() => {});
-      result = { ok: true };
+      result = { ok: true, notified: true };
+      // Tell Quartermaster now rather than leaving it to the slow merge poll; the fixed request id files one note per task.
+      const text = [
+        `The owner merged pull request "${d.title.replace(/\s+/g, ' ').trim()}" for task ${taskId} from the deck.`,
+        d.url,
+        'The merge is already recorded by bin/fm-pr-merge.sh, and the merge poll may report it as well; handle it once (merge outcome, cleanup, queued follow-up work).',
+      ].join('\n');
+      await records.sendNote(text, `deck-merge-${taskId}`.slice(0, 80)).catch((e) => {
+        result.notified = false;
+        result.warning = `Merged, but Quartermaster could not be notified (${e.message}); tell Quartermaster in chat so it can clean up and start follow-up work.`;
+      });
     } else {
       result = await forge.act(repo, kind, number, action, body);
     }

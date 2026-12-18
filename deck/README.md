@@ -108,7 +108,7 @@ It acts only on those repositories.
 | --- | --- |
 | New issue, label, close, reopen, comment, approve, re-run failed checks | `gh` (GitHub) or `az` (Azure DevOps), as you; the forge's own refusal text is shown as is |
 | Queue for a worker | `bin/fm-tasks-axi.sh add` with the issue URL; it files a backlog item and never starts a worker |
-| Merge | `bin/fm-pr-merge.sh`, only for a pull request one of this home's workers opened, after you type its `owner/repo#number`; the script's refusal (red or unreported check, held task) is shown |
+| Merge | `bin/fm-pr-merge.sh`, only for a pull request one of this home's workers opened, after you type its `owner/repo#number`; the script's refusal (red or unreported check, held task) is shown. A successful merge also files one inbox note naming the task and the pull request URL, and the card says whether Quartermaster was notified or could not be (the merge still stands). A merge made outside the deck (on the forge) is seen only by the merge poll, so the worst case is the slow check interval (`FM_CHECK_INTERVAL`, 300 s by default) plus one supervision cycle, and only when the poll was armed for that task |
 | Summary | A request in the inbox that Quartermaster answers with `bin/fm-inbox.sh reply`; the reply is cached under `state/deck/summaries/`. Every view works without it |
 
 The GitHub calls are in `server/github.mjs` and the Azure DevOps calls in `server/azure.mjs`, behind one small provider shape (`parseRemote`, `list`, `detail`, `act`, `createIssue`), so another forge is one more file.
