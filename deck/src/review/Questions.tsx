@@ -9,14 +9,18 @@ import type { ReviewItem } from '../lib/types';
 export function Questions({ reviewId, hold, questions, onChanged }: { reviewId: string; hold: NonNullable<ReviewItem['hold']>; questions: ReviewItem['questions']; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const open = hold.state === 'open';
   const answered = questions.filter((q) => q.chosen).length;
 
   async function send(action: 'question' | 'finish', body: object = {}) {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
-      await postJson(`/api/reviews/${encodeURIComponent(reviewId)}/${action}`, body);
+      const out = await postJson<{ closed?: boolean; notified?: boolean; warning?: string }>(`/api/reviews/${encodeURIComponent(reviewId)}/${action}`, body);
+      if (out?.closed && out.notified === false) setNotice({ ok: false, text: `Your answers are saved and these questions are closed, but Quartermaster could not be notified. Ask Quartermaster to read the answers for review ${reviewId}.` });
+      else if (out?.closed) setNotice({ ok: true, text: 'Your answers were sent to Quartermaster.' });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not record the answer.');
     } finally {
@@ -61,6 +65,7 @@ export function Questions({ reviewId, hold, questions, onChanged }: { reviewId: 
       {hold.state === 'gone' && <p className="text-[13px] text-muted">The decision these questions belonged to no longer exists.</p>}
       {hold.state === 'unknown' && <p className="text-[13px] text-warn-text">Could not check whether these questions are still open. It will be checked again shortly.</p>}
       <div aria-live="polite" className="text-[13px] text-danger-text">{error}</div>
+      {notice && <p role="status" className={cn('text-[13px]', notice.ok ? 'text-ok-text' : 'text-warn-text')}>{notice.text}</p>}
     </section>
   );
 }
