@@ -44,6 +44,26 @@ const specPr = {
     { isResolved: true, isOutdated: false, path: 'webapp/sso-login/testing.md', line: 1, comments: { nodes: [specComment(503, 'maria', 'Add a test for expired sessions.', 0.4)] } },
   ],
 };
+// Teammates' spec PRs in the same repository, for the Team reviews page. The viewer is FAKE_GH_VIEWER (default fitz).
+const teamPr = (number, title, o = {}) => ({ ...pr(number, title, { repo: specs, author: 'joe', checks: 'none', ...o }), commentNodes: o.commentNodes ?? [] });
+const joeSpec = {
+  ...teamPr(13, 'Spec: Add an audit log', { branch: 'spec/audit-log' }),
+  commentNodes: [
+    specComment(911, 'joe', '<!-- qm-diagram:architecture -->\nShould the log sit beside the database?', 0.5),
+    specComment(912, 'li', 'Overall this looks good.', 0.3),
+  ],
+  threadNodes: [{ isResolved: false, isOutdated: false, path: 'webapp/audit-log/spec.md', line: 3, comments: { nodes: [specComment(521, 'li', 'Why ninety days?', 0.4)] } }],
+  reviewNodes: [{ author: { login: 'li' }, createdAt: ago(0.2), state: 'APPROVED', body: '' }],
+};
+const TEAM_FILES = {
+  'webapp/audit-log/spec.md': '# Audit log\n\nRecord who did what.\nKeep it for 90 days.\n',
+  'webapp/audit-log/testing.md': 'One test per event type.\n',
+  'webapp/audit-log/diagrams.json': '{"titles":{"architecture":"The big picture"}}',
+  'webapp/audit-log/architecture.excalidraw': '{"type":"excalidraw","version":2,"elements":[]}',
+  'webapp/audit-log/architecture.svg': '<svg xmlns="http://www.w3.org/2000/svg"><title>arch</title></svg>',
+  'webapp/audit-log/program.excalidraw': '{"type":"excalidraw","version":2,"elements":[]}',
+  'webapp/audit-log/program.svg': '<svg xmlns="http://www.w3.org/2000/svg"><title>prog</title></svg>',
+};
 export const DATA = {
   [webapp]: {
     issues: [
@@ -63,7 +83,23 @@ export const DATA = {
     issues: [issue(7, 'Checkout total ignores the coupon', { repo: store, labels: ['bug'], author: 'maria', comments: 1, upd: 0.4 })],
     prs: [pr(15, 'Stabilize the flaky checkout test', { repo: store, author: 'fitz-bot', checks: 'PENDING', runs: [run('lint', 'SUCCESS'), run('test', null, 'IN_PROGRESS')], upd: 0.3 })],
   },
-  [specs]: { issues: [], prs: [specPr] },
+  [specs]: {
+    issues: [],
+    prs: [
+      { ...specPr, reviewNodes: [
+        { author: { login: 'li' }, createdAt: ago(0.45), state: 'APPROVED', body: 'Looks good to me.' },
+        { author: { login: 'li' }, createdAt: ago(0.3), state: 'CHANGES_REQUESTED', body: '' },
+        { author: { login: 'maria' }, createdAt: ago(0.35), state: 'APPROVED', body: '' },
+        { author: { login: 'maria' }, createdAt: ago(0.25), state: 'DISMISSED', body: '' },
+        { author: { login: 'fitz' }, createdAt: ago(0.2), state: 'APPROVED', body: '' },
+        { author: { login: 'sam' }, createdAt: ago(0.2), state: 'COMMENTED', body: '' },
+      ] },
+      joeSpec,
+      teamPr(15, 'Spec: Old and merged', { branch: 'spec/old', state: 'MERGED' }),
+      teamPr(16, 'Fix: not a spec', { branch: 'fm/other' }),
+      teamPr(17, 'Spec: Mine in another case', { branch: 'spec/mine', author: 'Fitz' }),
+    ],
+  },
   [self]: { issues: [issue(3, 'Doc: how to run the deck for a team', { repo: self, labels: ['docs'], author: 'sam', upd: 4 })], prs: [] },
 };
 
@@ -73,7 +109,7 @@ const timeline = (n) => ({
   assignees: { nodes: [{ login: 'li' }] },
 });
 const prExtras = (n) => ({
-  reviews: { nodes: [{ author: { login: 'li' }, createdAt: ago(0.4), state: n.reviewDecision === 'CHANGES_REQUESTED' ? 'CHANGES_REQUESTED' : 'APPROVED', body: n.reviewDecision === 'CHANGES_REQUESTED' ? 'The retry should back off.' : 'Looks good to me.' }] },
+  reviews: { nodes: n.reviewNodes ?? [{ author: { login: 'li' }, createdAt: ago(0.4), state: n.reviewDecision === 'CHANGES_REQUESTED' ? 'CHANGES_REQUESTED' : 'APPROVED', body: n.reviewDecision === 'CHANGES_REQUESTED' ? 'The retry should back off.' : 'Looks good to me.' }] },
   reviewThreads: n.threadNodes ? { nodes: n.threadNodes } : { nodes: [{ isResolved: false, isOutdated: false, path: 'src/export.ts', line: 58, comments: { nodes: [{ author: { login: 'li' }, createdAt: ago(0.4), body: 'Retrying immediately will hammer the server.' }] } }] },
 });
 
@@ -100,6 +136,16 @@ if (args[0] === 'api' && args[1] === 'graphql') {
   process.exit(0);
 }
 
+const viewer = process.env.FAKE_GH_VIEWER || 'fitz';
+const apiPath = args[0] === 'api' ? args.find((a) => a.startsWith('repos/')) : undefined;
+if (args[0] === 'api' && args[1] === 'user') { if (log) appendFileSync(log, `${JSON.stringify({ args })}\n`); out(`${viewer}\n`); process.exit(0); }
+if (apiPath) {
+  const files = /^repos\/acme\/specs\/pulls\/13\/files/.exec(apiPath);
+  const content = /^repos\/acme\/specs\/contents\/([^?]+)\?ref=(.+)$/.exec(apiPath);
+  if (log) appendFileSync(log, `${JSON.stringify({ args })}\n`);
+  if (files) { out(Object.keys(TEAM_FILES).map((filename) => ({ filename }))); process.exit(0); }
+  if (content && TEAM_FILES[decodeURIComponent(content[1])] !== undefined) { out(TEAM_FILES[decodeURIComponent(content[1])]); process.exit(0); }
+}
 const record = { args, stdin: args.includes('-') ? stdin() : undefined };
 if (log) appendFileSync(log, `${JSON.stringify(record)}\n`);
 

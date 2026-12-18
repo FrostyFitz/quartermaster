@@ -13,6 +13,7 @@ import { ReviewView } from './views/ReviewView';
 import { SpecListView } from './views/SpecListView';
 import { SpecNewView } from './views/SpecNewView';
 import { SpecView } from './views/SpecView';
+import { TeamListView, TeamReviewView } from './views/TeamView';
 import { WaitingView } from './views/WaitingView';
 import { WorkersView } from './views/WorkersView';
 import { useEffect } from 'react';
@@ -30,11 +31,14 @@ function Routes({ path }: { path: string }) {
     case deckPaths.review: return <ReviewListView />;
     case deckPaths.spec: return <SpecListView />;
     case deckPaths.specNew: return <SpecNewView />;
+    case deckPaths.team: return <TeamListView />;
     default: {
       const ext = extensions.find((e) => e.path === path);
       if (ext) return <ext.Component />;
       const id = path.startsWith(deckPaths.review + '/') ? decodeURIComponent(path.slice(deckPaths.review.length + 1)) : null;
       const specId = path.startsWith(deckPaths.spec + '/') ? decodeURIComponent(path.slice(deckPaths.spec.length + 1)) : null;
+      const team = /^\/team\/([^/]+)\/([^/]+)\/(\d+)$/.exec(path);
+      if (team) return <TeamReviewView key={path} repo={`${team[1]}/${team[2]}`} number={Number(team[3])} />;
       if (specId) return <SpecView key={specId} id={specId} />;
       return id ? <ReviewView key={id} id={id} /> : <WaitingView />;
     }

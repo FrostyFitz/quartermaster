@@ -188,6 +188,20 @@ GitHub is the only forge supported.
   When someone else merges, `fm-spec.sh settle <task-id>` closes the hold from the merge; the deck runs it on seeing the merge and Quartermaster runs it on the contributions wake.
   A pull request closed without merging is shown as not an approval and the hold stays open; publishing again opens a new pull request on the same branch.
 
+### Team reviews
+
+A spec published to the spec repository is shared: repository access is who can see it, and merged spec pull requests are the archive.
+The deck's Team reviews page lists the open pull requests on a `spec/` branch in every spec repository the home names (`config/spec-repo` and each project's `specs=` token, each repository once) that someone other than the viewer opened.
+The viewer is whoever `gh` is signed in as, compared case-insensitively; the deck adds no server, token or login, and the page's own pull requests never appear there.
+Opening one shows the same review view as the Spec page, read only: the spec and unit-testing text, the test report, each drawing (the rendered `.svg` that `publish` pushes), line comments, comments pinned to a drawing and comments on the whole spec, with boxes that post the viewer's comments and replies under their own account.
+Nothing is pushed from the viewer's home, and nobody's spec is edited from this page.
+
+- **Approve on GitHub** submits a pull request review with event APPROVE, and **Request changes** submits REQUEST_CHANGES with a written reason.
+  Neither merges, closes or edits the pull request, and neither touches the owner's held approval.
+- **The owner sees it.** The Review on GitHub card on the owner's Spec page lists each other reviewer's latest standing review ("Joe approved", "Li requested changes"); a dismissed review drops off, and the owner's own reviews and plain comments are not counted.
+- **Approval is unchanged.** The merge is still the spec approval and stays with the owner, so a teammate's approval is advice and cannot start the owner's build.
+- **No spec repository.** The page says plainly that team reviews need one and how to set it.
+
 ## Approval
 
 A spec is a draft until a request exists, awaiting approval while its held task is open, and approved once that task closes.

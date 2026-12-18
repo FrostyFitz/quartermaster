@@ -241,6 +241,31 @@ export function createGithub({ exec, env = {}, gh = 'gh' }) {
       return { ok: true, repo, kind: 'issue', number: Number(m[1]), url: m[0] };
     },
 
+    /** The login `gh` is signed in as. */
+    async viewer() {
+      const login = (await run(['api', 'user', '--jq', '.login'])).trim();
+      if (!login) throw new Error('gh did not report a signed-in account');
+      return login;
+    },
+
+    /** The file paths a pull request changes (the first 100). */
+    async prFiles(repo, number) {
+      target(repo);
+      return JSON.parse(await run(['api', `repos/${repo}/pulls/${num(number)}/files?per_page=100`])).map((f) => f.filename);
+    },
+
+    /** One file's text at a commit; null when it is not there. */
+    async fileText(repo, path, ref) {
+      target(repo);
+      const p = path.split('/').map(encodeURIComponent).join('/');
+      try {
+        return await run(['api', '-H', 'Accept: application/vnd.github.raw', `repos/${repo}/contents/${p}?ref=${encodeURIComponent(ref)}`]);
+      } catch (e) {
+        if (/HTTP 404|Not Found/i.test(`${e.message}${e.stderr ?? ''}${e.stdout ?? ''}`)) return null;
+        throw ghFail(e);
+      }
+    },
+
     /** A review comment on one line of a file in the pull request's head commit, or a reply in an existing thread (`replyTo` is its first comment's id). */
     async reviewComment(repo, number, { path, line, commit, body, replyTo }) {
       target(repo);
@@ -289,6 +314,17 @@ export function createGithub({ exec, env = {}, gh = 'gh' }) {
             if (kind !== 'pr') throw new HttpError(400, 'only a pull request can be approved');
             await run(['pr', 'review', n, ...tail, '--approve']);
             return { ok: true };
+          case 'review': {
+            // A pull request review submitted under the viewer's own account; never a merge.
+            if (kind !== 'pr') throw new HttpError(400, 'only a pull request can be reviewed');
+            const body = typeof args.body === 'string' ? args.body.trim() : '';
+            if (args.event === 'approve') await run(['pr', 'review', n, ...tail, '--approve']);
+            else if (args.event === 'request-changes') {
+              if (!body) throw new HttpError(400, 'say what should change before requesting changes');
+              await run(['pr', 'review', n, ...tail, '--request-changes', '--body-file', '-'], { input: body });
+            } else throw new HttpError(400, 'a review is an approval or a request for changes');
+            return { ok: true };
+          }
           case 'rerun': {
             if (kind !== 'pr') throw new HttpError(400, 'only a pull request has checks');
             const d = await this.detail(repo, 'pr', Number(n));
