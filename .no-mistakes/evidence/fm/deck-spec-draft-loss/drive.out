@@ -1,0 +1,21 @@
+{
+ "inflight": {
+  "path": "/spec/sso-login",
+  "confirms": [
+   "Your edit to spec is not saved. Leave and discard it?"
+  ],
+  "puts": 1
+ },
+ "conflict": {
+  "path": "/spec/sso-login",
+  "confirms": [
+   "Your edit to spec is not saved. Leave and discard it?"
+  ],
+  "puts": 1
+ },
+ "clean": {
+  "path": "/waiting",
+  "confirms": [],
+  "href": "/waiting"
+ }
+}
