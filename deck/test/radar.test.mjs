@@ -300,6 +300,58 @@ describe('merge', () => {
   });
 });
 
+describe('a merge from the deck notifies Quartermaster', () => {
+  const merge = (ctx) => ctx.post('/api/radar/action', { repo: 'acme/webapp', kind: 'pr', number: 41, action: 'merge' });
+  const pending = async (ctx) => (await (await ctx.get('/api/inbox')).json()).pending;
+
+  test('a merge the script accepts files one note naming the task and the PR URL', async () => {
+    const ctx = await boot();
+    try {
+      const res = await merge(ctx);
+      assert.equal(res.status, 200);
+      assert.equal((await res.json()).notified, true);
+      const notes = await pending(ctx);
+      assert.equal(notes.length, 1);
+      assert.match(notes[0].body, /dark-mode/);
+      assert.match(notes[0].body, /https:\/\/github\.com\/acme\/webapp\/pull\/41/);
+      assert.match(notes[0].body, /already recorded/);
+      assert.match(notes[0].body, /merge poll/);
+    } finally { await ctx.deck.close(); }
+  });
+
+  test('a refused merge files no note', async () => {
+    const ctx = await boot({ merge: async () => { throw new Error('error: check test is red'); } });
+    try {
+      assert.equal((await merge(ctx)).status, 409);
+      assert.equal((await pending(ctx)).length, 0);
+    } finally { await ctx.deck.close(); }
+  });
+
+  test('merging the same task twice files one note', async () => {
+    const ctx = await boot();
+    try {
+      await merge(ctx);
+      await merge(ctx);
+      assert.equal((await pending(ctx)).length, 1);
+    } finally { await ctx.deck.close(); }
+  });
+
+  test('when the note cannot be filed the merge still succeeds and says what to do', async () => {
+    const ctx = await boot();
+    try {
+      ctx.records.sendNote = async () => { throw new Error('message not sent: inbox unavailable'); };
+      const res = await merge(ctx);
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.equal(body.ok, true);
+      assert.equal(body.notified, false);
+      assert.match(body.warning, /could not be notified/);
+      assert.match(body.warning, /inbox unavailable/);
+      assert.match(body.warning, /tell Quartermaster in chat/i);
+    } finally { await ctx.deck.close(); }
+  });
+});
+
 describe('summaries come through the inbox', () => {
   let ctx;
   before(async () => { ctx = await boot(); });
