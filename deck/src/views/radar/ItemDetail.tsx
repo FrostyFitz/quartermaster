@@ -18,10 +18,10 @@ import { Badge, Button, EmptyState, ErrorNotice, Meta, SectionTitle, UrlLink } f
 import { postJson } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import { ago } from '../../lib/time';
-import type { RadarDetail, RadarLabel, TimelineEntry } from '../../lib/types';
+import type { MergeOutcome, RadarDetail, RadarLabel, TimelineEntry } from '../../lib/types';
 import { ChecksTally, ItemIcon, LabelChip, REVIEW_TEXT, TaskBadge } from './bits';
 
-type Notice = { tone: 'ok' | 'error'; text: string } | null;
+type Notice = { tone: 'ok' | 'warn' | 'error'; text: string } | null;
 const STATE_TEXT = { open: 'Open', closed: 'Closed', merged: 'Merged' } as const;
 const STATE_TONE = { open: 'ok', closed: 'danger', merged: 'info' } as const;
 
@@ -120,7 +120,7 @@ function LabelsDialog({ d, all, onClose, onSave }: { d: RadarDetail; all: RadarL
   );
 }
 
-function MergeDialog({ d, onClose, onMerged }: { d: RadarDetail; onClose: () => void; onMerged: () => void }) {
+function MergeDialog({ d, onClose, onMerged }: { d: RadarDetail; onClose: () => void; onMerged: (out: MergeOutcome) => void }) {
   const name = `${d.repo}#${d.number}`;
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -128,8 +128,8 @@ function MergeDialog({ d, onClose, onMerged }: { d: RadarDetail; onClose: () => 
     setBusy(true);
     setRefusal(null);
     try {
-      await postJson('/api/radar/action', { repo: d.repo, kind: d.kind, number: d.number, action: 'merge' });
-      onMerged();
+      const out = await postJson<MergeOutcome>('/api/radar/action', { repo: d.repo, kind: d.kind, number: d.number, action: 'merge' });
+      onMerged(out);
     } catch (err) {
       setRefusal(err instanceof Error ? err.message : String(err));
     } finally {
@@ -263,6 +263,7 @@ export function ItemDetail({ detail: d, error, loading, onBack, onChanged, allLa
         {isPr && open && d.mergeBlocked && <p id="merge-why" className="mt-2 text-[12px] text-muted"><strong className="font-medium text-text">Merge is unavailable.</strong> {d.mergeBlocked}</p>}
         <div aria-live="polite" className="mt-2 empty:hidden">
           {notice?.tone === 'error' && <ErrorNotice message={notice.text} />}
+          {notice?.tone === 'warn' && <p role="status" className="text-[13px] text-warn-text">{notice.text}</p>}
           {notice?.tone === 'ok' && <p role="status" className="flex items-center gap-1.5 text-[13px] text-ok-text"><Check size={14} aria-hidden /> {notice.text}</p>}
         </div>
       </div>
@@ -329,7 +330,7 @@ export function ItemDetail({ detail: d, error, loading, onBack, onChanged, allLa
       </div>
 
       {dialog === 'labels' && <LabelsDialog d={d} all={allLabels} onClose={() => setDialog(null)} onSave={(add, remove) => { setDialog(null); void act('label', 'Labels updated.', { add, remove }); }} />}
-      {dialog === 'merge' && <MergeDialog d={d} onClose={() => setDialog(null)} onMerged={() => { setDialog(null); setNotice({ tone: 'ok', text: `Merged ${key}.` }); onChanged(); }} />}
+      {dialog === 'merge' && <MergeDialog d={d} onClose={() => setDialog(null)} onMerged={(out) => { setDialog(null); setNotice(out.notified === false ? { tone: 'warn', text: out.warning ?? `Merged ${key}, but Quartermaster could not be notified; tell it in chat.` } : { tone: 'ok', text: `Merged ${key}. Quartermaster has been notified and will clean up.` }); onChanged(); }} />}
     </div>
   );
 }

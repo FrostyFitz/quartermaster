@@ -321,3 +321,6 @@ export interface SpecItem extends SpecSummary {
   layout: { hash: string; order: string[] }; // diagrams.json as read; a rename or reorder names its hash
   legacy: { name: string; content: string }[]; // older Mermaid diagrams, read-only
 }
+
+/** What the deck's merge action returns: `notified` is false, with a warning, when Quartermaster could not be told. */
+export type MergeOutcome = { ok: true; notified: boolean; warning?: string };

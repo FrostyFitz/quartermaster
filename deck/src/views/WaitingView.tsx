@@ -9,7 +9,7 @@ import { useDeck, waitingCount } from '../lib/deck';
 import { parseItemUrl, radarHref } from '../lib/radarLink';
 import { deckPaths } from '../lib/paths';
 import { Link } from '../lib/router';
-import type { Fleet, Radar, ReviewItem } from '../lib/types';
+import type { Fleet, MergeOutcome, Radar, ReviewItem } from '../lib/types';
 
 
 const MAX_REPLY = 500;
@@ -126,7 +126,7 @@ function DecisionActions({ id, options, onRecorded }: { id: string; options: { l
   );
 }
 
-function MergePrDialog({ pr, target, onClose, onMerged }: { pr: Pr; target: { repo: string; number: number }; onClose: () => void; onMerged: () => void }) {
+function MergePrDialog({ pr, target, onClose, onMerged }: { pr: Pr; target: { repo: string; number: number }; onClose: () => void; onMerged: (out: MergeOutcome) => void }) {
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const name = `${target.repo}#${target.number}`;
@@ -135,8 +135,7 @@ function MergePrDialog({ pr, target, onClose, onMerged }: { pr: Pr; target: { re
     setRefusal(null);
     try {
       // The merge itself is Radar's guarded action; this dialog is the confirmation.
-      await postJson('/api/radar/action', { repo: target.repo, kind: 'pr', number: target.number, action: 'merge', confirm: name });
-      onMerged();
+      onMerged(await postJson<MergeOutcome>('/api/radar/action', { repo: target.repo, kind: 'pr', number: target.number, action: 'merge', confirm: name }));
     } catch (err) {
       setRefusal(err instanceof Error ? err.message : String(err));
       setBusy(false);
@@ -148,7 +147,7 @@ function MergePrDialog({ pr, target, onClose, onMerged }: { pr: Pr; target: { re
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
         <Dialog.Content aria-describedby="wait-merge-desc" className="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[min(92vw,460px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-border bg-bg-elevated p-4 shadow-lg">
           <Dialog.Title className="mb-1 text-[15px] font-semibold text-text-strong">Merge {name}?</Dialog.Title>
-          <p id="wait-merge-desc" className="mb-3 break-words text-[13px] text-muted">{pr.title}. Quartermaster’s merge command checks that every check is green and has reported, and refuses otherwise.</p>
+          <p id="wait-merge-desc" className="mb-3 break-words text-[13px] text-muted">{pr.title}. Quartermaster’s merge command checks that every check is green and has reported, and refuses otherwise. Once merged, Quartermaster is sent a note so it can clean up.</p>
           {refusal && <div className="mb-3"><ErrorNotice message={refusal} /></div>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={onClose} disabled={busy} className="border border-border">Cancel</Button>
@@ -185,7 +184,7 @@ export function WaitingView() {
   const total = waitingCount(f);
   const [answered, setAnswered] = useState<Record<string, { title: string; answer: string }>>({});
   const [asked, setAsked] = useState<Set<string>>(new Set());
-  const [merged, setMerged] = useState<Set<string>>(new Set());
+  const [merged, setMerged] = useState<Map<string, MergeOutcome>>(new Map());
   const [mergeFor, setMergeFor] = useState<Pr | null>(null);
   const [dismissed, setDismissed] = useState<string[]>(readDismissed);
   const setDismissedSaved = (next: string[]) => {
@@ -236,7 +235,9 @@ export function WaitingView() {
                         {pr.repo && <Meta>{pr.repo}</Meta>}
                         <CareLabel care={pr.care} />
                         {merged.has(pr.url) ? (
-                          <p role="status" className="flex items-center gap-1.5 text-[13px] text-ok-text"><Check size={14} aria-hidden /> Merged.</p>
+                          merged.get(pr.url)?.notified === false
+                            ? <p role="status" className="text-[13px] text-warn-text">{merged.get(pr.url)?.warning ?? 'Merged, but Quartermaster could not be notified; tell it in chat.'}</p>
+                            : <p role="status" className="flex items-center gap-1.5 text-[13px] text-ok-text"><Check size={14} aria-hidden /> Merged. Quartermaster has been notified and will clean up.</p>
                         ) : (
                           <div className="flex flex-wrap items-center gap-2 pt-1">
                             {canMerge && <Button onClick={() => setMergeFor(pr)}><GitMerge size={14} aria-hidden /> Merge…</Button>}
@@ -260,7 +261,7 @@ export function WaitingView() {
       )}
       {mergeFor && (() => {
         const target = parsePr(mergeFor.url);
-        return target ? <MergePrDialog pr={mergeFor} target={{ ...target, repo: repos.find((r) => r.toLowerCase() === target.repo.toLowerCase()) ?? target.repo }} onClose={() => setMergeFor(null)} onMerged={() => { setMerged(new Set(merged).add(mergeFor.url)); setMergeFor(null); fleet.refresh(); }} /> : null;
+        return target ? <MergePrDialog pr={mergeFor} target={{ ...target, repo: repos.find((r) => r.toLowerCase() === target.repo.toLowerCase()) ?? target.repo }} onClose={() => setMergeFor(null)} onMerged={(out) => { setMerged(new Map(merged).set(mergeFor.url, out)); setMergeFor(null); fleet.refresh(); }} /> : null;
       })()}
       {f && (f.waiting.decisions.length > 0 || Object.keys(answered).length > 0) && (
         <section aria-labelledby="sec-decisions">
