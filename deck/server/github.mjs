@@ -260,8 +260,9 @@ export function createGithub({ exec, env = {}, gh = 'gh' }) {
       const p = path.split('/').map(encodeURIComponent).join('/');
       try {
         return await run(['api', '-H', 'Accept: application/vnd.github.raw', `repos/${repo}/contents/${p}?ref=${encodeURIComponent(ref)}`]);
-      } catch {
-        return null;
+      } catch (e) {
+        if (/HTTP 404|Not Found/i.test(`${e.message}${e.stderr ?? ''}${e.stdout ?? ''}`)) return null;
+        throw ghFail(e);
       }
     },
 

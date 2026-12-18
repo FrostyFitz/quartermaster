@@ -80,7 +80,8 @@ export function createTeam({ env, liveEnv = () => env, exec, repos }) {
           for (const it of all) {
             if (it.kind !== 'pr' || it.state !== 'open' || !/^spec\//.test(it.branch ?? '') || same(it.author, me)) continue;
             const d = await github.detail(repo, 'pr', it.number);
-            const { project, taskId } = await load(repo, it.number, d).catch(() => ({}));
+            const spec = (await github.prFiles(repo, it.number).catch(() => [])).find((n) => /^[^/]+\/[^/]+\/spec\.md$/.test(n));
+            const [project, taskId] = spec ? spec.split('/') : [];
             items.push({ repo, number: it.number, title: it.title, url: it.url, author: it.author, branch: it.branch, project: project ?? null, taskId: taskId ?? null, updatedAt: it.updatedAt, reviewers: reviewersOf(d) });
           }
         } catch (e) {
