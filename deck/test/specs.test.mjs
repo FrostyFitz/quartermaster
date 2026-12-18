@@ -75,7 +75,8 @@ describe('spec pages', () => {
     assert.match(spec('request', 'sso-login'), /already awaiting/);
     const fleet = await (await ctx.get('/api/fleet')).json();
     const d = fleet.waiting.decisions.find((x) => x.id === 'sso-login-spec-approval');
-    assert.deepEqual(d.holdOptions.map((o) => o.label), ['Approve spec']);
+    assert.deepEqual(d.holdOptions.map((o) => o.label), [], 'Approve spec is answered on the Spec page, not here');
+    assert.equal(d.specId, 'sso-login');
     const one = await (await ctx.get('/api/specs/sso-login')).json();
     assert.equal(one.state, 'awaiting');
     assert.equal(one.issue, 'https://github.com/acme/webapp/issues/7');
@@ -372,7 +373,7 @@ describe('spec pages', () => {
 
   // A spec's approvals whose holds have aged out of the live backlog: the archive is the only record left.
   describe('approvals that left the live backlog', () => {
-    const archived = (task, mode) => `\n## Archived 2026-12-11\n- [x] ${task} - Approve (repo: webapp) (kind: captain) (done 2026-12-11) (hold-kind: captain)\n  Resolution recorded by fm-captain-hold.\n  Resolution mode: ${mode}\n\n  Captain decision:\n  Task: ${task}\n  Answer: Approved.\n\n  Origin: ${task}\n`;
+    const archived = (task, mode, label = 'Approve') => `\n## Archived 2026-12-11\n- [x] ${task} - Approve (repo: webapp) (kind: captain) (done 2026-12-11) (hold-kind: captain)\n  Resolution recorded by fm-captain-hold.\n  Resolution mode: ${mode}\n\n  Captain decision:\n  Task: ${task}\n  Answer as shown to the captain: ${label}\n  Answer: Approved.\n\n  Origin: ${task}\n`;
     const gone = (id, archive = '') => {
       const d = join(ctx.fixture.home, 'data', id, 'spec');
       mkdirSync(d, { recursive: true });
@@ -388,7 +389,7 @@ describe('spec pages', () => {
     };
 
     test('a spec and its tests whose approvals are archived as answered show approved', async () => {
-      gone('arch-yes', archived('arch-yes-spec-approval', 'answered') + archived('arch-yes-tests-approval', 'answered'));
+      gone('arch-yes', archived('arch-yes-spec-approval', 'answered') + archived('arch-yes-tests-approval', 'answered', 'Approve tests'));
       assert.deepEqual(await shown('arch-yes'), { spec: 'approved', tests: 'approved', listSpec: 'approved', listTests: 'approved' });
     });
 

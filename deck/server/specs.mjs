@@ -132,6 +132,14 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     return s === 'open' ? 'awaiting' : s === 'closed' ? 'approved' : 'draft';
   }
 
+  async function holdApproved(hold) {
+    try {
+      return (await exec(bin('fm-spec.sh'), ['hold-state', hold], { env, timeout: 20_000 })).trim() === 'approved';
+    } catch {
+      return false; // unreadable: never show unapproved tests as approved
+    }
+  }
+
   // The unit tests' own approval: na (the section says N/A), none (not posted yet), draft (posted, not requested), awaiting, approved.
   async function testsOf(m, testing, report) {
     const files = Object.keys(m.tests?.files ?? {});
@@ -140,7 +148,8 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     if (na) state = 'na';
     else if (files.length) {
       const s = m.tests_decision ? await holds.state(m.tests_decision) : null;
-      state = s === 'open' ? 'awaiting' : s === 'closed' ? 'approved' : 'draft';
+      // Closed is approved only by the Approve tests answer; a drop or a reply leaves them unapproved, as verify-tests judges.
+      state = s === 'open' ? 'awaiting' : s === 'closed' && (await holdApproved(m.tests_decision)) ? 'approved' : 'draft';
     }
     return {
       state,
@@ -456,10 +465,10 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     // With tests to build, only the tests come next; the tests' own approval gates the implementation.
     const next = cur.tests.state === 'na' ? 'Start the implementation.' : 'Write, record and publish only the unit tests; do not implement yet.';
     const answer = `Spec approved (revision ${cur.rev}). ${next}`;
+    if (cur.review?.state === 'unavailable') throw new HttpError(502, cur.review.error);
     if (cur.review?.number) {
       // Reviewed on GitHub: the merge is the approval, and fm-spec.sh approve pushes the edits, merges the PR and closes the hold.
       if (cur.review.state === 'closed') throw new HttpError(409, 'the review pull request was closed without being merged, which is not an approval; open a new review, then approve');
-      if (cur.review.state === 'unavailable') throw new HttpError(502, cur.review.error);
       if (cur.review.state === 'open') {
         await publishNow(id).catch(() => {}); // approve pushes too; a failure here is reported by it
         try {

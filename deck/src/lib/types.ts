@@ -10,6 +10,7 @@ export interface QueueItem {
   holdUntil: string | null;
   holdAgeDays: number | null;
   holdOptions: { label: string; answer: string }[];
+  specId: string | null;
   /** Set on a decision that backs a review's questions: the review whose questions answer it. */
   review?: string | null;
   excerpt: string | null;

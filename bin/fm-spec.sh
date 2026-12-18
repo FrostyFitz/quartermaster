@@ -23,6 +23,7 @@
 #   fm-spec.sh publish <task-id>                                                  (worker, deck)
 #   fm-spec.sh local <task-id> on|off                                             (worker, deck)
 #   fm-spec.sh settle <task-id>                                                   (supervisor, deck)
+#   fm-spec.sh hold-state <hold-id>                                               (deck: open, approved, closed, gone or unknown)
 #   fm-spec.sh approve <task-id>                                                  (deck)
 #
 # A spec can be reviewed as a GitHub pull request in a separate specs repository (docs/specs.md).
@@ -392,6 +393,7 @@ settle() {
 
 case "$cmd" in
   publish) publish ;;
+  hold-state) hold_state "$id" ;;
   settle) settle ;;
   approve)
     need_spec
