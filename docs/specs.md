@@ -181,6 +181,7 @@ GitHub is the only forge supported.
   Edits saved in the deck are pushed in one commit a few seconds after they stop (`DECK_SPEC_SYNC_MS`), and a failed push shows its message with a button to push again.
 - **Approval is the merge.** GitHub does not let an owner approve a pull request opened under their own account, so merging the spec pull request is the approval.
   The deck's Approve spec button runs `fm-spec.sh approve <task-id>`, which pushes pending edits, merges with a method the repository allows and closes the spec-approval hold.
+  When GitHub cannot be read, the deck refuses the approval rather than closing the hold without the merge.
   When someone else merges, `fm-spec.sh settle <task-id>` closes the hold from the merge; the deck runs it on seeing the merge and Quartermaster runs it on the contributions wake.
   A pull request closed without merging is shown as not an approval and the hold stays open; publishing again opens a new pull request on the same branch.
 

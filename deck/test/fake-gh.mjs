@@ -83,6 +83,7 @@ const out = (v) => process.stdout.write(typeof v === 'string' ? v : JSON.stringi
 const fail = (msg) => { process.stderr.write(`${msg}\n`); process.exit(1); };
 
 if (args[0] === 'api' && args[1] === 'graphql') {
+  if (process.env.FAKE_GH_SPEC_DOWN && `${field('owner')}/${field('name')}` === specs) fail('error connecting to api.github.com'); // a network or auth failure reading the specs repository
   const query = field('query');
   const repo = `${field('owner')}/${field('name')}`;
   const d = DATA[repo] ?? { issues: [], prs: [] };

@@ -7,6 +7,7 @@ import { postJson, useResource } from '../lib/api';
 import { Questions } from '../review/Questions';
 import { useDeck, waitingCount } from '../lib/deck';
 import { parseItemUrl, radarHref } from '../lib/radarLink';
+import { deckPaths } from '../lib/paths';
 import { Link } from '../lib/router';
 import type { Fleet, Radar, ReviewItem } from '../lib/types';
 
@@ -291,6 +292,12 @@ export function WaitingView() {
                         {d.holdAgeDays === null ? 'waiting' : d.holdAgeDays === 0 ? 'raised today' : `waiting ${d.holdAgeDays} day${d.holdAgeDays === 1 ? '' : 's'}`}
                       </Meta>
                       {d.review && <ReviewQuestions reviewId={d.review} onChanged={fleet.refresh} />}
+                      {d.specId && (
+                        <p className="text-[13px] text-text">
+                          Approving a spec happens on its Spec page, where its review is read and merged.{' '}
+                          <Link to={`${deckPaths.spec}/${encodeURIComponent(d.specId)}`} className="font-medium text-accent-text underline">Open spec page to approve</Link>
+                        </p>
+                      )}
                       <DecisionActions id={d.id} options={d.review ? [] : d.holdOptions} onRecorded={(answer) => { setAnswered((a) => ({ ...a, [d.id]: { title: d.title, answer } })); fleet.refresh(); }} />
                     </div>
                   </div>

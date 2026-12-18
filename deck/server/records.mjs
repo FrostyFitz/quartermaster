@@ -63,7 +63,9 @@ export function projectFleet(snap) {
     holdReason: str(r.hold_reason),
     holdUntil: str(r.hold_until),
     holdAgeDays: Number.isFinite(r.hold_age_days) ? r.hold_age_days : null,
-    holdOptions: (Array.isArray(r.hold_options) ? r.hold_options : []).filter((o) => str(o?.label) && str(o?.answer)).map((o) => ({ label: o.label, answer: o.answer })),
+    // A spec's approval is given on its Spec page (merge-as-approval for a reviewed spec), never by a quick answer here.
+    specId: /^[A-Za-z0-9._-]+-spec-approval$/.test(r.id ?? '') ? r.id.slice(0, -'-spec-approval'.length) : null,
+    holdOptions: (Array.isArray(r.hold_options) ? r.hold_options : []).filter((o) => str(o?.label) && str(o?.answer) && !(o.label === 'Approve spec' && /-spec-approval$/.test(r.id ?? ''))).map((o) => ({ label: o.label, answer: o.answer })),
     excerpt: str(r.body_excerpt),
     refs: refsOf(r),
   });
@@ -234,6 +236,7 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {}, clau
     if (typeof task !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(task)) throw new HttpError(400, 'unknown decision');
     // The intake keeps one line of up to 512 characters, so say so rather than cut the words short.
     let chosen = null;
+    if (option === 'Approve spec' && !drop && /-spec-approval$/.test(task)) throw new HttpError(409, 'approve a spec on its Spec page, where its review is read and merged');
     if (typeof option === 'string' && !drop) {
       // The answer words come from the hold's own stored options, never from the browser.
       const decision = (await fleet()).waiting.decisions.find((d) => d.id === task);
