@@ -81,7 +81,7 @@ describe('Team reviews', () => {
   test('lists every configured repository once, and none for a project that keeps specs local', async () => {
     const c = await boot();
     try {
-      writeFileSync(join(c.fixture.home, 'data', 'projects.md'), '- webapp specs=acme/other - the web app (added 2026-11-01)\n- storefront specs=acme/specs - the shop (added 2026-11-01)\n- notes [local-only] specs=none - private notes (added 2026-11-01)\n');
+      writeFileSync(join(c.fixture.home, 'data', 'projects.md'), '- webapp [specs=acme/other] - the web app (added 2026-11-01)\n- storefront [specs=acme/specs] - the shop (added 2026-11-01)\n- notes [local-only specs=none] - private notes (added 2026-11-01)\n');
       const body = await (await c.get('/api/team')).json();
       assert.deepEqual([...body.repos].sort(), ['acme/other', 'acme/specs']);
     } finally {
