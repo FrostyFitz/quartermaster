@@ -4,7 +4,7 @@
 // held task on Done for now. It skips when Chromium or the built page is missing (browser.mjs).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -76,26 +76,33 @@ describe('review page in a real browser', { skip }, () => {
   test('Done for now says when Quartermaster could not be told, and confirms when it was', async () => {
     const work = mkdtempSync(join(tmpdir(), 'review-page-warn-'));
     writeFileSync(join(work, 'doc.md'), '# Warn\n');
-    writeFileSync(join(work, 'findings.json'), JSON.stringify({
-      summary: 'One question.', findings: [], hold: 'warn-qs',
-      questions: [{ id: 'w1', question: 'Warn?', options: [{ label: 'Yes', answer: 'Yes' }, { label: 'No', answer: 'No' }] }],
-    }));
-    bin('fm-tasks-axi.sh', ['add', 'warn-qs', 'Answer the warning question', '--kind', 'captain']);
-    bin('fm-tasks-axi.sh', ['hold', 'warn-qs', '--reason', 'One question', '--kind', 'captain']);
-    bin('fm-review-publish.sh', ['warn-1', '--title', 'Warn review', '--document', join(work, 'doc.md'), '--findings', join(work, 'findings.json')]);
-    await b.go(`http://127.0.0.1:${deck.port}/review/warn-1`);
-    await until(() => text(`!!document.querySelector('[data-question="w1"]')`), 'the question');
-    await click('Yes', `document.querySelector('[data-question="w1"]')`);
-    await until(() => text(`document.body.innerText.includes('You chose')`), 'the chosen answer');
-    // The deck's own reply is replaced, so the page sees the outcome without breaking the real hold.
-    const stub = (reply) => text(`(window.fetch = async (url, init) => String(url).endsWith('/finish') ? new Response(JSON.stringify(${JSON.stringify(reply)}), { status: 200, headers: { 'content-type': 'application/json' } }) : fetch(url, init), true)`);
-    await stub({ ok: true, closed: true, notified: false, warning: 'Your answer is recorded, but Quartermaster could not be notified; ask it to act on it.' });
-    await click('Done for now');
+    const inbox = join(fixture.home, 'state', 'inbox');
+    // Each item has its own held task, so each Done for now closes a hold of its own.
+    for (const id of ['warn', 'sent']) {
+      writeFileSync(join(work, `${id}.json`), JSON.stringify({
+        summary: 'One question.', findings: [], hold: `${id}-qs`,
+        questions: [{ id: 'w1', question: 'Warn?', options: [{ label: 'Yes', answer: 'Yes' }, { label: 'No', answer: 'No' }] }],
+      }));
+      bin('fm-tasks-axi.sh', ['add', `${id}-qs`, `Answer the ${id} question`, '--kind', 'captain']);
+      bin('fm-tasks-axi.sh', ['hold', `${id}-qs`, '--reason', 'One question', '--kind', 'captain']);
+      bin('fm-review-publish.sh', [`${id}-1`, '--title', `${id} review`, '--document', join(work, 'doc.md'), '--findings', join(work, `${id}.json`)]);
+    }
+    const finish = async (id) => {
+      await b.go(`http://127.0.0.1:${deck.port}/review/${id}-1`);
+      await until(() => text(`!!document.querySelector('[data-question="w1"]')`), 'the question');
+      await click('Yes', `document.querySelector('[data-question="w1"]')`);
+      await until(() => text(`document.body.innerText.includes('You chose')`), 'the chosen answer');
+      await click('Done for now');
+    };
+    // A file where the inbox directory belongs makes the note to Quartermaster fail.
+    rmSync(inbox, { recursive: true, force: true });
+    writeFileSync(inbox, 'not a directory');
+    await finish('warn');
     await until(() => text(`document.body.innerText.includes('could not be notified')`), 'the failure message');
-    assert.equal(await text(`document.body.innerText.includes('Quartermaster could not be notified')`), true);
-    await stub({ ok: true, closed: true });
-    await click('Done for now');
+    assert.equal(await text(`document.body.innerText.includes('sent to Quartermaster')`), false);
+    rmSync(inbox);
+    await finish('sent');
     await until(() => text(`document.body.innerText.includes('sent to Quartermaster')`), 'the confirmation');
-    assert.equal(await text(`document.body.innerText.includes('could not be notified')`), false, 'the old failure is gone');
+    assert.equal(await text(`document.body.innerText.includes('could not be notified')`), false);
   });
 });
