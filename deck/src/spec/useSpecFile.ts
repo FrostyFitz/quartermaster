@@ -5,7 +5,7 @@
 // (`conflict`) and the captain chooses a side. Leaving the page saves what is pending first.
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { guardLeaving } from '../lib/navigate';
-import { createSaver } from './saver';
+import { createSaver, leaveWarning } from './saver';
 
 export interface SpecFile {
   text: string;
@@ -38,8 +38,8 @@ export function useSpecFile(id: string, name: string, server: { content: string;
     [id, name],
   );
 
-  // Leaving the page (or the file changing) saves the pending draft. A draft that cannot be saved (held after a
-  // conflict, or after a failed save) asks before leaving in the app; any unsaved draft asks before the tab closes.
+  // Leaving the page (or the file changing) saves the pending draft. A draft not yet on the server (waiting to save, saving, or held after a
+  // conflict or failed save) asks before leaving in the app; any unsaved draft asks before the tab closes.
   const unsaved = useRef(false);
   const stuck = useRef(false);
   useEffect(() => {
@@ -47,7 +47,7 @@ export function useSpecFile(id: string, name: string, server: { content: string;
       if (unsaved.current) e.preventDefault();
     };
     addEventListener('beforeunload', warn);
-    const unguard = guardLeaving(() => (stuck.current ? `Your edit to ${name} is not saved. Leave and discard it?` : null));
+    const unguard = guardLeaving(() => leaveWarning(name, unsaved.current));
     return () => {
       removeEventListener('beforeunload', warn);
       unguard();
