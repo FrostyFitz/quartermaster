@@ -54,6 +54,71 @@ const SCENE_ERROR = 'the drawing must be an Excalidraw scene: JSON with "type": 
 
 const hashOf = (s) => createHash('sha256').update(s).digest('hex').slice(0, 12);
 
+// The PR's comments as a review page shows them: line threads beside spec.md / testing.md, drawing comments pinned by marker or [tag], the rest general.
+// Shared by the owner's Spec page and the Team reviews page.
+export function threadsOf(id, d, files, drawings) {
+  const out = [];
+  const lines = { 'spec.md': files.spec.content.split('\n'), 'testing.md': files.testing.content.split('\n') };
+  const shown = (c) => ({ author: c.who, body: c.body, at: c.at });
+  for (const t of d.threads) {
+    const file = ['spec.md', 'testing.md'].find((f) => t.path?.endsWith(`/${id}/${f}`));
+    if (!file || !t.comments.length) continue;
+    out.push({ id: String(t.comments[0].id), kind: 'line', file, line: t.line, quote: lines[file][t.line - 1] ?? '', resolved: t.resolved, outdated: t.outdated, comments: t.comments.map(shown) });
+  }
+  for (const e of d.timeline) {
+    if (e.type !== 'comment' && !(e.type === 'review' && e.body)) continue;
+    let body = e.body;
+    let diagram = null;
+    const m = MARKER.exec(body) ?? TAG.exec(body);
+    if (m && drawings.includes(m[1])) {
+      diagram = m[1];
+      body = body.slice(m[0].length);
+    } else if (m && body.startsWith('<!--')) {
+      body = body.slice(m[0].length); // a marker for a drawing since removed
+    }
+    out.push({ id: String(e.id ?? `${e.at}`), kind: diagram ? 'diagram' : 'general', ...(diagram ? { diagram } : {}), resolved: false, comments: [shown({ ...e, body })] });
+  }
+  return out;
+}
+
+// Each other reviewer's latest standing review: approved or requested changes. The PR's author, plain comments and dismissed reviews are not shown.
+export function reviewersOf(d) {
+  const by = new Map();
+  for (const e of d.timeline) {
+    if (e.type !== 'review' || !e.who || e.who.toLowerCase() === (d.author ?? '').toLowerCase()) continue;
+    if (e.verdict === 'review dismissed') by.delete(e.who);
+    else if (e.verdict === 'approved' || e.verdict === 'requested changes') by.set(e.who, { who: e.who, verdict: e.verdict, at: e.at });
+  }
+  return [...by.values()];
+}
+
+const lineCount = (content) => (content.replace(/\n$/, '') === '' ? 0 : content.replace(/\n$/, '').split('\n').length);
+
+// Post one comment to a spec PR: on a line, as a reply, pinned to a drawing, or on the whole PR. The owner's Spec page and the Team reviews page both call this.
+// t: { repo, number, dir (the spec's folder in the repository), files: { 'spec.md', 'testing.md' } text, drawings (ids), detail(fresh), beforeLine() }
+export async function postReviewComment(github, t, text, on) {
+  const kind = on?.kind;
+  if (kind === 'line') {
+    if (!['spec.md', 'testing.md'].includes(on.file)) throw new HttpError(400, 'a line comment goes on spec.md or testing.md');
+    const n = lineCount(t.files[on.file]);
+    if (!Number.isInteger(on.line) || on.line < 1 || on.line > n) throw new HttpError(400, `line ${on.line} is not in ${on.file}, which has ${n} lines`);
+    await t.beforeLine?.();
+    const d = await t.detail(true);
+    await github.reviewComment(t.repo, t.number, { path: `${t.dir}/${on.file}`, line: on.line, commit: d.head, body: text });
+  } else if (kind === 'reply') {
+    const d = await t.detail(true);
+    if (!d.threads.some((x) => x.comments[0] && String(x.comments[0].id) === String(on.thread))) throw new HttpError(400, 'that thread is not on the review any more; reload the page');
+    await github.reviewComment(t.repo, t.number, { replyTo: on.thread, body: text });
+  } else if (kind === 'diagram') {
+    if (!t.drawings.includes(on.diagram)) throw new HttpError(400, `this spec has no drawing named ${on.diagram}`);
+    await github.act(t.repo, 'pr', t.number, 'comment', { body: `<!-- qm-diagram:${on.diagram} -->\n${text}` });
+  } else if (kind === 'general') {
+    await github.act(t.repo, 'pr', t.number, 'comment', { body: text });
+  } else {
+    throw new HttpError(400, 'a comment goes on a line, a drawing, a thread, or the spec as a whole');
+  }
+}
+
 // liveEnv, when given, is read at every gh call, so a change to the caller's environment reaches the next one.
 export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNote, holds, notifyDecision }) {
   const github = createGithub({ exec, env: liveEnv });
@@ -216,32 +281,6 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     return value;
   };
 
-  // The PR's comments as the page shows them: line threads beside spec.md / testing.md, drawing comments pinned by marker or [tag], the rest general.
-  function threadsOf(id, d, files, drawings) {
-    const out = [];
-    const lines = { 'spec.md': files.spec.content.split('\n'), 'testing.md': files.testing.content.split('\n') };
-    const shown = (c) => ({ author: c.who, body: c.body, at: c.at });
-    for (const t of d.threads) {
-      const file = ['spec.md', 'testing.md'].find((f) => t.path?.endsWith(`/${id}/${f}`));
-      if (!file || !t.comments.length) continue;
-      out.push({ id: String(t.comments[0].id), kind: 'line', file, line: t.line, quote: lines[file][t.line - 1] ?? '', resolved: t.resolved, outdated: t.outdated, comments: t.comments.map(shown) });
-    }
-    for (const e of d.timeline) {
-      if (e.type !== 'comment' && !(e.type === 'review' && e.body)) continue;
-      let body = e.body;
-      let diagram = null;
-      const m = MARKER.exec(body) ?? TAG.exec(body);
-      if (m && drawings.includes(m[1])) {
-        diagram = m[1];
-        body = body.slice(m[0].length);
-      } else if (m && body.startsWith('<!--')) {
-        body = body.slice(m[0].length); // a marker for a drawing since removed
-      }
-      out.push({ id: String(e.id ?? `${e.at}`), kind: diagram ? 'diagram' : 'general', ...(diagram ? { diagram } : {}), resolved: false, comments: [shown({ ...e, body })] });
-    }
-    return out;
-  }
-
   async function reviewOf(id, m, files, drawings, fresh = false) {
     if (m.local === true) return null;
     const repo = m.review?.repo ?? (await repoFor(m.project));
@@ -251,7 +290,7 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
       const d = await pr(m, fresh);
       const state = d.state === 'merged' ? 'merged' : d.state === 'closed' ? 'closed' : 'open';
       lastState.set(id, state);
-      return { state, repo, url: m.review.url, number: m.review.number, head: d.head, sync: syncOf(id), threads: threadsOf(id, d, files, drawings) };
+      return { state, repo, url: m.review.url, number: m.review.number, head: d.head, sync: syncOf(id), threads: threadsOf(id, d, files, drawings), reviewers: reviewersOf(d) };
     } catch (e) {
       return { state: 'unavailable', repo, url: m.review.url, sync: syncOf(id), threads: [], error: `could not read the review on GitHub: ${e.message}` };
     }
@@ -361,6 +400,16 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
       if (r) specRepos[p] = r;
     }
     return { items, open: items.filter((i) => i.state === 'awaiting' || i.tests.state === 'awaiting').length, projects: projectNames, specRepos };
+  }
+
+  // Every distinct spec repository this home names: the home setting and each registered project's own.
+  async function repos() {
+    const set = new Set();
+    for (const p of ['', ...(await projects()).items]) {
+      const r = await repoFor(p);
+      if (r) set.add(r);
+    }
+    return [...set];
   }
 
   // Writes are chained; each hash check and the write that follows it happen together. `name` is spec or a drawing's id.
@@ -495,28 +544,12 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     if (text.length > MAX_COMMENT) throw new HttpError(400, `the comment must be at most ${MAX_COMMENT} characters`);
     if (!m.review?.number) throw new HttpError(409, 'this spec has no review pull request yet; open the review first');
     const { spec, testing, diagrams } = await readFiles(id);
-    const kind = on?.kind;
-    if (kind === 'line') {
-      if (!['spec.md', 'testing.md'].includes(on.file)) throw new HttpError(400, 'a line comment goes on spec.md or testing.md');
-      const content = (on.file === 'spec.md' ? spec : testing).content.replace(/\n$/, '');
-      const n = content === '' ? 0 : content.split('\n').length;
-      if (!Number.isInteger(on.line) || on.line < 1 || on.line > n) throw new HttpError(400, `line ${on.line} is not in ${on.file}, which has ${n} lines`);
-      await publishNow(id);
-      const d = await pr(m, true);
-      const folder = (m.project ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'unassigned'; // as fm-spec.sh project_folder
-      await github.reviewComment(m.review.repo, m.review.number, { path: `${folder}/${id}/${on.file}`, line: on.line, commit: d.head, body: text });
-    } else if (kind === 'reply') {
-      const d = await pr(m, true);
-      if (!d.threads.some((t) => t.comments[0] && String(t.comments[0].id) === String(on.thread))) throw new HttpError(400, 'that thread is not on the review any more; reload the page');
-      await github.reviewComment(m.review.repo, m.review.number, { replyTo: on.thread, body: text });
-    } else if (kind === 'diagram') {
-      if (!diagrams.some((x) => x.id === on.diagram)) throw new HttpError(400, `this spec has no drawing named ${on.diagram}`);
-      await github.act(m.review.repo, 'pr', m.review.number, 'comment', { body: `<!-- qm-diagram:${on.diagram} -->\n${text}` });
-    } else if (kind === 'general') {
-      await github.act(m.review.repo, 'pr', m.review.number, 'comment', { body: text });
-    } else {
-      throw new HttpError(400, 'a comment goes on a line, a drawing, a thread, or the spec as a whole');
-    }
+    const folder = (m.project ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'unassigned'; // as fm-spec.sh project_folder
+    await postReviewComment(github, {
+      repo: m.review.repo, number: m.review.number, dir: `${folder}/${id}`,
+      files: { 'spec.md': spec.content, 'testing.md': testing.content }, drawings: diagrams.map((x) => x.id),
+      detail: (fresh) => pr(m, fresh), beforeLine: () => publishNow(id), // a line comment first pushes the pending edits so the line exists there
+    }, text, on);
     prCache.clear();
     return { ok: true };
   }
@@ -663,5 +696,5 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     return next;
   }
 
-  return { list, get, save, addDiagram, saveLayout, removeDiagram, approve, approveTests, requestChanges, requestCritique, create, postComment, publishReview };
+  return { list, get, save, addDiagram, saveLayout, removeDiagram, approve, approveTests, requestChanges, requestCritique, create, postComment, publishReview, repos };
 }

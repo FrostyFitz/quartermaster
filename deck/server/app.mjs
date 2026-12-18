@@ -269,6 +269,16 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
         if (action === 'finish' && req.method === 'POST') return json(res, 200, await records.reviews.finishQuestions(id));
         throw new HttpError(405, 'method not allowed');
       }
+      const team = /^\/api\/team(?:\/([^/]+)\/([^/]+)\/(\d+)(?:\/(review|comments))?)?$/.exec(url.pathname);
+      if (team) {
+        const [, owner, name, number, action] = team;
+        if (!owner && req.method === 'GET') return json(res, 200, await records.team.list());
+        const repo = `${owner}/${name}`;
+        if (owner && !action && req.method === 'GET') return json(res, 200, await records.team.get(repo, Number(number)));
+        if (action === 'review' && req.method === 'POST') return json(res, 200, await records.team.submitReview(repo, Number(number), await readBody(req)));
+        if (action === 'comments' && req.method === 'POST') return json(res, 201, await records.team.postComment(repo, Number(number), await readBody(req)));
+        throw new HttpError(405, 'method not allowed');
+      }
       const spec = /^\/api\/specs(?:\/([^/]+)(?:\/(approve|approve-tests|changes|critique|layout|diagrams|review\/comments|review\/publish)|\/files\/([^/]+)|\/diagrams\/([^/]+)\/remove)?)?$/.exec(url.pathname);
       if (spec) {
         const [, id, action, file, diagram] = spec;
