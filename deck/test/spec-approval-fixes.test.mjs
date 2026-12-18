@@ -79,7 +79,8 @@ describe('spec approval cannot be bypassed', () => {
       inRepo('request', id, '--tests');
       assert.equal((await spec(id)).tests.state, 'awaiting');
       close(`${id}-tests-approval`, text, label);
-      await new Promise((r) => setTimeout(r, 5200)); // past the deck's hold-state cache
+      // The deck serves a cached hold state once while it refreshes, so read until it has caught up.
+      for (let i = 0; i < 40 && (await spec(id)).tests.state === 'awaiting'; i++) await new Promise((r) => setTimeout(r, 250));
       assert.equal(bin('fm-spec.sh', 'hold-state', `${id}-tests-approval`).trim(), want === 'draft' ? 'closed' : 'approved', id);
       assert.equal((await spec(id)).tests.state, want, id);
       assert.equal((await (await ctx.get('/api/specs')).json()).items.find((i) => i.id === id).tests?.state ?? want, want);
