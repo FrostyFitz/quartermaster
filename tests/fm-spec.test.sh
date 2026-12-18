@@ -559,7 +559,7 @@ chmod +x "$OUT_DIR/gh"
 n=0
 c() { n=$((n + 1)); printf '{"id":"%s","author":{"login":"%s"},"isMinimized":%s,"createdAt":"2026-01-01T00:00:%02dZ","body":"%s"}' "$1" "$2" "$3" "$n" "$4"; }
 comments() { local IFS=,; printf '{"data":{"repository":{"issue":{"comments":{"nodes":[%s]}}}}}\n' "$*"; }
-outdate() { OUT_DIR="$OUT_DIR" FM_SPEC_GH="$OUT_DIR/gh" spec outdate demo-task; }
+outdate() ( export OUT_DIR FM_SPEC_GH="$OUT_DIR/gh"; spec outdate demo-task; )
 minimized() { [ -s "$OUT_DIR/minimized" ] && sort "$OUT_DIR/minimized" | paste -sd, - || echo none; }
 
 mk='<!-- qm-spec:demo-task -->'
