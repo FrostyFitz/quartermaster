@@ -16,6 +16,7 @@
 #   fm-spec.sh issue <task-id> <url|none>                                         (worker)
 #   fm-spec.sh check <task-id>                                                    (worker)
 #   fm-spec.sh comment <task-id>                                                  (worker)
+#   fm-spec.sh outdate <task-id>                                                  (worker)
 #   fm-spec.sh request <task-id> [--tests | --test-change --reason <text>]        (supervisor)
 #   fm-spec.sh tests <task-id> [--amend <why>] <test-file>...                     (worker)
 #   fm-spec.sh verify-tests <task-id> [--if-spec] [--repo <dir>] [--ref <ref>]    (worker, supervisor)
@@ -533,9 +534,18 @@ PY
     } >"$post/comment.md"
     cat "$post/comment.md"
     if [[ "$(meta issue)" =~ ^https://github\.com/([^/]+/[^/]+)/issues/([0-9]+)$ ]]; then
-      printf 'post it with: (cd %q && gh-axi issue comment %s -R %s --body-file comment.md %s)\n' "$post" "${BASH_REMATCH[2]}" "${BASH_REMATCH[1]}" "${attach[*]}" >&2
+      printf 'post it with: (cd %q && gh-axi issue comment %s -R %s --body-file comment.md %s && %q/fm-spec.sh outdate %s)\n' "$post" "${BASH_REMATCH[2]}" "${BASH_REMATCH[1]}" "${attach[*]}" "$SELF_DIR" "$id" >&2
     else
       printf 'post %s/comment.md on the issue, and attach the SVG files beside it if the tracker takes attachments\n' "$post" >&2
+    fi
+    ;;
+  outdate)
+    # Never fatal: the new comment already stands, so a failed minimize is only reported.
+    if [[ "$(meta issue)" =~ ^https://github\.com/([^/]+/[^/]+)/issues/([0-9]+)$ ]]; then
+      python3 "$SELF_DIR/fm-spec-outdate.py" "${FM_SPEC_GH:-gh}" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "$id" \
+        || echo "fm-spec: could not collapse every earlier spec comment; the new one is posted" >&2
+    else
+      echo "outdate: not a GitHub issue, earlier spec comments left as they are"
     fi
     ;;
   request)
