@@ -155,7 +155,10 @@ GitHub does not render Excalidraw, and a collapsed block of scene JSON is not a 
 It adds no link to the deck, which listens only on this machine and so helps no reader of the issue.
 It prints the markdown and, on stderr, the command to post it, which on GitHub is `gh-axi issue comment <n> -R <owner/repo> --body-file comment.md --attach ./<id>.svg ...` run from `post/`.
 `--attach` uploads each file and rewrites its reference to the uploaded image, so the issue shows every drawing inline with nothing hosted by Quartermaster.
+After posting, the same command runs `fm-spec.sh outdate`, which minimizes every earlier spec comment on the GitHub issue as outdated (GraphQL `minimizeComment`, classifier OUTDATED), so only the newest shows expanded.
+It touches only comments that start with the `<!-- qm-spec:<task-id> -->` marker and share the newest one's author, and a failure is reported but never fails the post.
 For a project with no issue tracker, or a forge without attachments such as Azure DevOps, the same markdown is posted and the SVG files left in `post/` are attached by hand.
+Azure DevOps and other trackers are unchanged: their earlier spec comments stay as posted.
 
 The renderer is [`bin/fm-spec-render.py`](../bin/fm-spec-render.py), using only the Python standard library, so a worker on any machine can post without a browser.
 It draws a clean, readable version of the scene (shapes, bound and free arrows, labels, lines, freehand strokes and text) rather than Excalidraw's hand-drawn look, and skips what it does not know.

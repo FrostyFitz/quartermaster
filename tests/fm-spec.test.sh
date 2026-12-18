@@ -540,3 +540,55 @@ git -C "$REMOTE" show spec/pub-task:alpha/pub-task/spec.md | grep -q 'Last edit 
 grep '^pr merge' "$GH_DIR/log" | tail -1 | grep -q -- '--squash' || fail "approve did not use the merge method the repository allows: $(grep '^pr merge' "$GH_DIR/log" | tail -1)"
 [ "$(grep -c '^pub-task-spec-approval' "$ANSWER_LOG")" = 1 ] || fail "approve did not close the hold exactly once"
 pass "fm-spec.sh approve pushes edits, merges with the allowed method and closes the hold; a refused merge leaves it open"
+
+# --- outdate: earlier spec comments on the issue are minimized as OUTDATED -----------------
+# A fake gh serves canned comments for the fetch and records the id of every minimize call.
+OUT_DIR="$TMP_ROOT/outdate"
+mkdir -p "$OUT_DIR"
+cat >"$OUT_DIR/gh" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+  *minimizeComment*)
+    [ ! -e "$OUT_DIR/mutation-fails" ] || { echo "Resource not accessible" >&2; exit 1; }
+    for a in "$@"; do case "$a" in id=*) echo "${a#id=}" >>"$OUT_DIR/minimized" ;; esac; done ;;
+  *) cat "$OUT_DIR/comments.json" ;;
+esac
+SH
+chmod +x "$OUT_DIR/gh"
+# c <id> <author> <minimized> <body>: one comment node, createdAt rising with the call order.
+n=0
+c() { n=$((n + 1)); printf '{"id":"%s","author":{"login":"%s"},"isMinimized":%s,"createdAt":"2026-01-01T00:00:%02dZ","body":"%s"}' "$1" "$2" "$3" "$n" "$4"; }
+comments() { local IFS=,; printf '{"data":{"repository":{"issue":{"comments":{"nodes":[%s]}}}}}\n' "$*"; }
+outdate() ( export OUT_DIR FM_SPEC_GH="$OUT_DIR/gh"; spec outdate demo-task; )
+minimized() { [ -s "$OUT_DIR/minimized" ] && sort "$OUT_DIR/minimized" | paste -sd, - || echo none; }
+
+mk='<!-- qm-spec:demo-task -->'
+comments "$(c note bob false 'looks good')" "$(c v1 me false "$mk v1")" "$(c v2 me false "$mk v2")" \
+  "$(c other me false '<!-- qm-spec:other-task --> x')" "$(c theirs bob false "$mk fake")" "$(c v3 me false "$mk v3")" >"$OUT_DIR/comments.json"
+: >"$OUT_DIR/minimized"
+outdate >/dev/null 2>&1 || fail "outdate failed"
+[ "$(minimized)" = "v1,v2" ] || fail "outdate minimized the wrong comments: $(minimized)"
+pass "fm-spec.sh outdate minimizes every earlier spec comment and nothing else"
+
+comments "$(c v1 me true "$mk v1")" "$(c v2 me false "$mk v2")" >"$OUT_DIR/comments.json"
+: >"$OUT_DIR/minimized"
+outdate >/dev/null 2>&1 || fail "outdate failed"
+[ "$(minimized)" = none ] || fail "outdate re-minimized an already minimized comment: $(minimized)"
+comments "$(c v1 me false "$mk v1")" >"$OUT_DIR/comments.json"
+outdate >/dev/null 2>&1 || fail "outdate failed on a single spec comment"
+[ "$(minimized)" = none ] || fail "outdate minimized the only spec comment: $(minimized)"
+pass "fm-spec.sh outdate skips minimized comments and a lone spec comment"
+
+comments "$(c v1 me false "$mk v1")" "$(c v2 me false "$mk v2")" >"$OUT_DIR/comments.json"
+: >"$OUT_DIR/mutation-fails"
+msg=$(outdate 2>&1) || fail "a failed minimize made outdate fail"
+[ -n "$msg" ] || fail "a failed minimize was not reported"
+rm "$OUT_DIR/mutation-fails"
+pass "fm-spec.sh outdate reports a failed minimize without failing"
+
+spec issue demo-task none >/dev/null
+msg=$(outdate 2>&1) || fail "outdate failed for a project with no issue tracker"
+[ "$(minimized)" = none ] || fail "outdate acted with no GitHub issue"
+spec issue demo-task https://github.com/acme/alpha/issues/1 >/dev/null
+spec comment demo-task 2>&1 >/dev/null | grep -q 'issue comment 1 .*&& .*fm-spec.sh outdate demo-task' || fail "the posting command does not end with outdate"
+pass "fm-spec.sh outdate does nothing off GitHub, and comment's posting command runs it"
