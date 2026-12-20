@@ -18,6 +18,8 @@
 # draft state does not refuse, matching how the head read below is optional.
 # bin/fm-pr-merge.sh records through this script with FM_PR_CHECK_MERGE=1 and
 # skips this refusal, because its own merge-time draft refusal is authoritative.
+# On GitHub it also runs bin/fm-pr-close-issue.sh, which appends `Closes #<n>` to the PR body
+# when the spec-recorded issue is not already closing.
 # Usage: fm-pr-check.sh <task-id> <pr-url>
 set -eu
 
@@ -240,6 +242,9 @@ fi
 # The merge-time re-record is not a new review-ready PR, so it writes nothing.
 [ ! -e "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/fleet-ledger" ] || [ "${FM_PR_CHECK_MERGE:-}" = 1 ] \
   || FM_HOME=$FM_HOME FM_STATE_OVERRIDE=$STATE "$SCRIPT_DIR/fm-fleet-ledger.sh" pr_ready "$ID" "$URL" || true
+# Make the PR close the spec-recorded issue; best effort, never blocks registration.
+[ "${FM_PR_CHECK_MERGE:-}" = 1 ] || [ "$PROVIDER" != github ] \
+  || "$SCRIPT_DIR/fm-pr-close-issue.sh" "$ID" "$URL" || true
 # The contribution observer uses the same authenticated check mechanism and
 # owns verdict freshness, required actors and external feedback separately from
 # the exact merged-state poll. Registration is local and performs no forge read.
