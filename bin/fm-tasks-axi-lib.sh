@@ -30,7 +30,7 @@
 # COMPATIBILITY VERDICT REUSE. fm_tasks_axi_compatible costs three tasks-axi
 # subprocesses, and one session start needs the same verdict twice: once in
 # bin/fm-session-start.sh's backlog listing and once in the bin/fm-bootstrap.sh
-# child it runs. Two reuse layers collapse that to a single probe:
+# child it runs. Three reuse layers collapse that to a single probe:
 #   - Within a process the first probe's answer is memoised.
 #   - Across ONE process hop, a parent that already holds the verdict passes it
 #     in FM_TASKS_AXI_COMPATIBLE=0|1. Sourcing this file CONSUMES that variable
@@ -39,8 +39,14 @@
 #     onward into a spawned agent's environment, where it could outlive a
 #     tasks-axi upgrade. Any value other than exactly 0 or 1 is ignored and the
 #     probe runs normally.
-# Both layers are bounded by process lifetime, so a tasks-axi install or upgrade
-# is picked up by the next process rather than being cached to disk.
+#   - Across processes a POSITIVE verdict is kept in one line on disk, at
+#     FM_TASKS_AXI_COMPAT_CACHE (default
+#     ${XDG_CACHE_HOME:-$HOME/.cache}/quartermaster/tasks-axi-compat), keyed by
+#     the path, size and mtime of the tasks-axi on PATH and by the floor, so an
+#     install, upgrade or floor change re-probes. A wrapper or shim is keyed as
+#     the wrapper file itself. A negative verdict is never written, and when the
+#     key or the cache cannot be read or written the probe simply runs.
+# The first two layers are bounded by process lifetime.
 
 FM_TASKS_AXI_MIN=0.2.6
 
@@ -73,25 +79,25 @@ fm_tasks_axi_compatible() {
   return 1
 }
 
-# The verdict is also kept on disk, keyed by the binary's path, size and mtime and by the floor, so a
-# process that finds the same binary reads one line instead of running three tasks-axi calls; an install,
-# upgrade or floor change misses the key and re-probes. An unreadable or unwritable cache just probes.
 fm_tasks_axi_compat_key() {
-  local bin
+  local bin sig
   bin=$(command -v tasks-axi 2>/dev/null) || return 1
-  printf '%s %s %s\n' "$bin" "$(stat -L -c '%s %Y' "$bin" 2>/dev/null)" "$FM_TASKS_AXI_MIN"
+  if [ "$(uname)" = Darwin ]; then
+    sig=$(/usr/bin/stat -L -f '%z %m' "$bin" 2>/dev/null) || return 1
+  else
+    sig=$(stat -L -c '%s %Y' "$bin" 2>/dev/null) || return 1
+  fi
+  printf '%s %s %s\n' "$bin" "$sig" "$FM_TASKS_AXI_MIN"
 }
 
 fm_tasks_axi_compatible_probe() {
-  local key cache verdict
+  local key cache
   cache=${FM_TASKS_AXI_COMPAT_CACHE:-${XDG_CACHE_HOME:-${HOME:-/nonexistent}/.cache}/quartermaster/tasks-axi-compat}
   if key=$(fm_tasks_axi_compat_key); then
     grep -q -F -x -e "1 $key" -- "$cache" 2>/dev/null && return 0
-    grep -q -F -x -e "0 $key" -- "$cache" 2>/dev/null && return 1
-    if fm_tasks_axi_compatible_probe_uncached; then verdict=1; else verdict=0; fi
-    { mkdir -p "$(dirname "$cache")" && printf '%s %s\n' "$verdict" "$key" > "$cache.$$" && mv "$cache.$$" "$cache"; } 2>/dev/null || rm -f "$cache.$$" 2>/dev/null
-    [ "$verdict" = 1 ]
-    return $?
+    fm_tasks_axi_compatible_probe_uncached || return 1
+    { mkdir -p "$(dirname "$cache")" && printf '1 %s\n' "$key" > "$cache.$$" && mv "$cache.$$" "$cache"; } 2>/dev/null || rm -f "$cache.$$" 2>/dev/null
+    return 0
   fi
   fm_tasks_axi_compatible_probe_uncached
 }
