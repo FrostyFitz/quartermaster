@@ -284,6 +284,35 @@ vt | grep -q 'owner agreed to fix the expected value' || fail "verify-tests does
 tspec tests demo-task --amend x >/dev/null 2>&1 && fail "tests --amend accepted no files"
 pass "fm-spec.sh locks approved tests behind a logged --amend"
 
+# --amend merges into the approved record: naming one file keeps every other approved test, and only --drop removes one.
+files_of() { python3 -c 'import json,sys; print(" ".join(sorted(json.load(open(sys.argv[1]))["tests"]["files"])))' "$DIR/spec.json"; }
+blob_of() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["tests"]["files"][sys.argv[2]])' "$DIR/spec.json" "$1"; }
+amend() { local why=$1; shift; in_repo env FM_HOME="$HOME_DIR" "$SPEC" tests demo-task --amend "$why" "$@"; }
+printf 'assert 3 == 3\n' >"$REPO/tests/c.test" && git -C "$REPO" add . && git -C "$REPO" commit -qm "third test"
+amend "owner added a third test" tests/c.test >/dev/null || fail "tests --amend refused a new file"
+[ "$(files_of)" = "tests/a.test tests/b.test tests/c.test" ] || fail "amending a new file dropped the others: $(files_of)"
+b_before=$(blob_of tests/b.test)
+printf 'assert 10 == 10\n' >"$REPO/tests/a.test" && git -C "$REPO" commit -qam "change a"
+amend "owner agreed to change a" tests/a.test >/dev/null || fail "single-file amend refused"
+printf 'assert 11 == 11\n' >"$REPO/tests/c.test" && git -C "$REPO" commit -qam "change c"
+amend "owner agreed to change c" tests/c.test >/dev/null || fail "second single-file amend refused"
+[ "$(files_of)" = "tests/a.test tests/b.test tests/c.test" ] || fail "two single-file amends left only: $(files_of)"
+[ "$(blob_of tests/b.test)" = "$b_before" ] || fail "an untouched approved test changed its recorded blob"
+[ "$(blob_of tests/a.test)" = "$(git -C "$REPO" rev-parse HEAD~1:tests/a.test)" ] || fail "an amended file was not re-recorded at its new blob"
+vt >/dev/null 2>&1 || fail "verify-tests failed after single-file amends"
+printf 'assert 99 == 99\n' >"$REPO/tests/b.test" && git -C "$REPO" commit -qam "sneak change b"
+vt >/dev/null 2>&1 && fail "verify-tests stopped checking an untouched approved test after single-file amends"
+git -C "$REPO" revert --no-edit HEAD >/dev/null 2>&1
+before=$(cat "$DIR/spec.json")
+amend "x" --drop tests/nope.test tests/a.test >/dev/null 2>&1 && fail "--drop accepted a file that is not recorded"
+tspec tests demo-task --drop tests/a.test tests/b.test >/dev/null 2>&1 && fail "--drop worked without --amend"
+amend "x" --drop tests/a.test --drop tests/b.test --drop tests/c.test >/dev/null 2>&1 && fail "an amend emptied the record"
+[ "$before" = "$(cat "$DIR/spec.json")" ] || fail "a refused amend changed spec.json"
+amend "owner retired the b test" --drop tests/b.test >/dev/null || fail "drop-only amend refused"
+[ "$(files_of)" = "tests/a.test tests/c.test" ] || fail "--drop removed the wrong files: $(files_of)"
+grep -q 'tests/b.test' <<<"$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["tests"]["amendments"][-1])' "$DIR/spec.json")" || fail "the amendment does not name the dropped file"
+pass "fm-spec.sh --amend merges into the approved record and only --drop removes a test"
+
 # A spec that says unit tests do not apply records and verifies nothing.
 printf 'N/A: docs-only change\n' >"$DIR/testing.md"
 vt | grep -q 'do not apply' || fail "verify-tests did not pass an N/A spec"
