@@ -110,7 +110,7 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
 
       <div className="flex min-w-0 flex-1 flex-col">
         <StatusBar onMenu={() => setDrawer(true)} />
-        <main id="main" tabIndex={0} aria-label="Deck" className="flex-1 md:min-h-0 md:overflow-y-auto md:overflow-x-hidden scroll-pane focus-visible:outline-offset-[-2px]">{children}</main>
+        <main id="main" tabIndex={0} aria-label="Deck" className="flex-1 max-md:overflow-x-clip md:min-h-0 md:overflow-y-auto md:overflow-x-hidden scroll-pane focus-visible:outline-offset-[-2px]">{children}</main>
       </div>
     </div>
   );

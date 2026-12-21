@@ -65,6 +65,7 @@ body::before {
 }
 
 /* Rendered markdown (components/Markdown.tsx) */
+.qm-md { overflow-wrap: break-word; }
 .qm-md > :first-child { margin-top: 0; }
 .qm-md > :last-child { margin-bottom: 0; }
 .qm-md p, .qm-md ul, .qm-md ol, .qm-md pre, .qm-md blockquote, .qm-md table { margin: 0.6em 0; }
