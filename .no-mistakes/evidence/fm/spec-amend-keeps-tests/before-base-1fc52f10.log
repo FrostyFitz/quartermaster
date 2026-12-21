@@ -1,0 +1,35 @@
+$ fm-spec.sh tests demo tests/t01.test tests/t02.test tests/t03.test tests/t04.test tests/t05.test tests/t06.test tests/t07.test tests/t08.test tests/t09.test tests/t10.test tests/t11.test tests/t12.test tests/old/x.test
+recorded 13 test file(s)
+[exit 0]
+$ fm-spec.sh request demo --tests
+demo-tests-approval
+awaiting approval: demo-tests-approval
+[exit 0]
+closed: demo-tests-approval
+answers: closed=1 skipped=0
+$ fm-spec.sh verify-tests demo
+ok: 13 approved test file(s) unchanged at HEAD
+[exit 0]
+RECORDED 13 files: tests/old/x.test tests/t01.test tests/t02.test tests/t03.test tests/t04.test tests/t05.test tests/t06.test tests/t07.test tests/t08.test tests/t09.test tests/t10.test tests/t11.test tests/t12.test
+== two single-file amends (issue #134)
+$ fm-spec.sh tests demo --amend owner OKd t01 tests/t01.test
+re-recorded 1 approved test file(s), amendment logged: owner OKd t01
+[exit 0]
+RECORDED 1 files: tests/t01.test
+$ fm-spec.sh tests demo --amend owner OKd t02 tests/t02.test
+re-recorded 1 approved test file(s), amendment logged: owner OKd t02
+[exit 0]
+RECORDED 1 files: tests/t02.test
+$ fm-spec.sh verify-tests demo
+ok: 1 approved test file(s) unchanged at HEAD
+amended with the owner's OK: owner OKd t01 (2026-12-21T23:54:15Z)
+amended with the owner's OK: owner OKd t02 (2026-12-21T23:54:16Z)
+[exit 0]
+== then an untouched approved test is weakened
+$ fm-spec.sh verify-tests demo
+ok: 1 approved test file(s) unchanged at HEAD
+amended with the owner's OK: owner OKd t01 (2026-12-21T23:54:15Z)
+amended with the owner's OK: owner OKd t02 (2026-12-21T23:54:16Z)
+[exit 0]
+== done: gate
+done: ACCEPTED

@@ -1,0 +1,83 @@
+GNU bash, version 3.2.57(1)-release (x86_64-unknown-linux-gnu)
+$ fm-spec.sh tests demo tests/t01.test tests/t02.test tests/t03.test tests/t04.test tests/t05.test tests/t06.test tests/t07.test tests/t08.test tests/t09.test tests/t10.test tests/t11.test tests/t12.test tests/old/x.test
+recorded 13 test file(s)
+[exit 0]
+$ fm-spec.sh request demo --tests
+demo-tests-approval
+awaiting approval: demo-tests-approval
+[exit 0]
+closed: demo-tests-approval
+answers: closed=1 skipped=0
+$ fm-spec.sh verify-tests demo
+ok: 13 approved test file(s) unchanged at HEAD
+[exit 0]
+RECORDED 13 files: tests/old/x.test tests/t01.test tests/t02.test tests/t03.test tests/t04.test tests/t05.test tests/t06.test tests/t07.test tests/t08.test tests/t09.test tests/t10.test tests/t11.test tests/t12.test
+== refusals (spec.json hash before: baf940fa8e3a)
+$ fm-spec.sh tests demo --drop tests/t01.test tests/t02.test
+fm-spec: --drop only goes with --amend <why>: nothing is dropped from the approved tests without the owner's OK
+[exit 1]
+$ fm-spec.sh tests demo tests/t01.test
+fm-spec: the owner approved these tests; changing one needs the owner's OK first (needs-decision keyed test-change, then --amend <why>)
+[exit 1]
+$ fm-spec.sh tests demo --amend x --drop tests/nope.test
+fm-spec: --drop tests/nope.test: not a recorded approved test
+[exit 1]
+$ fm-spec.sh tests demo --amend x --drop
+fm-spec: --drop needs a test file
+[exit 1]
+$ fm-spec.sh tests demo --amend x --drop tests/t01.test --drop tests/t02.test --drop tests/t03.test --drop tests/t04.test --drop tests/t05.test --drop tests/t06.test --drop tests/t07.test --drop tests/t08.test --drop tests/t09.test --drop tests/t10.test --drop tests/t11.test --drop tests/t12.test --drop tests/old/x.test
+fm-spec: that amendment would leave no approved tests recorded
+[exit 1]
+$ fm-spec.sh tests demo --amend x
+fm-spec: usage: fm-spec.sh tests <task-id> [--amend <why> [--drop <test-file>]...] <test-file>...
+[exit 1]
+$ fm-spec.sh tests demo --amend x tests/t01.test tests/gone.test
+fm-spec: tests/gone.test is not committed: commit the tests, then record them
+[exit 1]
+$ fm-spec.sh tests demo --amend x tests/t03.test
+fm-spec: tests/t03.test has uncommitted changes: commit the tests, then record them
+[exit 1]
+$ fm-spec.sh tests demo --amend x tests/t05.test
+fm-spec: tests/t05.test is not committed: commit the tests, then record them
+[exit 1]
+spec.json hash after refusals: baf940fa8e3a
+RECORDED 13 files: tests/old/x.test tests/t01.test tests/t02.test tests/t03.test tests/t04.test tests/t05.test tests/t06.test tests/t07.test tests/t08.test tests/t09.test tests/t10.test tests/t11.test tests/t12.test
+== removed test is still enforced until dropped
+$ fm-spec.sh verify-tests demo
+fm-spec: approved test tests/t05.test is missing at HEAD
+fm-spec: approved tests must not be changed to make them pass; ask the owner (needs-decision keyed test-change) and, once they agree, tests --amend <why>
+[exit 1]
+$ fm-spec.sh tests demo --amend owner retired t05 --drop tests/t05.test
+amended 0 approved test file(s), dropped 1, others kept; amendment logged: owner retired t05
+[exit 0]
+RECORDED 12 files: tests/old/x.test tests/t01.test tests/t02.test tests/t03.test tests/t04.test tests/t06.test tests/t07.test tests/t08.test tests/t09.test tests/t10.test tests/t11.test tests/t12.test
+$ fm-spec.sh verify-tests demo
+ok: 12 approved test file(s) unchanged at HEAD
+amended with the owner's OK: owner retired t05 (2026-12-21T23:57:29Z); dropped: tests/t05.test
+[exit 0]
+== drop from a subdirectory after the whole test directory was deleted, plus add a new file
+$ fm-spec.sh tests demo --amend owner swapped old/x for new --drop ../tests/old/x.test ../tests/new.test
+amended 1 approved test file(s), dropped 1, others kept; amendment logged: owner swapped old/x for new
+[exit 0]
+RECORDED 12 files: tests/new.test tests/t01.test tests/t02.test tests/t03.test tests/t04.test tests/t06.test tests/t07.test tests/t08.test tests/t09.test tests/t10.test tests/t11.test tests/t12.test
+$ fm-spec.sh verify-tests demo
+ok: 12 approved test file(s) unchanged at HEAD
+amended with the owner's OK: owner retired t05 (2026-12-21T23:57:29Z); dropped: tests/t05.test
+amended with the owner's OK: owner swapped old/x for new (2026-12-21T23:57:31Z); dropped: tests/old/x.test
+[exit 0]
+[
+ {
+  "at": "2026-12-21T23:57:29Z",
+  "why": "owner retired t05",
+  "dropped": [
+   "tests/t05.test"
+  ]
+ },
+ {
+  "at": "2026-12-21T23:57:31Z",
+  "why": "owner swapped old/x for new",
+  "dropped": [
+   "tests/old/x.test"
+  ]
+ }
+]
