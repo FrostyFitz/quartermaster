@@ -59,6 +59,7 @@ Otherwise, once approval arrives, write only the unit tests `testing.md` promise
   A failing approved test means the code is wrong, until the owner says otherwise.
 - When an approved test really is wrong or must change, stop: append `needs-decision [at=<epoch>] [key=test-change]:` naming the test and why, and wait for the owner's answer through Quartermaster.
   Only after a steer that carries the owner's OK, change the test, commit it, and run `fm-spec.sh tests <task-id> --amend "<why, in the owner's words>" <test-file>...`; the amendment is logged in `spec.json`.
+  An amend keeps every approved test it does not name; to retire one the owner agreed to drop, add `--drop <test-file>` (repeatable).
 - New tests beyond the approved ones are fine; they are not locked until you record them.
 - Run `fm-spec.sh verify-tests <task-id>` before reporting done and after every no-mistakes round.
   It exits non-zero and names each approved test file that changed or vanished.

@@ -43,7 +43,7 @@ The worker never weakens, deletes, skips or rewrites one to make it pass; a fail
 When one must change, the worker reports `needs-decision` keyed `test-change`, Quartermaster runs `fm-spec.sh request <task-id> --test-change --reason "<plain words>"`, which holds `<task-id>-test-change` with `Allow` and `Show me first` buttons (the reason is Quartermaster's, never the worker's raw text), and only after the captain agrees does the worker change the test and record it again with `fm-spec.sh tests <task-id> --amend "<why>" <test-file>...`.
 An amend merges: the named files get their new blobs (or are added) and every other approved test stays recorded, so naming only the changed file is safe.
 To retire an approved test, add `--drop <test-file>` (repeatable, only with `--amend`); it must name a recorded test and the record may not end up empty.
-The amendment is logged in `tests.amendments` (with the dropped files, if any) and shown on the Spec page, and Quartermaster says so when it reports the PR ready.
+The amendment is logged in `tests.amendments` and its reason is shown on the Spec page; any dropped files are listed in `spec.json` and in the `verify-tests` output (not on the Spec page), and Quartermaster says so when it reports the PR ready.
 
 `fm-spec.sh verify-tests <task-id>` compares each recorded file's committed content at `HEAD` with what the owner approved, naming each one that changed or vanished.
 It also fails when tests are required but were never recorded, never put to the owner, still waiting for approval, or closed without `Approve tests`.

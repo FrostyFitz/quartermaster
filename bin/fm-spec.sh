@@ -613,7 +613,7 @@ PY
         *) files+=("$1"); shift ;;
       esac
     done
-    [ -z "${drops[*]}" ] || [ -n "$amend" ] || die "--drop only goes with --amend <why>: nothing is dropped from the approved tests without the owner's OK"
+    [ "${#drops[@]}" -eq 0 ] || [ -n "$amend" ] || die "--drop only goes with --amend <why>: nothing is dropped from the approved tests without the owner's OK"
     [ "${#files[@]}" -gt 0 ] || [ "${#drops[@]}" -gt 0 ] || die "usage: fm-spec.sh tests <task-id> [--amend <why> [--drop <test-file>]...] <test-file>..."
     [ "$(testing_state)" = yes ] || die "this spec's unit-testing section does not call for tests ($(testing_state)); nothing to record"
     [ -s "$dir/test-report.md" ] || die "write test-report.md first: the tests, the file each is in, and what each proves"
@@ -629,7 +629,7 @@ PY
     [ "$locked" = 0 ] || [ -n "$amend" ] || die "the owner approved these tests; changing one needs the owner's OK first (needs-decision keyed test-change, then --amend <why>)"
     [ -z "$amend" ] || [ "$locked" = 1 ] || die "--amend is only for tests the owner already approved"
     pairs=()
-    for f in "${files[@]}"; do
+    for f in ${files[@]+"${files[@]}"}; do
       abs=$(realpath -- "$f" 2>/dev/null) || die "no such file: $f"
       top=$(git -C "$(dirname "$abs")" rev-parse --show-toplevel 2>/dev/null) || die "$f is not in a git repository"
       rel=${abs#"$top"/}
@@ -638,11 +638,14 @@ PY
       pairs+=("$rel" "$blob")
     done
     dropped=()
-    for f in "${drops[@]}"; do
-      abs=$(realpath -m -- "$f"); top=$(git -C "$(dirname "$abs")" rev-parse --show-toplevel 2>/dev/null) || top=$PWD
+    for f in ${drops[@]+"${drops[@]}"}; do
+      abs=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$f")
+      at=$(dirname "$abs")
+      while [ ! -d "$at" ]; do at=$(dirname "$at"); done
+      top=$(git -C "$at" rev-parse --show-toplevel 2>/dev/null) || die "$f is not in a git repository"
       dropped+=("${abs#"$top"/}")
     done
-    python3 - "$dir/spec.json" "$amend" "${#dropped[@]}" "${dropped[@]}" "${pairs[@]}" <<'PY'
+    python3 - "$dir/spec.json" "$amend" "${#dropped[@]}" ${dropped[@]+"${dropped[@]}"} ${pairs[@]+"${pairs[@]}"} <<'PY'
 import datetime, json, os, sys
 f, why, nd, *rest = sys.argv[1:]
 nd = int(nd)
@@ -717,7 +720,7 @@ PY
     done < <(recorded_tests blobs)
     [ "$bad" = 0 ] || die "approved tests must not be changed to make them pass; ask the owner (needs-decision keyed test-change) and, once they agree, tests --amend <why>"
     echo "ok: $(recorded_tests | wc -l | tr -d ' ') approved test file(s) unchanged at $ref"
-    python3 -c 'import json,sys; [print("amended with the owner'"'"'s OK: " + a["why"] + " (" + a["at"] + ")") for a in json.load(open(sys.argv[1])).get("tests",{}).get("amendments",[])]' "$dir/spec.json"
+    python3 -c 'import json,sys; [print("amended with the owner'"'"'s OK: " + a["why"] + " (" + a["at"] + ")" + ("; dropped: " + ", ".join(a["dropped"]) if a.get("dropped") else "")) for a in json.load(open(sys.argv[1])).get("tests",{}).get("amendments",[])]' "$dir/spec.json"
     ;;
   *) die "unknown command: $cmd" ;;
 esac
