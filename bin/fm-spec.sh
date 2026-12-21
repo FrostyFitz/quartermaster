@@ -18,7 +18,7 @@
 #   fm-spec.sh comment <task-id>                                                  (worker)
 #   fm-spec.sh outdate <task-id>                                                  (worker)
 #   fm-spec.sh request <task-id> [--tests | --test-change --reason <text>]        (supervisor)
-#   fm-spec.sh tests <task-id> [--amend <why>] <test-file>...                     (worker)
+#   fm-spec.sh tests <task-id> [--amend <why> [--drop <test-file>]...] <test-file>...   (worker)
 #   fm-spec.sh verify-tests <task-id> [--if-spec] [--repo <dir>] [--ref <ref>]    (worker, supervisor)
 #   fm-spec.sh repo [<project>]                                                   (anyone)
 #   fm-spec.sh publish <task-id>                                                  (worker, deck)
@@ -83,7 +83,7 @@
 # hash in spec.json; `comment` posts the report and `request --tests` holds "<task-id>-tests-approval"
 # with an "Approve tests" button. Once that hold has closed with that answer (any other close, such as
 # Drop or a reply asking for changes, is not an approval) the recorded hashes are the approved tests: `tests` refuses to re-record without --amend (the owner's OK, with the reason, which is
-# logged in spec.json), and `verify-tests` fails when a recorded file is changed or missing at the
+# logged in spec.json; an amend MERGES: the files it names get their new blobs or are added, every other approved file stays recorded, and only --drop <file>, repeatable and recorded with the reason, removes one, never emptying the record), and `verify-tests` fails when a recorded file is changed or missing at the
 # ref (default HEAD) in the repo (default the current directory; --if-spec passes a task with no
 # spec), or when the spec needs tests that
 # were never recorded and approved. bin/fm-dod-lib.sh runs it before accepting a ship `done:`.
@@ -604,15 +604,17 @@ PY
     ;;
   tests)
     need_spec
-    amend="" files=()
+    amend="" files=() drops=()
     while [ "$#" -gt 0 ]; do
       case "$1" in
         --amend) [ "$#" -ge 2 ] || die "--amend needs the reason"; amend=$2; shift 2 ;;
+        --drop) [ "$#" -ge 2 ] || die "--drop needs a test file"; drops+=("$2"); shift 2 ;;
         -*) die "unknown option: $1" ;;
         *) files+=("$1"); shift ;;
       esac
     done
-    [ "${#files[@]}" -gt 0 ] || die "usage: fm-spec.sh tests <task-id> [--amend <why>] <test-file>..."
+    [ -z "${drops[*]}" ] || [ -n "$amend" ] || die "--drop only goes with --amend <why>: nothing is dropped from the approved tests without the owner's OK"
+    [ "${#files[@]}" -gt 0 ] || [ "${#drops[@]}" -gt 0 ] || die "usage: fm-spec.sh tests <task-id> [--amend <why> [--drop <test-file>]...] <test-file>..."
     [ "$(testing_state)" = yes ] || die "this spec's unit-testing section does not call for tests ($(testing_state)); nothing to record"
     [ -s "$dir/test-report.md" ] || die "write test-report.md first: the tests, the file each is in, and what each proves"
     ! grep -q 'TODO(spec)' "$dir/test-report.md" || die "test-report.md still has TODO(spec) markers"
@@ -635,24 +637,47 @@ PY
       git -C "$top" diff --quiet HEAD -- "$rel" || die "$rel has uncommitted changes: commit the tests, then record them"
       pairs+=("$rel" "$blob")
     done
-    python3 - "$dir/spec.json" "$amend" "${pairs[@]}" <<'PY'
+    dropped=()
+    for f in "${drops[@]}"; do
+      abs=$(realpath -m -- "$f"); top=$(git -C "$(dirname "$abs")" rev-parse --show-toplevel 2>/dev/null) || top=$PWD
+      dropped+=("${abs#"$top"/}")
+    done
+    python3 - "$dir/spec.json" "$amend" "${#dropped[@]}" "${dropped[@]}" "${pairs[@]}" <<'PY'
 import datetime, json, os, sys
-f, why, *flat = sys.argv[1:]
+f, why, nd, *rest = sys.argv[1:]
+nd = int(nd)
+drops, flat = rest[:nd], rest[nd:]
 d = json.load(open(f))
 now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 t = d.get("tests") or {}
-t["files"] = dict(zip(flat[0::2], flat[1::2]))
+new = dict(zip(flat[0::2], flat[1::2]))
+if why:
+    # An amendment merges: named files get their new blobs, every other approved file stays, only --drop removes one.
+    merged = dict(t.get("files") or {})
+    for p in drops:
+        if p not in merged:
+            sys.exit("fm-spec: --drop %s: not a recorded approved test" % p)
+        del merged[p]
+    merged.update(new)
+    if not merged:
+        sys.exit("fm-spec: that amendment would leave no approved tests recorded")
+    t["files"] = merged
+else:
+    t["files"] = new
 t["recorded"] = now
 t.setdefault("amendments", [])
 if why:
-    t["amendments"].append({"at": now, "why": why})
+    entry = {"at": now, "why": why}
+    if drops:
+        entry["dropped"] = drops
+    t["amendments"].append(entry)
 d["tests"] = t
 with open(f + ".tmp", "w") as out:
     json.dump(d, out, indent=2)
     out.write("\n")
 os.replace(f + ".tmp", f)
 PY
-    if [ -n "$amend" ]; then echo "re-recorded ${#files[@]} approved test file(s), amendment logged: $amend"; else echo "recorded ${#files[@]} test file(s)"; fi
+    if [ -n "$amend" ]; then echo "amended ${#files[@]} approved test file(s), dropped ${#dropped[@]}, others kept; amendment logged: $amend"; else echo "recorded ${#files[@]} test file(s)"; fi
     ;;
   verify-tests)
     repo=. ref=HEAD if_spec=0
