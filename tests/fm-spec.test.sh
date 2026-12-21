@@ -592,3 +592,109 @@ msg=$(outdate 2>&1) || fail "outdate failed for a project with no issue tracker"
 spec issue demo-task https://github.com/acme/alpha/issues/1 >/dev/null
 spec comment demo-task 2>&1 >/dev/null | grep -q 'issue comment 1 .*&& .*fm-spec.sh outdate demo-task' || fail "the posting command does not end with outdate"
 pass "fm-spec.sh outdate does nothing off GitHub, and comment's posting command runs it"
+
+# --- external spec tools (issue 132) ---------------------------------------------------------
+CFG="$HOME_DIR/config"
+PROJ="$TMP_ROOT/toolrepo"
+TDIR="$HOME_DIR/data/tool-task/spec"
+mkdir -p "$CFG/spec-tools" "$PROJ/feat"
+git init -q "$PROJ" && git -C "$PROJ" config user.email t@example.com && git -C "$PROJ" config user.name t
+printf -- '- toolproj [no-mistakes spec-tool=mini] - a project\n- plainproj [no-mistakes spec-tool=none] - another\n- openproj [no-mistakes] - third\n' >"$HOME_DIR/data/projects.md"
+decl() { cat >"$CFG/spec-tools/mini.json"; }
+decl <<'JSON'
+{"name":"mini","skills":[{"id":"specify","run":"mini-specify","produces":"feat/spec.md"}],"locate":"echo feat","spec_files":["spec.md","plan.md"],"approval_covers":["spec.md"],"checks":{"before_approval":[{"name":"lint","command":"test -s feat/spec.md"}],"after_build":[{"name":"conv","command":"echo converged-ok"}]}}
+JSON
+
+[ -z "$(spec tool openproj)" ] || fail "tool printed a tool for a project with no setting"
+[ "$(spec tool toolproj)" = mini ] || fail "tool did not resolve the registry token"
+[ -z "$(spec tool plainproj)" ] || fail "spec-tool=none did not keep the built-in format"
+printf '# default\nother\n' >"$CFG/spec-tool"
+[ "$(spec tool openproj)" = other ] || fail "tool did not fall back to config/spec-tool"
+[ "$(spec tool toolproj)" = mini ] || fail "the registry token did not beat config/spec-tool"
+[ -z "$(spec tool plainproj)" ] || fail "none did not beat config/spec-tool"
+rm "$CFG/spec-tool"
+pass "fm-spec.sh tool resolves the registry token over the home default, honours none, and prints nothing when unset"
+
+msg=$(spec adopt tool-task --repo "$PROJ" 2>&1) && fail "adopt ran with no spec"
+printf 'not json' >"$CFG/spec-tools/mini.json"
+msg=$(spec init tool-task --title "Tooled" --project toolproj 2>&1) && fail "init accepted a malformed declaration"
+printf '%s' "$msg" | grep -q 'spec-tools/mini.json' || fail "a malformed declaration did not name its file: $msg"
+rm "$CFG/spec-tools/mini.json"
+msg=$(spec init tool-task --title "Tooled" --project toolproj 2>&1) && fail "init accepted a missing declaration"
+printf '%s' "$msg" | grep -q 'spec-tools/mini.json' || fail "a missing declaration did not name its file: $msg"
+decl <<'JSON'
+{"name":"mini","skills":[{"id":"specify","run":"mini-specify","produces":"feat/spec.md"}],"locate":"echo feat","spec_files":["spec.md","plan.md"],"approval_covers":["spec.md"],"checks":{"before_approval":[{"name":"lint","command":"test -s feat/spec.md"}],"after_build":[{"name":"conv","command":"echo converged-ok"}]}}
+JSON
+[ ! -e "$TDIR" ] || fail "a refused init left a spec behind"
+pass "fm-spec.sh refuses a malformed or missing declaration, naming the file, with no fallback"
+
+spec init tool-task --title "Tooled" --project toolproj >/dev/null || fail "init failed with a tool set"
+grep -q 'mini-specify' "$TDIR"/*.md || fail "init did not put the declared step in the worker's instructions"
+grep -q 'needs-decision' "$TDIR"/*.md || fail "the tool instructions do not route the tool's questions through needs-decision"
+printf 'The thing.\n' >"$TDIR/testing.md"
+scene "$(box a 0 App)" >"$TDIR/architecture.excalidraw"
+scene "$(box p 0 Prog)" >"$TDIR/program.excalidraw"
+spec issue tool-task https://github.com/acme/alpha/issues/2 >/dev/null
+spec check tool-task --repo "$PROJ" >/dev/null 2>&1 && fail "check passed a tool spec that was never adopted"
+pass "fm-spec.sh init writes the declared steps, and check needs the tool's files adopted"
+
+printf 'spec body\n' >"$PROJ/feat/spec.md"; printf 'plan body\n' >"$PROJ/feat/plan.md"
+spec adopt tool-task --repo "$PROJ" >/dev/null 2>&1 && fail "adopt took uncommitted files"
+git -C "$PROJ" add . && git -C "$PROJ" commit -qm spec
+spec adopt tool-task --repo "$PROJ" >/dev/null || fail "adopt failed on committed files"
+[ "$(cat "$TDIR/tool/feat/spec.md")" = "spec body" ] || fail "adopt did not copy the covered file"
+grep -q "$(git -C "$PROJ" rev-parse HEAD:feat/spec.md)" "$TDIR/spec.json" || fail "adopt did not record the committed blob id"
+printf 'dirty\n' >>"$PROJ/feat/spec.md"
+spec adopt tool-task --repo "$PROJ" >/dev/null 2>&1 && fail "adopt took a modified file"
+git -C "$PROJ" checkout -q feat/spec.md
+pass "fm-spec.sh adopt copies the covered files one way and records committed blob ids, refusing uncommitted ones"
+
+spec check tool-task --repo "$PROJ" >/dev/null || fail "check refused an adopted, passing tool spec"
+git -C "$PROJ" mv feat/spec.md feat/spec.old && git -C "$PROJ" commit -qm mv
+out=$(spec check tool-task --repo "$PROJ" 2>&1) && fail "check passed with a failing before_approval command"
+printf '%s' "$out" | grep -q lint || fail "the failing check's name was not shown: $out"
+spec check tool-task --repo "$PROJ" >/dev/null 2>&1 && fail "second failing pass was accepted"
+spec check tool-task --repo "$PROJ" >/dev/null 2>&1 && fail "third failing pass was accepted"
+out=$(spec check tool-task --repo "$PROJ" 2>&1) && fail "fourth pass was accepted"
+printf '%s' "$out" | grep -qi 'three passes' || fail "the fourth pass did not stop with the three-pass cap: $out"
+git -C "$PROJ" reset -q --hard HEAD~1
+pass "fm-spec.sh check refuses a failing command check, shows it, and stops revising after three passes"
+
+spec adopt tool-task --repo "$PROJ" >/dev/null
+tspec request tool-task --repo "$PROJ" >/dev/null || fail "request refused an adopted spec"
+grep -q 'tool-task-spec-approval' "$HOLD_LOG" || fail "request did not hold the approval"
+printf 'changed\n' >>"$PROJ/feat/spec.md"; git -C "$PROJ" commit -qam edit
+rm -f "$HOLD_STATE/tool-task-spec-approval"
+tspec request tool-task --repo "$PROJ" >/dev/null 2>&1 && fail "request passed a covered file that differs from the adopted blob"
+pass "fm-spec.sh request refuses a covered file that differs from the adopted revision"
+
+out=$(spec check-build tool-task --repo "$PROJ" 2>&1) || fail "check-build failed on a passing after_build command or a file changed after approval: $out"
+printf '%s' "$out" | grep -q 'converged-ok' || fail "check-build did not show the command's output"
+printf '%s' "$out" | grep -q 'changed after approval' || fail "check-build did not list the covered file changed after approval"
+pass "fm-spec.sh check-build runs after_build and lists a file changed after approval without failing"
+
+# publish against a local bare repository standing in for the specs repository.
+BARE="$TMP_ROOT/specs-origin.git"
+git init -q --bare -b main "$BARE"
+SEED="$TMP_ROOT/specs-seed"
+git init -q -b main "$SEED" && git -C "$SEED" config user.email t@example.com && git -C "$SEED" config user.name t
+printf 'specs\n' >"$SEED/README.md" && git -C "$SEED" add . && git -C "$SEED" commit -qm seed && git -C "$SEED" push -q "$BARE" main
+git -C "$BARE" symbolic-ref HEAD refs/heads/main
+SPECS_STUB="$TMP_ROOT/specs-bin"
+mkdir -p "$SPECS_STUB"
+cat >"$SPECS_STUB/gh" <<STUB
+#!/usr/bin/env bash
+case "\$1 \$2" in
+  "auth status") exit 0 ;;
+  "repo clone") git clone -q "$BARE" "\$4" && git -C "\$4" remote set-head origin main >/dev/null; exit \$? ;;
+  "pr create") echo https://github.com/acme/specs/pull/9; exit 0 ;;
+  "pr view") echo OPEN; exit 0 ;;
+esac
+exit 0
+STUB
+chmod +x "$SPECS_STUB/gh"
+printf -- '- toolproj [no-mistakes spec-tool=mini specs=acme/specs] - a project\n- plainproj [no-mistakes spec-tool=none] - another\n- openproj [no-mistakes] - third\n' >"$HOME_DIR/data/projects.md"
+spec adopt tool-task --repo "$PROJ" >/dev/null
+out=$(PATH="$SPECS_STUB:$PATH" spec publish tool-task 2>&1) || fail "publish failed for a tool spec: $out"
+git -C "$BARE" show spec/tool-task:toolproj/tool-task/tool/feat/spec.md >/dev/null 2>&1 || fail "publish did not put the covered file under <project>/<task-id>/tool/"
+pass "fm-spec.sh publish copies the covered files under <project>/<task-id>/tool/"

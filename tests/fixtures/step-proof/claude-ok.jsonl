@@ -1,0 +1,2 @@
+{"type":"assistant","version":"2.1.0","timestamp":"2026-01-01T10:00:00Z","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"mini-specify"}}]}}
+{"type":"assistant","version":"2.1.0","timestamp":"2026-01-01T10:05:00Z","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"mini-plan"}}]}}
