@@ -73,7 +73,30 @@ fm_tasks_axi_compatible() {
   return 1
 }
 
+# The verdict is also kept on disk, keyed by the binary's path, size and mtime and by the floor, so a
+# process that finds the same binary reads one line instead of running three tasks-axi calls; an install,
+# upgrade or floor change misses the key and re-probes. An unreadable or unwritable cache just probes.
+fm_tasks_axi_compat_key() {
+  local bin
+  bin=$(command -v tasks-axi 2>/dev/null) || return 1
+  printf '%s %s %s\n' "$bin" "$(stat -L -c '%s %Y' "$bin" 2>/dev/null)" "$FM_TASKS_AXI_MIN"
+}
+
 fm_tasks_axi_compatible_probe() {
+  local key cache verdict
+  cache=${FM_TASKS_AXI_COMPAT_CACHE:-${XDG_CACHE_HOME:-${HOME:-/nonexistent}/.cache}/quartermaster/tasks-axi-compat}
+  if key=$(fm_tasks_axi_compat_key); then
+    grep -q -F -x -e "1 $key" -- "$cache" 2>/dev/null && return 0
+    grep -q -F -x -e "0 $key" -- "$cache" 2>/dev/null && return 1
+    if fm_tasks_axi_compatible_probe_uncached; then verdict=1; else verdict=0; fi
+    { mkdir -p "$(dirname "$cache")" && printf '%s %s\n' "$verdict" "$key" > "$cache.$$" && mv "$cache.$$" "$cache"; } 2>/dev/null || rm -f "$cache.$$" 2>/dev/null
+    [ "$verdict" = 1 ]
+    return $?
+  fi
+  fm_tasks_axi_compatible_probe_uncached
+}
+
+fm_tasks_axi_compatible_probe_uncached() {
   local parts major minor patch extra
   local min_major min_minor min_patch min_extra
   parts=$(fm_tasks_axi_version_parts) || return 1

@@ -123,6 +123,7 @@ export async function postReviewComment(github, t, text, on) {
 export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNote, holds, notifyDecision }) {
   const github = createGithub({ exec, env: liveEnv });
   const setting = (name, fallback) => Number(env[name] ?? process.env[name] ?? fallback);
+  const APPROVED_TTL = setting('DECK_SPEC_APPROVED_TTL_MS', 5_000); // how long one hold-state answer is reused
   const REVIEW_TTL = setting('DECK_SPEC_REVIEW_TTL_MS', 20_000); // how long one read of the PR is reused
   const SYNC_WAIT = Math.max(250, setting('DECK_SPEC_SYNC_MS', 15_000)); // edits settle this long (at least a quarter second, so a burst of saves is one push) before they reach the PR
   const dataDir = env.FM_DATA_OVERRIDE ?? process.env.FM_DATA_OVERRIDE ?? join(home, 'data');
@@ -197,12 +198,26 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     return s === 'open' ? 'awaiting' : s === 'closed' ? 'approved' : 'draft';
   }
 
+  // One hold-state process chain per hold per interval: concurrent requests join the run in flight, and a
+  // good answer is reused until it ages out. A failed run is never cached, so the next request retries it.
+  const approvedCache = new Map(); // hold -> { at, value }
+  const approvedInflight = new Map(); // hold -> Promise<boolean>
   async function holdApproved(hold) {
-    try {
-      return (await exec(bin('fm-spec.sh'), ['hold-state', hold], { env, timeout: 20_000 })).trim() === 'approved';
-    } catch {
-      return false; // unreadable: never show unapproved tests as approved
-    }
+    const hit = approvedCache.get(hold);
+    if (hit && Date.now() - hit.at < APPROVED_TTL) return hit.value;
+    if (approvedInflight.has(hold)) return approvedInflight.get(hold);
+    const p = (async () => {
+      try {
+        const value = (await exec(bin('fm-spec.sh'), ['hold-state', hold], { env, timeout: 20_000 })).trim() === 'approved';
+        approvedCache.set(hold, { at: Date.now(), value });
+        return value;
+      } catch {
+        return false; // unreadable: never show unapproved tests as approved
+      }
+    })();
+    approvedInflight.set(hold, p);
+    p.finally(() => approvedInflight.delete(hold));
+    return p;
   }
 
   // The unit tests' own approval: na (the section says N/A), none (not posted yet), draft (posted, not requested), awaiting, approved.
