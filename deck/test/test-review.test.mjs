@@ -92,5 +92,12 @@ describe('test review and conformance review on a spec', () => {
     assert.equal(cur.testReview.state, 'ready');
     assert.match(cur.testReview.summary, /AC1 is covered/);
     assert.match(cur.testReview.full, /\| AC1 \| covered \|/);
+
+    writeFileSync(join(repo, 'a.test'), 'assert 2\n');
+    git('commit', '-qam', 'revise');
+    spec('tests', 'sso-login', join(repo, 'a.test'));
+    const stale = (await one()).testReview;
+    assert.equal(stale.state, 'stale');
+    assert.equal(stale.full, '');
   });
 });
