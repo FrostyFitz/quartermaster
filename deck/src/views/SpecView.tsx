@@ -182,7 +182,7 @@ export function SpecView({ id }: { id: string }) {
               </div>
               <Meta>Before you are asked to approve the tests, an independent reader checks that each acceptance criterion has a test that would fail without it.</Meta>
             </div>
-            <div className="space-y-1">
+            <div className="flex flex-col items-start gap-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[13px] font-medium text-text-strong">Conformance review: {item.conformance.effective} ({sourceLabel(item.conformance.source)})</span>
                 <Button variant="ghost" className="border border-border-strong" disabled={busy} onClick={() => void act('conformance', { value: item.conformance!.effective === 'on' ? 'off' : 'on', requestId: crypto.randomUUID() }, `Conformance review turned ${item.conformance!.effective === 'on' ? 'off' : 'on'}.`)}>
