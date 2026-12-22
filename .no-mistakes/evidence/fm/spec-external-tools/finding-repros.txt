@@ -1,0 +1,11 @@
+  created: /tmp/fm-lab.R7Yzn7/data/repro/spec
+  $ fm-spec.sh adopt repro   (no state/repro.meta, no --repo)
+  exit=2
+  $ fm-spec.sh adopt repro --repo .
+  adopted 1 file(s) from the mini tool (1 covered by the approval)
+  $ git status --short
+   M spec.md
+  $ fm-spec.sh request repro --repo .
+  repro-spec-approval
+  awaiting approval: repro-spec-approval
+  exit=0

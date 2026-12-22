@@ -1,0 +1,65 @@
+created: HOME/data/t/spec
+fm-spec: spec.md still has TODO(spec) markers
+rc=1
+recorded issue: https://github.com/l/d/issues/1
+ok: spec for t is ready to publish
+<!-- qm-spec:t -->
+## Spec: Plain
+
+# Plain
+
+## What changes
+done
+
+## Why
+done
+
+## Acceptance criteria
+- done
+
+## Out of scope
+- done
+
+
+## Unit testing
+
+N/A: x
+
+
+### Architecture
+
+![Architecture](./architecture.svg)
+
+### Program design
+
+![Program design](./program.svg)
+post it with: (cd HOME/data/t/spec/post && gh-axi issue comment 1 -R l/d --body-file comment.md --attach ./architecture.svg --attach ./program.svg && ROOT/bin/fm-spec.sh outdate t)
+t-spec-approval
+awaiting approval: t-spec-approval
+{
+  "schema": "qm-spec.v1",
+  "task": "t",
+  "decision": "t-spec-approval",
+  "title": "Plain",
+  "project": "plain",
+  "issue": "https://github.com/l/d/issues/1"
+}
+# Plain
+
+## What changes
+done
+
+## Why
+done
+
+## Acceptance criteria
+- done
+
+## Out of scope
+- done
+architecture.excalidraw
+post
+program.excalidraw
+spec.json
+spec.md
+testing.md
