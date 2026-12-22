@@ -559,7 +559,7 @@ fm_dod_conformance_ok() {  # <id> <head> [<worktree>]
   local out
   [ -n "$1" ] || return 0
   printf '%s' "$1" | grep -Eq '^[a-z0-9][a-z0-9._-]{0,63}$' || return 0
-  out=$("$FM_DOD_BIN/fm-spec.sh" verify-conformance "$1" --if-spec --head "${2:-}" ${3:+--repo "$3"} 2>&1) && return 0
+  out=$("$FM_DOD_BIN/fm-spec.sh" verify-conformance "$1" --if-spec ${2:+--head "$2"} ${3:+--repo "$3"} 2>&1) && return 0
   printf '%s\n' "$out" | tr '\n' ' ' | sed 's/fm-spec: //g; s/ *$//'
   printf '\n'
   return 1

@@ -17,5 +17,5 @@ You change nothing except the one report file you are told to write, and you are
 4. Write the report to the path you were given.
    Begin with a short plain-language summary: what is well covered, what is not, what you would change, and at most five tests the owner should read.
    Then one table row per item: `| AC1 | covered, partly or missing | the test file and name | why |`.
-   Every criterion must have a row; the report is refused otherwise.
+   Every criterion and mockup (`M1`, `M2`, ...) must have a row; the report is refused otherwise.
 5. Delete `test-review.working` last, and say nothing else to anyone.

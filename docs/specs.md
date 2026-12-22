@@ -110,7 +110,7 @@ Neither is the worker marking its own work, and neither approves anything for th
 
 - **Test review** (on by default when the spec has unit tests).
   Before the owner is asked to approve the tests, a read-only reviewer on a different model checks that every acceptance criterion in `spec.md` (bullets under `## Acceptance criteria`, numbered `AC1`, `AC2`, and so on) and every mockup has a test that would fail without it.
-  It writes `test-review.md`: a short summary first, then one `| ID | ... |` row per criterion.
+  It writes `test-review.md`: a short summary first, then one `| ID | ... |` row per criterion and mockup.
   The summary shows at the top of Tests built, with the worker report beneath it; Approve tests covers the review, so a review or a test change after the owner looked changes the revision they approve.
   `fm-spec.sh request --tests` waits for it (exit 4 says what to do), and tests changed after a review make it stale.
   When no reviewer can run, `fm-spec.sh review <id> test --unavailable "<why>"` records that, and the page says Not reviewed.

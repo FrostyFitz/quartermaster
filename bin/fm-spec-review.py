@@ -181,7 +181,7 @@ def record_test(a, d, task):
     if a.file:
         require_ac(a.dir)
         have = {c[0] for c in rows(a.file)}
-        missing = [i for i in ac_ids(a.dir) if i not in have]
+        missing = [i for i in ac_ids(a.dir) + mockup_ids(a.dir) if i not in have]
         if missing:
             die("the test review is an incomplete inventory: no row for %s" % ", ".join(missing))
         text = open(a.file).read()
@@ -238,7 +238,9 @@ def record_conformance(a, d, task):
             die("the conformance review is an incomplete inventory: no row for %s" % ", ".join(missing))
         text = open(a.file).read()
     else:
-        for i in ac_ids(a.dir) + mockup_ids(a.dir):
+        required = ac_ids(a.dir) + mockup_ids(a.dir)
+        items = {k: v for k, v in c.get("items", {}).items() if v["verdict"] not in CLOSED and k not in required}
+        for i in required:
             items[i] = {"verdict": "not verifiable here", "severity": "high", "files": [], "evidence": "the review could not run: %s" % a.unavailable}
         text = "Not reviewed: %s\nEvery item counts as not verifiable here.\n" % a.unavailable
     for iid, rec in d.get("as_built", {}).items():

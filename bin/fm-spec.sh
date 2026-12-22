@@ -37,8 +37,8 @@
 #   fm-spec.sh review-state <task-id>                                             (deck: JSON)
 #   fm-spec.sh grant <task-id> test|conformance                                   (supervisor, after the owner agrees to one more round)
 #   fm-spec.sh cap-choice <task-id> test|conformance accept|stop                  (supervisor, the owner's answer at a cap)
-#   fm-spec.sh verify-conformance <task-id> --head <sha> [--repo <dir>] [--if-spec]   (supervisor)
-#   fm-spec.sh as-built <task-id> [<item> accepted|deferred --note <text> [--issue <url>]]   (supervisor)
+#   fm-spec.sh verify-conformance <task-id> [--head <sha>] [--repo <dir>] [--if-spec]   (supervisor)
+#   fm-spec.sh as-built <task-id> <item> accepted|deferred --note <text> [--issue <url>]     (supervisor)
 #
 # A spec can be reviewed as a GitHub pull request in a separate specs repository (docs/specs.md).
 # repo prints the repository for a project: its `specs=<owner/repo>` token in data/projects.md,
@@ -421,9 +421,11 @@ publish() {
   dest="$clone/$(project_folder)/$id"
   rm -rf "$dest"
   mkdir -p "$dest"
-  for d in spec.md testing.md diagrams.json test-report.md test-review.md; do
+  for d in spec.md testing.md diagrams.json test-report.md; do
     [ ! -s "$dir/$d" ] || cp "$dir/$d" "$dest/$d"
   done
+  read -r rstate _ <<<"$(python3 "$REVIEW_PY" test-state "$dir")"
+  case "$rstate" in ready|unreviewed) [ ! -s "$dir/test-review.md" ] || cp "$dir/test-review.md" "$dest/test-review.md" ;; esac
   [ ! -d "$dir/tool" ] || cp -R "$dir/tool" "$dest/tool"
   while IFS=$'\t' read -r did dtitle; do
     cp "$dir/$did.excalidraw" "$dest/$did.excalidraw"
@@ -954,7 +956,6 @@ PY
     ;;
   as-built)
     need_spec
-    if [ "$#" -eq 0 ]; then [ -s "$dir/as-built.md" ] && cat "$dir/as-built.md" || echo "no differences recorded"; exit 0; fi
     item=${1:?} state=${2:?usage: fm-spec.sh as-built <task-id> <item> accepted|deferred --note <text> [--issue <url>]}
     shift 2
     case "$state" in accepted|deferred) ;; *) die "as-built state must be accepted or deferred" ;; esac
