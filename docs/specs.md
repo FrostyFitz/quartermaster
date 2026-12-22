@@ -79,6 +79,8 @@ data/<task-id>/spec/
   critique-request.json     written by the deck's Critique spec button: {requested_at, rev}
   critique.working          empty marker Quartermaster creates when it dispatches the critic; the critic deletes it
   critique.md               the critic's findings, markdown
+  tool-instructions.md      only with an external spec tool: the worker's steps, written by init
+  tool/                     only with an external spec tool: the files fm-spec.sh adopt copied
   post/                     written by fm-spec.sh comment: the SVGs and comment.md it posts
 ```
 
@@ -174,7 +176,7 @@ GitHub is the only forge supported.
   A project's registry entry overrides it with a `specs=owner/repo` token, or `specs=none` to keep that project's specs local; `bin/fm-spec.sh repo [project]` prints the repository that applies, and nothing when the spec stays local.
   Nothing is built in: an unset setting is today's local-only behaviour, and a malformed value is refused with a message naming where it was set.
 - **Publish.** `fm-spec.sh publish <task-id>` pushes the spec folder to `<project>/<task-id>/` on the branch `spec/<task-id>` of that repository and opens a pull request with `gh`, or updates the one already open with one commit per change.
-  It publishes `spec.md`, `testing.md`, `test-report.md`, `diagrams.json`, each drawing's `.excalidraw` and a rendered `.svg` so GitHub shows the picture, and never `spec.json`.
+  It publishes `spec.md`, `testing.md`, `test-report.md`, `diagrams.json`, an external spec tool's `tool/` files, each drawing's `.excalidraw` and a rendered `.svg` so GitHub shows the picture, and never `spec.json`.
   The review (repository, branch, number, URL) is recorded in `spec.json`, and the pull request is registered with `fm-contributions.sh track` so its comments and its merge reach Quartermaster like other pull request activity.
   The local copy stays authoritative: edits made on GitHub are not read back into the local files.
   A spec can opt out: `fm-spec.sh draft --local` or `fm-spec.sh local <task-id> on` keeps it local, and the deck's New spec page offers Keep this spec local whenever the project has a repository.
@@ -230,7 +232,7 @@ With nothing set, every behaviour on this page is unchanged.
   Skill checks (`checks.*.skill`) are not proof-checked.
   A runtime with no reader prints "cannot prove", and a missing, unreadable or unknown-format log leaves every step unproven; neither reads as passed.
   It shows a step ran, not that it ran well.
-  With `"proof": {"required": true}` an unproven step stops `request`.
+  With `"proof": {"required": true}` an unproven or hand-written step stops the spec's approval `request`.
 
 ### Example declarations
 
@@ -277,4 +279,4 @@ Superpowers (`obra/superpowers`) writes a design document and a plan under `docs
 
 A spec is a draft until a request exists, awaiting approval while its held task is open, and approved once that task closes.
 The deck derives the state from the hold and stores none.
-The Approve button names the revision the captain was looking at and is refused when the spec text, the unit-testing section, the order and names in `diagrams.json`, or any drawing changed since, or a drawing was added or removed, so the approval always covers what they read.
+The Approve button names the revision the captain was looking at and is refused when the spec text, an external spec tool's adopted files, the unit-testing section, the order and names in `diagrams.json`, or any drawing changed since, or a drawing was added or removed, so the approval always covers what they read.
