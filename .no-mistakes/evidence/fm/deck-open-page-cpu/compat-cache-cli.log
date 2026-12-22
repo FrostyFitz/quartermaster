@@ -1,0 +1,9 @@
+1 tool failing transiently                       rc=2 probes=1 cache=none | fm-captain-hold: compatible tasks-axi is required
+2 tool recovered (failure not remembered)        rc=1 probes=3 cache=written | 
+3 next command reuses verdict                    rc=1 probes=0 cache=written | 
+4 downgraded at same path                        rc=2 probes=1 cache=written | fm-captain-hold: compatible tasks-axi is required
+5 still old (negative never cached)              rc=2 probes=1 cache=written | fm-captain-hold: compatible tasks-axi is required
+6 upgraded                                       rc=1 probes=3 cache=written | 
+7 next command reuses verdict                    rc=1 probes=0 cache=written | 
+8 corrupt cache file                             rc=1 probes=3 cache=written | 
+9 unwritable cache location                      rc=1 probes=3 cache=written | 

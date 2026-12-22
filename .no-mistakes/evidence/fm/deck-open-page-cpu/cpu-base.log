@@ -1,0 +1,18 @@
+[base] fm-deck: running at http://127.0.0.1:4977/
+[base] no page open: 20s; hold-state runs started by this deck=0; tasks-axi calls=0 (--version/--help probes=0); deck process-tree CPU=0.0s
+[base] one Spec list tab, warm: 60s; hold-state runs started by this deck=120; tasks-axi calls=536 (--version/--help probes=360); deck process-tree CPU=83.3s
+[base] badges:
+  Feature 1 | Approved | Tests approved
+  Feature 2 | Approved | Tests approved
+  Feature 3 | Approved | Tests approved
+  Feature 4 | Approved | Tests approved
+  Feature 5 | Approved | Tests approved
+  Feature 6 | Approved | Tests approved
+  Feature 7 | Approved | Tests approved
+  Feature 8 | Approved | Tests approved
+  Feature 9 | Approved | Tests being written
+  Feature 10 | Approved | Tests being written
+  Feature 11 | Approved | Tests waiting for your approval
+  Feature 12 | Approved | Tests waiting for your approval
+[base] list + two Spec detail tabs: 60s; hold-state runs started by this deck=420; tasks-axi calls=1850 (--version/--help probes=1260); deck process-tree CPU=302.4s
+[base] fm-deck: stopped

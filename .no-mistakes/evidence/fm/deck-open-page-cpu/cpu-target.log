@@ -1,0 +1,64 @@
+[target] fm-deck: running at http://127.0.0.1:4977/
+[target] no page open: 20s; hold-state runs started by this deck=0; tasks-axi calls=0 (--version/--help probes=0); deck process-tree CPU=0.0s
+[target] one Spec list tab, warm: 60s; hold-state runs started by this deck=0; tasks-axi calls=6 (--version/--help probes=0); deck process-tree CPU=2.2s
+[target] badges:
+  Feature 1 | Approved | Tests approved
+  Feature 2 | Approved | Tests approved
+  Feature 3 | Approved | Tests approved
+  Feature 4 | Approved | Tests approved
+  Feature 5 | Approved | Tests approved
+  Feature 6 | Approved | Tests approved
+  Feature 7 | Approved | Tests approved
+  Feature 8 | Approved | Tests approved
+  Feature 9 | Approved | Tests being written
+  Feature 10 | Approved | Tests being written
+  Feature 11 | Approved | Tests waiting for your approval
+  Feature 12 | Approved | Tests waiting for your approval
+[target] list + two Spec detail tabs: 60s; hold-state runs started by this deck=0; tasks-axi calls=22 (--version/--help probes=0); deck process-tree CPU=5.0s
+[target] feat-11 approved by clicking in the UI; detail page showed it after 2359 ms
+[target] feat-12 before: Feature 12 | Approved | Tests waiting for your approval
+[target] feat-12 answered on the command line; open list showed it after 3833 ms, no restart
+[target] badges after:
+  Feature 1 | Approved | Tests approved
+  Feature 2 | Approved | Tests approved
+  Feature 3 | Approved | Tests approved
+  Feature 4 | Approved | Tests approved
+  Feature 5 | Approved | Tests approved
+  Feature 6 | Approved | Tests approved
+  Feature 7 | Approved | Tests approved
+  Feature 8 | Approved | Tests approved
+  Feature 9 | Approved | Tests being written
+  Feature 10 | Approved | Tests being written
+  Feature 11 | Approved | Tests approved
+  Feature 12 | Approved | Tests approved
+[target] after the answers, warm: 30s; hold-state runs started by this deck=0; tasks-axi calls=13 (--version/--help probes=0); deck process-tree CPU=2.9s
+[target] fm-deck: stopped
+[target] fm-deck: running at http://127.0.0.1:4977/
+[target] record unreadable:
+  Feature 1 | Approved | Tests approved
+  Feature 2 | Approved | Tests approved
+  Feature 3 | Approved | Tests approved
+  Feature 4 | Approved | Tests approved
+  Feature 5 | Approved | Tests approved
+  Feature 6 | Approved | Tests approved
+  Feature 7 | Approved | Tests approved
+  Feature 8 | Approved | Tests being written
+  Feature 9 | Approved | Tests being written
+  Feature 10 | Approved | Tests being written
+  Feature 11 | Approved | Tests being written
+  Feature 12 | Approved | Tests being written
+[target] record readable again; all 10 approved badges came back after 593 ms without restart
+[target] badges recovered:
+  Feature 1 | Approved | Tests approved
+  Feature 2 | Approved | Tests approved
+  Feature 3 | Approved | Tests approved
+  Feature 4 | Approved | Tests approved
+  Feature 5 | Approved | Tests approved
+  Feature 6 | Approved | Tests approved
+  Feature 7 | Approved | Tests approved
+  Feature 8 | Approved | Tests approved
+  Feature 9 | Approved | Tests being written
+  Feature 10 | Approved | Tests being written
+  Feature 11 | Approved | Tests approved
+  Feature 12 | Approved | Tests approved
+[target] fm-deck: stopped
