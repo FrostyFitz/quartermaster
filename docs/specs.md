@@ -202,6 +202,72 @@ Nothing is pushed from the viewer's home, and nobody's spec is edited from this 
 - **Approval is unchanged.** The merge is still the spec approval and stays with the owner, so a teammate's approval is advice and cannot start the owner's build.
 - **No spec repository.** The page says plainly that team reviews need one and how to set it.
 
+## External spec tools
+
+A project can name an external spec tool (speckit, Superpowers, an in-house set of skills) so its files are the spec instead of a hand-written `spec.md`.
+With nothing set, every behaviour on this page is unchanged.
+
+- **Setting.** A `spec-tool=<name>` token in the project's registry entry, else the first line of `config/spec-tool` that is not blank or a `#` comment; `spec-tool=none` keeps the built-in format for one project.
+  `bin/fm-spec.sh tool [project]` prints the tool that applies.
+- **Declaration.** `config/spec-tools/<name>.json`, private to the home and checked against [`docs/schemas/spec-tool.v1.schema.json`](schemas/spec-tool.v1.schema.json).
+  A missing or malformed file is refused with a message naming it; there is no fallback to the built-in format.
+  [`docs/configuration.md`](configuration.md#external-spec-tool-configspec-tool-and-configspec-toolsnamejson) owns the fields.
+- **Worker.** `fm-spec.sh init` writes `tool-instructions.md` from the declared steps.
+  The worker runs them in its copy, commits the files, and `fm-spec.sh adopt <task-id>` copies them one way into `data/<task-id>/spec/tool/` and records each file's committed blob id in `spec.json`.
+  `fm-spec.sh check` then runs the declared `before_approval` command checks (a nonzero exit refuses and shows its output; after three failing passes the remainder goes to the owner as one held decision), and `request` refuses a covered file that differs from the adopted blob, so the owner approves exactly the files they saw.
+  After the build, `fm-spec.sh check-build <task-id>` runs the `after_build` checks and lists a covered file changed after approval; that is reported, never blocking.
+- **Unchanged.** The unit-testing section and the tests-first, tests-approval and test-change steps, the drawings (unless the declaration sets `"drawings": "optional"`), the issue and the owner's approval hold.
+  The tool's task list is an input to `testing.md`, and the tool's own human sign-off is replaced by the deck's approval, not duplicated.
+- **Spec page.** The covered files show read-only in place of the spec pane, under the tool's `summary` output and a proof strip when declared.
+  The owner's changes are comments (Ask for changes, line comments on any covered file); the worker edits the files and adopts them again.
+  The Critique spec request names the covered files, `publish` copies them to `<project>/<task-id>/tool/` in the specs repository, and the Team reviews page lists each one.
+- **Proof.** Off unless `proof` is declared.
+  [`bin/fm-step-proof.sh`](../bin/fm-step-proof.sh) reads the runtime's own session log (a reader for claude, pinned to log format version 2) and reports each declared skill as proven (the call is logged and its `produces` file was written after it), hand-written, or unproven.
+  A runtime with no reader prints "cannot prove", and a missing, unreadable or unknown-format log leaves every step unproven; neither reads as passed.
+  It shows a step ran, not that it ran well.
+  With `"proof": {"required": true}` an unproven step stops `request`.
+
+### Example declarations
+
+Neither tool is built in; these are files a team would write.
+
+Speckit (`github/spec-kit`) writes `specs/<NNN-name>/` and records it in `.specify/feature.json`:
+
+```json
+{
+  "name": "speckit",
+  "skills": [
+    { "id": "specify", "run": "speckit-specify", "produces": "spec.md" },
+    { "id": "clarify", "run": "speckit-clarify", "when": "open questions exist" },
+    { "id": "plan", "run": "speckit-plan", "produces": "plan.md" },
+    { "id": "tasks", "run": "speckit-tasks", "produces": "tasks.md" }
+  ],
+  "locate": "jq -r .feature_directory .specify/feature.json",
+  "spec_files": ["spec.md", "plan.md", "tasks.md", "research.md", "data-model.md", "contracts/**", "checklists/**"],
+  "approval_covers": ["spec.md", "plan.md", "tasks.md"],
+  "checks": {
+    "before_approval": [{ "name": "analyze", "skill": "speckit-analyze" }],
+    "after_build": [{ "name": "converge", "skill": "speckit-converge" }]
+  },
+  "proof": { "required": false }
+}
+```
+
+Superpowers (`obra/superpowers`) writes a design document and a plan under `docs/superpowers/`, with no folder per feature, so `locate` is not needed:
+
+```json
+{
+  "name": "superpowers",
+  "skills": [
+    { "id": "design", "run": "brainstorming", "produces": "docs/superpowers/specs/*-design.md" },
+    { "id": "plan", "run": "writing-plans", "produces": "docs/superpowers/plans/*.md" }
+  ],
+  "spec_files": ["docs/superpowers/specs/*-design.md", "docs/superpowers/plans/*.md"],
+  "approval_covers": ["docs/superpowers/specs/*-design.md", "docs/superpowers/plans/*.md"],
+  "checks": { "after_build": [{ "name": "code-review", "skill": "requesting-code-review" }] }
+}
+```
+
 ## Approval
 
 A spec is a draft until a request exists, awaiting approval while its held task is open, and approved once that task closes.

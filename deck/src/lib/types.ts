@@ -315,6 +315,7 @@ export interface SpecItem extends SpecSummary {
   review: SpecReview | null; // null: this spec stays local
   critique: SpecCritique;
   files: { spec: { content: string; hash: string }; testing: { content: string; hash: string } };
+  tool: SpecTool | null; // an external spec tool's adopted files, read-only; null for the built-in format
   tests: {
     state: TestsState;
     decision: string | null;
@@ -326,6 +327,16 @@ export interface SpecItem extends SpecSummary {
   diagrams: SpecDiagram[]; // in page order
   layout: { hash: string; order: string[] }; // diagrams.json as read; a rename or reorder names its hash
   legacy: { name: string; content: string }[]; // older Mermaid diagrams, read-only
+}
+
+/** The files an external spec tool wrote, as adopted for the owner's approval (docs/specs.md "External spec tools"). */
+export interface SpecTool {
+  name: string;
+  files: { path: string; covered: boolean; text: string }[];
+  summary: string; // markdown from the tool's declared summary command, or ''
+  proof: { step: string; status: string; at: string }[] | null; // null: the tool declares no proof
+  proofRequired?: boolean;
+  toolError: string | null; // the declaration or its summary could not be read; names the file
 }
 
 /** What the deck's merge action returns: `notified` is false, with a warning, when Quartermaster could not be told. */
@@ -360,7 +371,7 @@ export interface TeamView {
   state: 'open' | 'merged' | 'closed';
   project: string | null;
   viewer: string;
-  files: { spec: { content: string }; testing: { content: string }; report: { content: string } | null };
+  files: { spec: { content: string }; testing: { content: string }; report: { content: string } | null; tool: { path: string; content: string }[] };
   drawings: { id: string; title: string; svg: string }[];
   reviewers: TeamReviewer[];
   myReview: TeamReviewer['verdict'] | null;

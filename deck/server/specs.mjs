@@ -59,9 +59,10 @@ const hashOf = (s) => createHash('sha256').update(s).digest('hex').slice(0, 12);
 export function threadsOf(id, d, files, drawings) {
   const out = [];
   const lines = { 'spec.md': files.spec.content.split('\n'), 'testing.md': files.testing.content.split('\n') };
+  for (const f of files.tool ?? []) lines[f.path] = f.content.split('\n'); // an external spec tool's covered files, as tool/<path>
   const shown = (c) => ({ author: c.who, body: c.body, at: c.at });
   for (const t of d.threads) {
-    const file = ['spec.md', 'testing.md'].find((f) => t.path?.endsWith(`/${id}/${f}`));
+    const file = Object.keys(lines).find((f) => t.path?.endsWith(`/${id}/${f}`));
     if (!file || !t.comments.length) continue;
     out.push({ id: String(t.comments[0].id), kind: 'line', file, line: t.line, quote: lines[file][t.line - 1] ?? '', resolved: t.resolved, outdated: t.outdated, comments: t.comments.map(shown) });
   }
@@ -99,7 +100,7 @@ const lineCount = (content) => (content.replace(/\n$/, '') === '' ? 0 : content.
 export async function postReviewComment(github, t, text, on) {
   const kind = on?.kind;
   if (kind === 'line') {
-    if (!['spec.md', 'testing.md'].includes(on.file)) throw new HttpError(400, 'a line comment goes on spec.md or testing.md');
+    if (typeof on.file !== 'string' || !Object.hasOwn(t.files, on.file)) throw new HttpError(400, `a line comment goes on one of: ${Object.keys(t.files).join(', ')}`);
     const n = lineCount(t.files[on.file]);
     if (!Number.isInteger(on.line) || on.line < 1 || on.line > n) throw new HttpError(400, `line ${on.line} is not in ${on.file}, which has ${n} lines`);
     await t.beforeLine?.();
@@ -345,12 +346,48 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
       .catch(() => setTimeout(() => settling.delete(id), 60_000).unref?.());
   }
 
+  // An external spec tool (docs/specs.md): the adopted files, read-only, with the optional summary and proof strip.
+  const configDir = env.FM_CONFIG_OVERRIDE ?? process.env.FM_CONFIG_OVERRIDE ?? join(home, 'config');
+  const toolCache = new Map();
+  async function toolOf(id, m) {
+    const t = m.tool;
+    if (!t?.files || !Object.keys(t.files).length) return { tool: null, hash: '' };
+    const covers = new Set(t.covers ?? []);
+    const files = [];
+    for (const path of Object.keys(t.files).sort((a, b) => covers.has(b) - covers.has(a) || (a < b ? -1 : 1))) {
+      files.push({ path, covered: covers.has(path), text: await readText(join(dir(id), 'tool', path)) });
+    }
+    const hash = hashOf(files.map((f) => f.path + f.text).join('.'));
+    const decl = join(configDir, 'spec-tools', `${t.name}.json`);
+    const key = `${id}.${hash}.${await mtime(decl)}`; // a changed declaration is read again
+    const hit = toolCache.get(key);
+    if (hit && Date.now() - hit.at < REVIEW_TTL) return { tool: { name: t.name, files, ...hit.extra }, hash };
+    const extra = { summary: '', proof: null, toolError: null };
+    try {
+      await exec(bin('fm-spec-tool.py'), ['validate', decl], { env, timeout: 10_000 });
+      const d = JSON.parse(await readFile(decl, 'utf8'));
+      if (d.summary) extra.summary = (await exec('sh', ['-c', d.summary], { env, cwd: join(dir(id), 'tool'), timeout: 20_000 })).slice(0, 20_000);
+      if (d.proof) {
+        const out = await exec(bin('fm-step-proof.sh'), ['--task', id, '--declaration', decl], { env, timeout: 20_000 });
+        extra.proof = out.split('\n').filter((l) => l.includes('\t')).map((l) => { const [step, status, at] = l.split('\t'); return { step, status, at }; });
+        if (!extra.proof.length) extra.proof = [{ step: 'all steps', status: 'cannot prove', at: '-' }];
+        extra.proofRequired = d.proof.required === true;
+      }
+    } catch (e) {
+      extra.toolError = `${decl}: ${String(e.message).replace(/^.*?fm-spec: /s, '').split('\n')[0]}`;
+    }
+    toolCache.set(key, { at: Date.now(), extra });
+    return { tool: { name: t.name, files, ...extra }, hash };
+  }
+
   async function get(id, { review = true } = {}) {
     const m = await meta(id);
     const { spec, testing, report, diagrams, legacy, layout, updated } = await readFiles(id);
     const [state, tests] = await Promise.all([stateOf(m), testsOf(m, testing, report)]);
-    const rev = hashOf([spec.hash, testing.hash, layout.hash, ...diagrams.map((d) => d.id + d.hash)].join('.'));
-    const reviewed = review ? await reviewOf(id, m, { spec, testing }, diagrams.map((d) => d.id)) : null;
+    const { tool, hash: toolHash } = await toolOf(id, m);
+    const toolFiles = (tool?.files ?? []).map((f) => ({ path: `tool/${f.path}`, content: f.text }));
+    const rev = hashOf([spec.hash, testing.hash, layout.hash, ...diagrams.map((d) => d.id + d.hash), ...(toolHash ? [toolHash] : [])].join('.'));
+    const reviewed = review ? await reviewOf(id, m, { spec, testing, tool: toolFiles }, diagrams.map((d) => d.id)) : null;
     if (reviewed?.state === 'merged' && state === 'awaiting') settleMerged(id, m);
     return {
       id,
@@ -366,6 +403,8 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
       updated,
       critique: await critiqueOf(id, rev),
       files: { spec, testing },
+      tool,
+      toolError: tool?.toolError ?? null,
       tests,
       diagrams,
       layout,
@@ -434,6 +473,7 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
       const max = drawing ? MAX_DIAGRAM : MAX_FILE;
       if (typeof content !== 'string' || Buffer.byteLength(content) > max) throw new HttpError(400, `the file must be text of at most ${max} bytes`);
       if (drawing && !isScene(content)) throw new HttpError(400, SCENE_ERROR);
+      if (name === 'spec' && (await meta(id)).tool?.files) throw new HttpError(409, 'this spec is written with an external spec tool, so its files are read-only here: ask the worker for changes and it will edit and re-adopt them');
       const file = join(dir(id), drawing ? `${name}.excalidraw` : TEXT[name]);
       if (drawing && !(await exists(file))) throw new HttpError(404, 'no such diagram');
       if (hashOf(await readText(file)) !== baseHash) throw new HttpError(409, 'this file was changed by the agent since you opened it; take its version or copy yours first');
@@ -544,10 +584,11 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     if (text.length > MAX_COMMENT) throw new HttpError(400, `the comment must be at most ${MAX_COMMENT} characters`);
     if (!m.review?.number) throw new HttpError(409, 'this spec has no review pull request yet; open the review first');
     const { spec, testing, diagrams } = await readFiles(id);
+    const { tool } = await toolOf(id, m);
     const folder = (m.project ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'unassigned'; // as fm-spec.sh project_folder
     await postReviewComment(github, {
       repo: m.review.repo, number: m.review.number, dir: `${folder}/${id}`,
-      files: { 'spec.md': spec.content, 'testing.md': testing.content }, drawings: diagrams.map((x) => x.id),
+      files: { 'spec.md': spec.content, 'testing.md': testing.content, ...Object.fromEntries((tool?.files ?? []).map((f) => [`tool/${f.path}`, f.text])) }, drawings: diagrams.map((x) => x.id),
       detail: (fresh) => pr(m, fresh), beforeLine: () => publishNow(id), // a line comment first pushes the pending edits so the line exists there
     }, text, on);
     prCache.clear();
@@ -603,6 +644,7 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
         `Critique requested for spec ${id}`,
         `The owner asked for an independent critique of the spec "${cur.title}" (project ${cur.project ?? 'unknown'}) before approving it. Advisory only: it never approves or blocks anything.`,
         `Spec folder: ${d}`,
+        ...(cur.tool ? [`This spec is written with the ${cur.tool.name} tool: read these covered files instead of spec.md: ${cur.tool.files.filter((f) => f.covered).map((f) => join(d, 'tool', f.path)).join(', ')}. testing.md and the drawings are read as usual.`] : []),
         `Dispatch a short read-only critique on a different model from the spec's worker (see the spec-phase skill); it writes its findings to ${join(d, 'critique.md')}.`,
       ];
       try {

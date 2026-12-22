@@ -139,6 +139,7 @@ export function TeamReviewView({ repo, number }: { repo: string; number: number 
             <a href={v.url} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex items-center gap-1 text-[13px] text-accent hover:underline">Open the review on GitHub<ExternalLink size={12} aria-hidden /></a>
           </Card>
           <Card className="space-y-2"><h2 className="text-[15px] font-semibold text-text-strong">Spec</h2><Markdown text={v.files.spec.content} /></Card>
+          {v.files.tool.map((f) => <Card key={f.path} className="space-y-2"><h2 className="font-mono text-[14px] font-semibold text-text-strong">{f.path}</h2><Markdown text={f.content} /></Card>)}
           <Card className="space-y-2"><h2 className="text-[15px] font-semibold text-text-strong">Unit testing</h2><Markdown text={v.files.testing.content} /></Card>
           {v.files.report && <Card className="space-y-2"><h2 className="text-[15px] font-semibold text-text-strong">Tests built</h2><Markdown text={v.files.report.content} /></Card>}
           {v.drawings.map((dr) => {
@@ -161,7 +162,7 @@ export function TeamReviewView({ repo, number }: { repo: string; number: number 
             {open && (
               <div className="space-y-4 border-t border-border pt-3">
                 <CommentBox endpoint={endpoint} label="Comment on the whole spec" on={{ kind: 'general' }} refresh={res.refresh} />
-                <LineForm endpoint={endpoint} refresh={res.refresh} note="Enter the line number first; the comment is posted on that line of the pull request." />
+                <LineForm endpoint={endpoint} refresh={res.refresh} files={['spec.md', 'testing.md', ...v.files.tool.map((f) => f.path)]} note="Enter the line number first; the comment is posted on that line of the pull request." />
               </div>
             )}
           </Card>

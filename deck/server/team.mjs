@@ -57,8 +57,10 @@ export function createTeam({ env, liveEnv = () => env, exec, repos }) {
       const ids = names.filter((n) => n.startsWith(`${dir}/`) && n.endsWith('.svg') && !n.slice(dir.length + 1).includes('/')).map((n) => n.slice(dir.length + 1, -4));
       const rank = (i) => { const o = order.indexOf(i); return o >= 0 ? [0, o] : i === 'architecture' ? [1, 0] : i === 'program' ? [1, 1] : [2, 0]; };
       ids.sort((a, b) => { const [x, y] = [rank(a), rank(b)]; return x[0] - y[0] || x[1] - y[1] || a.localeCompare(b); });
+      const toolNames = names.filter((n) => n.startsWith(`${dir}/tool/`)).map((n) => n.slice(dir.length + 1));
+      const tool = await Promise.all(toolNames.map(async (path) => ({ path, content: (await at(path)) ?? '' })));
       const drawings = await Promise.all(ids.map(async (id) => ({ id, title: titles[id] ?? BUILT_IN[id] ?? id.replace(/-/g, ' '), svg: (await at(`${id}.svg`)) ?? '' })));
-      return { dir, project, taskId, files: { spec: { content: specText ?? '' }, testing: { content: testing ?? '' }, report: report ? { content: report } : null }, drawings };
+      return { dir, project, taskId, files: { spec: { content: specText ?? '' }, testing: { content: testing ?? '' }, report: report ? { content: report } : null, tool }, drawings };
     });
   }
 
@@ -124,7 +126,7 @@ export function createTeam({ env, liveEnv = () => env, exec, repos }) {
       if (d.state !== 'open') throw new HttpError(409, 'comments go on an open pull request; this one is already ' + d.state);
       const l = await load(repo, number, d);
       await postReviewComment(github, {
-        repo, number, dir: l.dir, files: { 'spec.md': l.files.spec.content, 'testing.md': l.files.testing.content },
+        repo, number, dir: l.dir, files: { 'spec.md': l.files.spec.content, 'testing.md': l.files.testing.content, ...Object.fromEntries(l.files.tool.map((f) => [f.path, f.content])) },
         drawings: l.drawings.map((x) => x.id), detail: () => github.detail(repo, 'pr', number),
       }, text, on);
       cache.clear();

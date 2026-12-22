@@ -21,6 +21,9 @@
 #   fm-spec.sh tests <task-id> [--amend <why>] <test-file>...                     (worker)
 #   fm-spec.sh verify-tests <task-id> [--if-spec] [--repo <dir>] [--ref <ref>]    (worker, supervisor)
 #   fm-spec.sh repo [<project>]                                                   (anyone)
+#   fm-spec.sh tool [<project>]                                                   (anyone)
+#   fm-spec.sh adopt <task-id> [--repo <dir>]                                     (worker: external spec tool)
+#   fm-spec.sh check-build <task-id> [--repo <dir>]                               (worker: external spec tool)
 #   fm-spec.sh publish <task-id>                                                  (worker, deck)
 #   fm-spec.sh local <task-id> on|off                                             (worker, deck)
 #   fm-spec.sh settle <task-id>                                                   (supervisor, deck)
@@ -40,6 +43,14 @@
 # approval: when the PR is merged it closes the open spec-approval hold once, through the same
 # keyed answer as the deck's Approve spec; an open or closed-unmerged PR approves nothing.
 # approve pushes pending edits, merges the PR with the method the repository allows, and settles.
+#
+# An external spec tool (docs/specs.md "External spec tools") replaces the hand-written spec.md: tool prints the
+# one that applies (a project's `spec-tool=<name>` token, else the first line of config/spec-tool, `none` keeps the
+# built-in format), declared in config/spec-tools/<name>.json and handled by bin/fm-spec-tool.py. init validates the
+# declaration and writes the worker's steps to tool-instructions.md; adopt copies the tool's committed files into
+# <spec>/tool/ and records each blob id; check and check-build run the declared command checks in --repo (default
+# the current directory); request refuses a covered file that differs from the adopted revision; publish copies
+# tool/ to <project>/<task-id>/tool/. With no tool set none of this runs.
 #
 # draft is the deck's New spec: the captain starts a spec before any worker exists. It writes
 # the same files as init and marks spec.json "draft": true; the deck then saves whatever text
@@ -150,11 +161,22 @@ esac
 cmd=$1
 shift
 if [ "$cmd" = repo ]; then resolve_repo "${1:-}"; exit; fi
+SPEC_TOOL_PY="$SELF_DIR/fm-spec-tool.py"
+if [ "$cmd" = tool ]; then python3 "$SPEC_TOOL_PY" resolve "$DATA/projects.md" "$CONFIG" "${1:-}"; exit; fi
 [ "$#" -ge 1 ] || die "$cmd needs a task id"
 id=$1
 shift
 printf '%s' "$id" | grep -Eq '^[a-z0-9][a-z0-9._-]{0,63}$' || die "invalid task id: $id"
 dir="$DATA/$id/spec"
+# --repo <dir> (the worker's copy, default the current directory) for the commands that read an external tool's files.
+TOOL_REPO=$PWD
+case "$cmd" in adopt|check|check-build|request|comment|publish)
+  args=()
+  while [ "$#" -gt 0 ]; do
+    if [ "$1" = --repo ]; then [ "$#" -ge 2 ] || die "--repo needs a directory"; TOOL_REPO=$(cd "$2" && pwd) || die "no such directory: $2"; shift 2; else args+=("$1"); shift; fi
+  done
+  set -- ${args[@]+"${args[@]}"} ;;
+esac
 
 # meta <key>: one string field of spec.json ("" when absent or null).
 meta() { python3 -c 'import json,sys; v=json.load(open(sys.argv[1])).get(sys.argv[2]); print(v or "")' "$dir/spec.json" "$1"; }
@@ -259,16 +281,33 @@ starter() {
   printf '{"type":"excalidraw","version":2,"elements":[{"type":"text","id":"todo","x":0,"y":0,"text":"TODO(spec) %s"}]}\n' "$2" >"$dir/$1.excalidraw"
 }
 
+# tool_name: the external spec tool this spec was started with ("" for the built-in format).
+tool_name() { python3 -c 'import json,sys; print((json.load(open(sys.argv[1])).get("tool") or {}).get("name") or "")' "$dir/spec.json" 2>/dev/null || true; }
+# tool_decl <name>: the declaration's path.
+tool_decl() { printf '%s/spec-tools/%s.json\n' "$CONFIG" "$1"; }
+# tool_run <py command> [args]: run a bin/fm-spec-tool.py command against this spec's declaration.
+tool_run() { local c=$1; shift; python3 "$SPEC_TOOL_PY" "$c" "$(tool_decl "$(tool_name)")" "$TOOL_REPO" "$dir" "$@"; }
+
+# check [cmds]: with an external tool the adopted files stand in for spec.md; "cmds" also runs its before_approval checks.
 check() {
   need_spec
-  [ -s "$dir/spec.md" ] || die "spec.md is missing or empty"
-  ! grep -q 'TODO(spec)' "$dir/spec.md" || die "spec.md still has TODO(spec) markers"
-  local d f
+  local tool d f
+  tool=$(tool_name)
+  if [ -n "$tool" ]; then
+    python3 "$SPEC_TOOL_PY" validate "$(tool_decl "$tool")"
+    python3 -c 'import json,sys; sys.exit(0 if (json.load(open(sys.argv[1])).get("tool") or {}).get("files") else 1)' "$dir/spec.json" \
+      || die "the $tool tool's files are not adopted yet (commit them in your copy, then: fm-spec.sh adopt $id)"
+    [ "${1:-}" != cmds ] || tool_run checks before_approval
+  else
+    [ -s "$dir/spec.md" ] || die "spec.md is missing or empty"
+    ! grep -q 'TODO(spec)' "$dir/spec.md" || die "spec.md still has TODO(spec) markers"
+  fi
   [ -s "$dir/testing.md" ] || die "testing.md is missing or empty: describe the unit tests, or write N/A: <reason> when they do not apply (docs/specs.md)"
   ! grep -q 'TODO(spec)' "$dir/testing.md" || die "testing.md still has TODO(spec) markers"
   [ "$(testing_state)" != bare ] || die "testing.md says N/A without a reason: write N/A: <reason>"
   for d in architecture program; do
     f="$dir/$d.excalidraw"
+    [ -z "$tool" ] || [ "$(python3 "$SPEC_TOOL_PY" field "$(tool_decl "$tool")" drawings)" != optional ] || [ -e "$f" ] || continue
     [ -e "$f" ] || die "$d.excalidraw is missing: draw the $d diagram there (an older $d.mmd is read-only history, see docs/specs.md)"
     [ "$(scene_elements "$f" || echo 0)" -gt 0 ] || die "$d.excalidraw has nothing drawn, or is not an Excalidraw scene"
     ! grep -q 'TODO(spec)' "$f" || die "$d.excalidraw still has its TODO(spec) starter text"
@@ -333,6 +372,7 @@ publish() {
   for d in spec.md testing.md diagrams.json test-report.md; do
     [ ! -s "$dir/$d" ] || cp "$dir/$d" "$dest/$d"
   done
+  [ ! -d "$dir/tool" ] || cp -R "$dir/tool" "$dest/tool"
   while IFS=$'\t' read -r did dtitle; do
     cp "$dir/$did.excalidraw" "$dest/$did.excalidraw"
     [ "$(scene_elements "$dir/$did.excalidraw" || echo 0)" -gt 0 ] || continue
@@ -456,9 +496,13 @@ PY
       project=$(meta project)
     fi
     [ -n "$title" ] || die "--title is required"
+    tool=$(python3 "$SPEC_TOOL_PY" resolve "$DATA/projects.md" "$CONFIG" "$project")
+    [ -z "$tool" ] || python3 "$SPEC_TOOL_PY" validate "$(tool_decl "$tool")"
     mkdir -p "$dir"
     # Starter files only where nothing is written yet, so a draft's text and drawings carry over untouched.
-    if [ ! -s "$dir/spec.md" ]; then
+    if [ -n "$tool" ] && [ ! -s "$dir/spec.md" ]; then
+      printf '# %s\n\nThis spec is written with the %s tool; its files are under tool/ and listed on the Spec page.\n' "$title" "$tool" >"$dir/spec.md"
+    elif [ ! -s "$dir/spec.md" ]; then
       {
         printf '# %s\n\n' "$title"
         [ -z "$description" ] || printf '## What the owner asked for\n%s\n\n' "$description"
@@ -472,11 +516,28 @@ PY
     [ -s "$dir/testing.md" ] || printf 'TODO(spec) Describe the unit tests this change needs and what each proves. If unit tests do not apply, replace this with a first line "N/A: <reason>".\n' >"$dir/testing.md"
     [ -s "$dir/architecture.excalidraw" ] || starter architecture "Architecture level: draw the parts of the system this change touches and how they connect."
     [ -s "$dir/program.excalidraw" ] || starter program "Program level: draw the modules, functions or calls inside the change."
-    python3 - "$dir/spec.json" "$id" "$title" "$project" "$issue" "$cmd" "$adopt" "$keep_local" <<'PY'
+    if [ -n "$tool" ]; then
+      python3 - "$SPEC_TOOL_PY" "$(tool_decl "$tool")" "$tool" >"$dir/tool-instructions.md" <<'PY'
+import json, sys
+_, decl, name = sys.argv[1:4]
+d = json.load(open(decl))
+print("# Writing this spec with the %s tool\n" % name)
+print("The owner set an external spec tool for this project. Run these steps in your copy of the project, in order, instead of writing spec.md by hand:\n")
+for s in d["skills"]:
+    print("- `%s`: run `%s`%s%s" % (s["id"], s["run"], " when " + s["when"] if s.get("when") else "", " (leaves %s)" % s["produces"] if s.get("produces") else ""))
+print("\nThen commit the tool's files and run `fm-spec.sh adopt <task-id>`; `fm-spec.sh check` runs the declared checks before you ask for approval.")
+print("The tool may ask its human partner questions or for sign-off: send each question through `needs-decision`, and treat the tool's own sign-off as replaced by the owner's approval in the deck, never duplicated.")
+print("The unit-testing section (`testing.md`), the issue, the tests-first steps and the owner's approval hold work exactly as without a tool; the tool's task list is an input to `testing.md`.")
+print("Re-adopt after every revision, so the owner approves exactly the files they saw.")
+PY
+    fi
+    python3 - "$dir/spec.json" "$id" "$title" "$project" "$issue" "$cmd" "$adopt" "$keep_local" "$tool" <<'PY'
 import json, os, sys
-f, task, title, project, issue, cmd, adopt, keep_local = sys.argv[1:9]
+f, task, title, project, issue, cmd, adopt, keep_local, tool = sys.argv[1:10]
 d = json.load(open(f)) if adopt == "1" else {"schema": "qm-spec.v1", "task": task, "decision": None}
 d.update({"title": title, "project": project or None})
+if tool:
+    d["tool"] = {"name": tool, **(d.get("tool") or {})}
 if issue or "issue" not in d:
     d["issue"] = issue or None
 if keep_local == "1":
@@ -500,8 +561,19 @@ PY
     echo "recorded issue: $1"
     ;;
   check)
-    check
+    check cmds
     echo "ok: spec for $id is ready to publish"
+    ;;
+  adopt)
+    need_spec
+    [ -n "$(tool_name)" ] || die "$id has no external spec tool (set spec-tool=<name> for its project, then init)"
+    tool_run adopt
+    ;;
+  check-build)
+    need_spec
+    [ -n "$(tool_name)" ] || die "$id has no external spec tool"
+    tool_run checks after_build
+    tool_run show-changed
     ;;
   comment)
     check
@@ -513,6 +585,10 @@ PY
       printf '<!-- qm-spec:%s -->\n' "$id"
       printf '## Spec: %s\n\n' "$(meta title)"
       cat "$dir/spec.md"
+      if [ -n "$(tool_name)" ]; then
+        python3 -c 'import json,sys; [print(c) for c in (json.load(open(sys.argv[1])).get("tool") or {}).get("covers", [])]' "$dir/spec.json" |
+          while read -r cf; do printf '\n\n### %s\n\n' "$cf"; cat "$dir/tool/$cf"; done
+      fi
       printf '\n\n## Unit testing\n\n'
       cat "$dir/testing.md"
       if [ -s "$dir/test-report.md" ]; then
@@ -573,7 +649,14 @@ PY
       echo "awaiting an answer: $hold"
       exit 0
     fi
-    check
+    check cmds
+    if [ -n "$(tool_name)" ] && [ "$tests" = 0 ]; then
+      tool_run verify
+      if [ "$(python3 "$SPEC_TOOL_PY" field "$(tool_decl "$(tool_name)")" proof.required)" = true ]; then
+        "$SELF_DIR/fm-step-proof.sh" --task "$id" --declaration "$(tool_decl "$(tool_name)")" --repo "$TOOL_REPO" | grep -Eq '^[^[:space:]]+[[:space:]]+(unproven|hand-written)|cannot prove' \
+          && die "the $(tool_name) tool declares proof as required, and a declared step is unproven or hand-written (fm-step-proof.sh --task $id shows which)"
+      fi
+    fi
     if [ "$tests" = 1 ]; then
       [ -n "$(recorded_tests)" ] || die "no tests are recorded for $id: run fm-spec.sh tests first"
       hold="$id-tests-approval" field=tests_decision label="Approve tests" what="the tests"
