@@ -834,7 +834,7 @@ PY
       top=$(git -C "$at" rev-parse --show-toplevel 2>/dev/null) || die "$f is not in a git repository"
       dropped+=("${abs#"$top"/}")
     done
-    [ -n "$amend" ] || python3 "$REVIEW_PY" revise "$dir" || exit 1
+    [ -n "$amend" ] || python3 "$REVIEW_PY" revise "$dir" ${pairs[@]+"${pairs[@]}"} || exit 1
     python3 - "$dir/spec.json" "$amend" "${#dropped[@]}" ${dropped[@]+"${dropped[@]}"} ${pairs[@]+"${pairs[@]}"} <<'PY'
 import datetime, json, os, sys
 f, why, nd, *rest = sys.argv[1:]

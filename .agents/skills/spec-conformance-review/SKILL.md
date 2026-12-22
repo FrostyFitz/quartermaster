@@ -15,6 +15,7 @@ You change nothing except the one report file you are told to write, and you are
 4. Give each a severity (High, Medium, Low), the files that decide it, and the evidence in one line.
 5. Look for behavior in the diff that nobody asked for, and check every claim in the pull request description against the diff.
    Each unasked behavior gets its own row with verdict not met; each false claim gets a High row.
+   Give each a new ID (`X1`, `X2`, ...) that no earlier review used: first read the previous `conformance-review.md` and the IDs under `conformance.items` and `as_built` in `spec.json`, and reuse an ID only for that same finding.
    Every Medium row must end up fixed or listed as a difference.
 6. Write one row each to the report path: `| ID | verdict | severity | files | evidence |`.
    A four-column table without severity is refused.
