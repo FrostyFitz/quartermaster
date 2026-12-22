@@ -57,8 +57,8 @@ export async function browser() {
     go: async (url) => {
       await page('Page.enable');
       await page('Page.navigate', { url });
-      // Return once the new document has a body: a read right after navigating can land between documents.
-      await until(async () => (await page('Runtime.evaluate', { expression: '!!document.body', returnByValue: true })).result?.value === true, 'the page body');
+      // Return once the new document has a body (an SVG document never has one): a read right after navigating can land between documents.
+      await until(async () => (await page('Runtime.evaluate', { expression: '!!(document.body || document.documentElement?.localName === "svg")', returnByValue: true })).result?.value === true, 'the page body');
     },
     eval: async (expression) => {
       const r = await page('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
