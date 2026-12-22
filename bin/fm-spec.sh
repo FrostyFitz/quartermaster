@@ -120,7 +120,7 @@
 # Hard caps are constants in bin/fm-spec-review.py, enforced by `review` and `tests`: test
 # passes 2, builder revisions after a test review 1, conformance reviews 3, fix rounds after one 2; at a
 # cap `request --review-cap <kind>` holds one decision for the owner; `grant` records a round they allow, and
-# `cap-choice` records their other two answers (accept as they stand, stop), either of which lets the work go on; for conformance that holds only at the reviewed head.
+# `cap-choice` records their other two answers (accept as they stand, stop), either of which lets the work go on.
 # A reviewer must not be the builder (same task id, or same session id where one is known). as-built records
 # the differences the owner accepted or deferred in as-built.md and spec.json.
 #
@@ -349,6 +349,7 @@ check() {
     python3 "$SPEC_TOOL_PY" validate "$(tool_decl "$tool")"
     python3 -c 'import json,sys; sys.exit(0 if (json.load(open(sys.argv[1])).get("tool") or {}).get("files") else 1)' "$dir/spec.json" \
       || die "the $tool tool's files are not adopted yet (commit them in your copy, then: fm-spec.sh adopt $id)"
+    python3 "$REVIEW_PY" criteria "$dir"
     [ "${1:-}" != cmds ] || tool_run checks before_approval
   else
     [ -s "$dir/spec.md" ] || die "spec.md is missing or empty"

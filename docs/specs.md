@@ -134,7 +134,7 @@ Switching a review on is the owner's advance request for that separate review, s
 
 Hard caps stop loops: two test-review passes, one builder revision after a test review, three conformance reviews, two fix rounds after one.
 At a cap `fm-spec.sh request <id> --review-cap test|conformance` holds one decision (accept as they stand, one more round, stop); `fm-spec.sh grant <id> test|conformance` records a round the owner allowed, counted separately.
-`fm-spec.sh cap-choice <id> test|conformance accept|stop` records the other two answers: accept writes each open conformance finding into `as-built.md` as accepted, stop ends the reviews for the task, and after either `verify-conformance` passes at the head the last review read; a later head reopens the choice, so only verdicts for unchanged files still hold.
+`fm-spec.sh cap-choice <id> test|conformance accept|stop` records the other two answers: accept writes each open conformance finding into `as-built.md` as accepted, stop ends the reviews for the task, and after either `verify-conformance` passes. A cap choice is final for the task, whatever is pushed later.
 A reviewer must not be the builder: the same task id or the same session id is refused.
 `bin/fm-spec-review.py` owns the rules; the `spec-test-review` and `spec-conformance-review` skills are what the reviewers follow, and the `spec-phase` skill is what Quartermaster follows to dispatch them.
 
@@ -256,7 +256,7 @@ With nothing set, every behaviour on this page is unchanged.
   [`docs/configuration.md`](configuration.md#external-spec-tool-configspec-tool-and-configspec-toolsnamejson) owns the fields.
 - **Worker.** `fm-spec.sh init` writes `tool-instructions.md` from the declared steps.
   The worker runs them in its copy, commits the files, and `fm-spec.sh adopt <task-id>` copies them one way into `data/<task-id>/spec/tool/` and records each file's committed blob id in `spec.json`.
-  `fm-spec.sh check` then runs the declared `before_approval` command checks (a nonzero exit refuses and shows its output; after three failing passes the remainder goes to the owner as one held decision), and `request` refuses a covered file that differs from the adopted blob, so the owner approves exactly the files they saw.
+  `fm-spec.sh check` refuses adopted covered files with no acceptance criteria it can read (bullets under an `Acceptance criteria` or `Acceptance scenarios` heading or bold label), then runs the declared `before_approval` command checks (a nonzero exit refuses and shows its output; after three failing passes the remainder goes to the owner as one held decision), and `request` refuses a covered file that differs from the adopted blob, so the owner approves exactly the files they saw.
   After the build, `fm-spec.sh check-build <task-id>` runs the `after_build` checks and lists a covered file changed after approval; that is reported, never blocking.
 - **This task's files only.** For every tool, `adopt`, `request` and the proof's `produces` consider only files added or changed on the task branch since its merge base with the default branch (`origin/HEAD`, else `main` or `master`), so a glob such as the Superpowers example's does not pick up earlier features' files.
   A copy sitting on the default branch itself with no `origin/HEAD` has no base, and every match counts.

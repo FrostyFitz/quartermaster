@@ -668,11 +668,11 @@ spec issue tool-task https://github.com/acme/alpha/issues/2 >/dev/null
 spec check tool-task --repo "$PROJ" >/dev/null 2>&1 && fail "check passed a tool spec that was never adopted"
 pass "fm-spec.sh init writes the declared steps, and check needs the tool's files adopted"
 
-printf 'spec body\n' >"$PROJ/feat/spec.md"; printf 'plan body\n' >"$PROJ/feat/plan.md"
+printf 'spec body\n\n## Acceptance criteria\n- It works\n' >"$PROJ/feat/spec.md"; printf 'plan body\n' >"$PROJ/feat/plan.md"
 spec adopt tool-task --repo "$PROJ" >/dev/null 2>&1 && fail "adopt took uncommitted files"
 git -C "$PROJ" add . && git -C "$PROJ" commit -qm spec
 spec adopt tool-task --repo "$PROJ" >/dev/null || fail "adopt failed on committed files"
-[ "$(cat "$TDIR/tool/feat/spec.md")" = "spec body" ] || fail "adopt did not copy the covered file"
+cmp -s "$TDIR/tool/feat/spec.md" "$PROJ/feat/spec.md" || fail "adopt did not copy the covered file"
 grep -q "$(git -C "$PROJ" rev-parse HEAD:feat/spec.md)" "$TDIR/spec.json" || fail "adopt did not record the committed blob id"
 printf 'dirty\n' >>"$PROJ/feat/spec.md"
 spec adopt tool-task --repo "$PROJ" >/dev/null 2>&1 && fail "adopt took a modified file"
@@ -680,6 +680,12 @@ git -C "$PROJ" checkout -q feat/spec.md
 pass "fm-spec.sh adopt copies the covered files one way and records committed blob ids, refusing uncommitted ones"
 
 spec check tool-task --repo "$PROJ" >/dev/null || fail "check refused an adopted, passing tool spec"
+printf 'spec body\n' >"$PROJ/feat/spec.md"; git -C "$PROJ" commit -qam no-criteria
+spec adopt tool-task --repo "$PROJ" >/dev/null
+out=$(spec check tool-task --repo "$PROJ" 2>&1) && fail "check passed a tool spec with no acceptance criteria"
+printf '%s' "$out" | grep -q "'Acceptance criteria'" || fail "the refusal did not name the heading it looks for: $out"
+git -C "$PROJ" reset -q --hard HEAD~1
+spec adopt tool-task --repo "$PROJ" >/dev/null
 git -C "$PROJ" mv feat/spec.md feat/spec.old && git -C "$PROJ" commit -qm mv
 out=$(spec check tool-task --repo "$PROJ" 2>&1) && fail "check passed with a failing before_approval command"
 printf '%s' "$out" | grep -q lint || fail "the failing check's name was not shown: $out"
@@ -736,7 +742,6 @@ spec conformance tool-task on >/dev/null
 spec review tool-task conformance --reviewer other --head aaa --file "$TDIR/report.md" >/dev/null || fail "a tool spec's conformance review was not recorded"
 spec verify-conformance tool-task --head aaa >/dev/null || fail "a reviewed tool spec did not pass"
 spec cap-choice tool-task conformance stop >/dev/null
-spec verify-conformance tool-task --head aaa >/dev/null || fail "the cap choice did not hold at its own head"
-spec verify-conformance tool-task --head bbb >/dev/null 2>&1 && fail "the cap choice covered a later head"
+spec verify-conformance tool-task --head bbb >/dev/null || fail "the cap choice did not stand for a later head"
 spec conformance tool-task off >/dev/null
-pass "a tool spec is reviewed against its adopted files' criteria, and a cap choice holds only at its head"
+pass "a tool spec is reviewed against its adopted files' criteria, and a cap choice is final for the task"

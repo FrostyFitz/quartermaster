@@ -178,7 +178,7 @@ def cmd_record(a):
 
 def require_ac(dirp):
     if not ac_ids(dirp):
-        die("no acceptance criteria can be read: spec.md (with a spec tool, its adopted files) needs bullets under '## Acceptance criteria'")
+        die("no acceptance criteria can be read: spec.md needs bullets under '## Acceptance criteria' (with a spec tool, its covered files need them under an 'Acceptance criteria' or 'Acceptance scenarios' heading or bold label)")
 
 
 def record_test(a, d, task):
@@ -311,7 +311,7 @@ def cmd_cap_choice(a):
     d = load(a.dir)
     key = "test_review" if a.kind == "test" else "conformance"
     r = d.get(key) or {}
-    r["owner_choice"] = {"choice": a.choice, "at": now(), "head": r.get("head")}
+    r["owner_choice"] = {"choice": a.choice, "at": now()}
     if a.kind == "test":
         r["window"] = False
     elif a.choice == "accept":
@@ -358,7 +358,7 @@ def cmd_verify(a):
         print("ok: the conformance review is off (%s)" % src)
         return
     c = d.get("conformance") or {}
-    if c.get("owner_choice") and c["owner_choice"].get("head") == a.head:
+    if c.get("owner_choice"):
         print("ok: at the review limit the owner chose to %s" % c["owner_choice"]["choice"])
         return
     if not c.get("head"):
@@ -445,6 +445,7 @@ def main():
         v, src = resolve(a.kind, d.get("project") or "", d, a.data, a.config)
         print("%s-review: %s (%s)" % (a.kind, v, src))
 
+    add("criteria", lambda a: require_ac(a.dir))
     add("resolve", cmd_resolve, "kind", "project", "data", "config")
     add("state", cmd_state, "data", "config")
     def cmd_test_state(a):
