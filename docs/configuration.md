@@ -14,6 +14,7 @@ Start with the directory layout, then use the setting reference for the behavior
 | Supervision | [supervision host](#supervision-host-configsupervision-host) and the [attended-posture backstop](#attended-posture-backstop-configattended-backstop) |
 | Reviewing specs as pull requests in a separate repository | [Spec repository](#spec-repository-configspec-repo-and-specs) |
 | Writing specs with an external tool (speckit, Superpowers, your own) | [External spec tool](#external-spec-tool-configspec-tool-and-configspec-toolsnamejson) |
+| Independent test and conformance reviews of a spec | [Spec reviews](#spec-reviews-configtest-review-configconformance-review-test-review-and-conformance) |
 | Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) |
 | Fleet and worker metrics sent to an OpenTelemetry collector | [OpenTelemetry metrics](#opentelemetry-metrics-otel_exporter_otlp_endpoint) |
 | Disk reclaimed from a finished task's pool slot | [Pool slot reclaim](#pool-slot-reclaim-configreclaim-pool-slots) |
