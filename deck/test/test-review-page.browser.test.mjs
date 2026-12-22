@@ -2,7 +2,8 @@
 // Skips when Chromium or the built page is missing.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { startServer } from '../server/app.mjs';
@@ -49,7 +50,16 @@ describe('review cards in a real browser', { skip }, () => {
   });
 
   test('Tests built shows the summary first, with the report and recorded files collapsed beneath', async () => {
-    writeFileSync(join(specDir(), 'test-review.md'), 'Summary: AC1 is covered by tests/a.test.\n');
+    const repo = mkdtempSync(join(tmpdir(), 'deck-repo-'));
+    const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args], { stdio: 'pipe' });
+    writeFileSync(join(repo, 'a.test'), 'assert 1\n');
+    git('init', '-q');
+    git('add', '.');
+    git('commit', '-qm', 'tests');
+    spec('tests', 'sso-login', join(repo, 'a.test'));
+    const report = join(repo, 'review.md');
+    writeFileSync(report, 'Summary: AC1 is covered by tests/a.test.\n\n| ID | verdict |\n|---|---|\n| AC1 | covered |\n');
+    spec('review', 'sso-login', 'test', '--reviewer', 'sso-reviewer', '--file', report);
     await b.go(`http://127.0.0.1:${deck.port}/spec/sso-login`);
     await until(async () => /AC1 is covered by tests\/a\.test/.test(await text()), 'the summary');
     const order = await b.eval(`(() => { const t = document.body.innerText; return t.indexOf('AC1 is covered') < t.indexOf('Worker report'); })()`);
