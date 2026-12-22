@@ -14,6 +14,7 @@ Start with the directory layout, then use the setting reference for the behavior
 | Supervision | [supervision host](#supervision-host-configsupervision-host) and the [attended-posture backstop](#attended-posture-backstop-configattended-backstop) |
 | Reviewing specs as pull requests in a separate repository | [Spec repository](#spec-repository-configspec-repo-and-specs) |
 | Writing specs with an external tool (speckit, Superpowers, your own) | [External spec tool](#external-spec-tool-configspec-tool-and-configspec-toolsnamejson) |
+| Independent test and conformance reviews of a spec | [Spec reviews](#spec-reviews-configtest-review-configconformance-review-test-review-and-conformance) |
 | Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) |
 | Fleet and worker metrics sent to an OpenTelemetry collector | [OpenTelemetry metrics](#opentelemetry-metrics-otel_exporter_otlp_endpoint) |
 | Disk reclaimed from a finished task's pool slot | [Pool slot reclaim](#pool-slot-reclaim-configreclaim-pool-slots) |
@@ -397,6 +398,13 @@ By default a spec stays in `data/<task>/spec/`.
 A project's `data/projects.md` entry overrides it with `specs=owner/repo`, or `specs=none` to keep that project's specs local.
 Both are read only by `bin/fm-spec.sh repo`, which `publish`, `approve` and the deck use; no repository name is built in, so a team points it at its own.
 [`specs.md`](specs.md) "Spec repository" owns the behaviour.
+
+## Spec reviews (config/test-review, config/conformance-review, test-review= and conformance=)
+
+`config/test-review` and `config/conformance-review` each hold `on` or `off` and set that review for every spec in the home; a project's `data/projects.md` entry overrides them with `test-review=on|off` or `conformance=on|off`, and a spec's own switch overrides both.
+Absent, the test review is on and the conformance review is off.
+A value that is not `on` or `off` is refused by `bin/fm-spec.sh reviews`, naming the file or entry.
+[`specs.md`](specs.md) "Reviews" owns the behaviour.
 
 ## Fleet activity ledger (config/fleet-ledger)
 

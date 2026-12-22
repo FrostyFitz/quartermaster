@@ -311,8 +311,30 @@ export interface SpecCritique {
   written: string | null;
   stale: boolean; // the spec changed since the critique was asked about
 }
+// The independent test review and conformance review (docs/specs.md "Reviews"); source says where the switch was set.
+export interface ReviewSwitch {
+  effective: 'on' | 'off';
+  source: 'default' | 'config/test-review' | 'config/conformance-review' | string; // "project <name>" or "spec" too
+}
+export interface SpecTestReview extends ReviewSwitch {
+  state: 'none' | 'working' | 'ready' | 'stale' | 'unreviewed' | 'off';
+  reason: string | null;
+  summary: string; // the reviewer's summary: everything above its criterion-to-test table
+  full: string; // the whole report
+}
+export interface SpecConformance extends ReviewSwitch {
+  state: 'none' | 'working' | 'reviewed' | 'unreviewed';
+  reason: string | null;
+  head: string | null;
+  openHigh: string[]; // items that still block the worker's done
+  items: number;
+  report: string; // conformance-review.md
+}
 export interface SpecItem extends SpecSummary {
   review: SpecReview | null; // null: this spec stays local
+  testReview: SpecTestReview | null; // null: the review state could not be read
+  reviewError: string | null; // why it could not be read
+  conformance: SpecConformance | null;
   critique: SpecCritique;
   files: { spec: { content: string; hash: string }; testing: { content: string; hash: string } };
   tool: SpecTool | null; // an external spec tool's adopted files, read-only; null for the built-in format

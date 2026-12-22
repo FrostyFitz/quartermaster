@@ -62,6 +62,29 @@ test_remote_containing_named_head_is_accepted() {
   pass "named head on a remote-tracking ref is accepted"
 }
 
+test_ready_done_passes_with_no_spec_or_review_off() {
+  local repo wt line out
+  repo="$TMP_ROOT/review-off-repo"
+  wt="$TMP_ROOT/review-off-wt"
+  fm_git_worktree "$repo" "$wt" fm/review-off
+  git -C "$wt" commit -q --allow-empty -m 'fix on the branch'
+  git -C "$wt" update-ref refs/remotes/origin/fm/review-off HEAD
+  line="done: PR https://example.test/o/r/pull/3 checks green"
+  out=$(FM_HOME="$TMP_ROOT/review-off-home" accept_done ship no-mistakes "$wt" "$repo" "$line" "" t1) \
+    || fail "ready done: with no spec was refused: $out"
+  mkdir -p "$TMP_ROOT/review-off-home/data/t1/spec"
+  printf '{"task":"t1","testing":"na","conformance_switch":"off"}\n' > "$TMP_ROOT/review-off-home/data/t1/spec/spec.json"
+  printf 'N/A: docs only\n' > "$TMP_ROOT/review-off-home/data/t1/spec/testing.md"
+  out=$(FM_HOME="$TMP_ROOT/review-off-home" accept_done ship no-mistakes "$wt" "$repo" "$line" "" t1) \
+    || fail "ready done: with the conformance review off was refused: $out"
+  mkdir -p "$TMP_ROOT/review-off-state"
+  printf 'pr=https://example.test/o/r/pull/3\npr_head=%s\n' "$(git -C "$wt" rev-parse HEAD)" > "$TMP_ROOT/review-off-state/t1.meta"
+  out=$(FM_HOME="$TMP_ROOT/review-off-home" accept_done ship no-mistakes "$TMP_ROOT/review-off-gone" "$repo" "$line" \
+    "$TMP_ROOT/review-off-state" t1 "$TMP_ROOT/review-off-state/t1.meta") \
+    || fail "ready done: with no head to resolve and the review off was refused: $out"
+  pass "ready done: passes with no spec or the conformance review off"
+}
+
 test_changed_approved_test_blocks_a_ready_done() {
   local repo wt sha blob data stub reason rc
   repo="$TMP_ROOT/spec-tests-repo"
@@ -482,6 +505,7 @@ test_pr_based_dod_names_the_azure_devops_draft_check() {
 }
 
 test_scout_done_is_not_gated
+test_ready_done_passes_with_no_spec_or_review_off
 test_unpushed_ship_done_is_refused
 test_no_mistakes_prevalidation_done_is_not_gated
 test_remote_containing_named_head_is_accepted

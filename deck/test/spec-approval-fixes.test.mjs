@@ -76,6 +76,7 @@ describe('spec approval cannot be bypassed', () => {
       finished(id);
       writeFileSync(join(specOf(id), 'test-report.md'), '- a.test proves a thing\n');
       inRepo('tests', id, 'a.test');
+      inRepo('test-review', id, 'off');
       inRepo('request', id, '--tests');
       assert.equal((await spec(id)).tests.state, 'awaiting');
       close(`${id}-tests-approval`, text, label);

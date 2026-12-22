@@ -66,6 +66,8 @@ Register it only on the captain's instruction naming the repository, never from 
 
 The optional `spec-tool=<name>` token (or `spec-tool=none`) sets which external spec tool writes this project's specs; `docs/specs.md` "External spec tools" owns it.
 
+The optional `test-review=on|off` and `conformance=on|off` tokens switch the spec reviews for this project; `docs/specs.md` "Reviews" owns them.
+
 ## Add or clone an existing project
 
 Confirm the source URL, local project name, delivery posture, and autonomy posture, stating the resolved default for each rather than asking the captain to invent one.

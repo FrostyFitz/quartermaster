@@ -216,7 +216,7 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
   }
 
   // The unit tests' own approval: na (the section says N/A), none (not posted yet), draft (posted, not requested), awaiting, approved.
-  async function testsOf(m, testing, report) {
+  async function testsOf(m, testing, report, review = '') {
     const files = Object.keys(m.tests?.files ?? {});
     const na = /^N\/A:\s*\S/i.test(testing.content.trim());
     let state = 'none';
@@ -233,7 +233,39 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
       amendments: Array.isArray(m.tests?.amendments) ? m.tests.amendments : [],
       report,
       // The approval names this: it changes when the section, the report or the recorded files change.
-      rev: hashOf([testing.hash, report.hash, JSON.stringify(m.tests?.files ?? {})].join('.')),
+      rev: hashOf([testing.hash, report.hash, JSON.stringify(m.tests?.files ?? {}), review].join('.')), // the review summary is part of what the owner approves
+    };
+  }
+
+  // The two independent reviews (docs/specs.md "Reviews"): fm-spec.sh review-state owns the rules, the deck adds the written reports.
+  // A test review made for tests that have since changed is hidden (its summary would describe other tests).
+  const reviewCache = new Map();
+  async function reviewsOf(id) {
+    const d = dir(id);
+    // The script costs a process start, so reuse its answer until a file it reads changes.
+    const configDir = env.FM_CONFIG_OVERRIDE ?? process.env.FM_CONFIG_OVERRIDE ?? join(home, 'config');
+    const sig = (await Promise.all([join(d, 'spec.json'), join(d, 'test-review.md'), join(d, 'conformance-review.md'), join(d, 'test-review.working'), join(d, 'conformance.working'), join(configDir, 'test-review'), join(configDir, 'conformance-review'), join(dataDir, 'projects.md')].map(mtime))).join('.');
+    let st = reviewCache.get(id)?.sig === sig ? reviewCache.get(id).st : null;
+    let error = null;
+    if (!st) {
+      try {
+        st = JSON.parse(await exec(bin('fm-spec.sh'), ['review-state', id], { env, timeout: 15_000 }));
+        reviewCache.set(id, { sig, st });
+      } catch (e) {
+        error = `could not read the reviews: ${e.message}`; // shown on the page, not hiding the spec
+      }
+    }
+    const testText = await readText(join(d, 'test-review.md'));
+    const confText = await readText(join(d, 'conformance-review.md'));
+    const stale = st?.testReview.outdated === true;
+    // The summary is everything above the criterion-to-test table.
+    const summary = stale ? '' : testText.split(/^\|/m)[0].trim();
+    return {
+      testText,
+      error,
+      // A report on disk with no record behind it (written by hand) still shows; it counts as ready.
+      testReview: st && { ...st.testReview, state: stale ? 'stale' : st.testReview.state === 'none' && testText ? 'ready' : st.testReview.state, summary, full: stale ? '' : testText },
+      conformance: st && { ...st.conformance, report: confText },
     };
   }
 
@@ -391,10 +423,11 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     return { tool: { name: t.name, files, ...extra }, hash };
   }
 
-  async function get(id, { review = true, commands = true } = {}) {
+  async function get(id, { review = true, commands = true, reviews = true } = {}) {
     const m = await meta(id);
     const { spec, testing, report, diagrams, legacy, layout, updated } = await readFiles(id);
-    const [state, tests] = await Promise.all([stateOf(m), testsOf(m, testing, report)]);
+    const rv = reviews ? await reviewsOf(id) : { testText: '', error: null, testReview: null, conformance: null };
+    const [state, tests] = await Promise.all([stateOf(m), testsOf(m, testing, report, rv.testText)]);
     const { tool, hash: toolHash } = await toolOf(id, m, commands);
     const toolFiles = (tool?.files ?? []).map((f) => ({ path: `tool/${f.path}`, content: f.text }));
     const rev = hashOf([spec.hash, testing.hash, layout.hash, ...diagrams.map((d) => d.id + d.hash), ...(toolHash ? [toolHash] : [])].join('.'));
@@ -413,6 +446,9 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
       rev,
       updated,
       critique: await critiqueOf(id, rev),
+      testReview: rv.testReview,
+      conformance: rv.conformance,
+      reviewError: rv.error,
       files: { spec, testing },
       tool,
       toolError: tool?.toolError ?? null,
@@ -433,7 +469,7 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     const found = await Promise.all(
       names.filter((n) => ID.test(n)).map(async (id) => {
         try {
-          const { files, diagrams, layout, legacy, tests, critique, review, tool, toolError, ...rest } = await get(id, { review: false, commands: false });
+          const { files, diagrams, layout, legacy, tests, critique, review, tool, toolError, testReview, conformance, ...rest } = await get(id, { review: false, commands: false, reviews: false });
           return { ...rest, tests: { state: tests.state } };
         } catch {
           // A task without a spec, or one unreadable spec, must not hide the others.
@@ -668,6 +704,21 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     });
   }
 
+  // The Spec page's two switches: the owner's per-spec choice, recorded by fm-spec.sh, which owns the rules.
+  function setReview(id, kind, { value } = {}) {
+    if (!['test-review', 'conformance'].includes(kind)) throw new HttpError(404, 'no such review');
+    if (!['on', 'off'].includes(value)) throw new HttpError(400, 'the value must be on or off');
+    return chained(async () => {
+      await meta(id);
+      try {
+        await exec(bin('fm-spec.sh'), [kind, id, value], { env, timeout: 15_000 });
+      } catch (e) {
+        throw new HttpError(502, `could not turn the ${kind === 'test-review' ? 'test' : 'conformance'} review ${value}: ${e.message}`);
+      }
+      return { ok: true };
+    });
+  }
+
   // The registered projects (data/projects.md: "- <name> [<mode>] - <description>"), the only ones a new spec may name.
   async function projects() {
     let text = '';
@@ -749,5 +800,5 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     return next;
   }
 
-  return { list, get, save, addDiagram, saveLayout, removeDiagram, approve, approveTests, requestChanges, requestCritique, create, postComment, publishReview, repos };
+  return { list, get, save, addDiagram, saveLayout, removeDiagram, approve, approveTests, requestChanges, requestCritique, setReview, create, postComment, publishReview, repos };
 }

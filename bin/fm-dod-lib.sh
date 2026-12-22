@@ -134,6 +134,7 @@ After setup and any investigation, and before you change project code, read and 
 Start implementing only when approval arrives in your steering inbox; an owner edit or comment instead means revise the spec, publish it again, and ask again.
 When the project names an external spec tool, \`fm-spec.sh init\` writes its steps to \`tool-instructions.md\` in the spec folder; follow them in place of writing \`spec.md\` by hand.
 After the spec is approved you still write only the unit tests its Unit testing section describes: record them, wait for the owner's second approval, and never change an approved test to make it pass without asking the owner first (the skill has the steps).
+When a conformance review is on, a differing result is not silently dropped: the skill says how to record each as-built difference.
 EOF
 }
 
@@ -551,6 +552,19 @@ fm_dod_approved_tests_intact() {  # <id> <worktree>
   return 1
 }
 
+# 0 unless the task's conformance review is on and has no clean verdict for <head> (bin/fm-spec.sh
+# verify-conformance owns the rule). A done: on such a head is not ready: stdout then holds a one-line
+# reason. A task with no id, no spec or the review off passes.
+fm_dod_conformance_ok() {  # <id> <head> [<worktree>]
+  local out
+  [ -n "$1" ] || return 0
+  printf '%s' "$1" | grep -Eq '^[a-z0-9][a-z0-9._-]{0,63}$' || return 0
+  out=$("$FM_DOD_BIN/fm-spec.sh" verify-conformance "$1" --if-spec ${2:+--head "$2"} ${3:+--repo "$3"} 2>&1) && return 0
+  printf '%s\n' "$out" | tr '\n' ' ' | sed 's/fm-spec: //g; s/ *$//'
+  printf '\n'
+  return 1
+}
+
 # 0 when this ship done: is one the named-head gate must accept or refuse.
 # no-mistakes pre-validation done: is the pipeline handoff and is not gated.
 # Empty mode is treated as no-mistakes, the unregistered-project default.
@@ -704,9 +718,16 @@ fm_dod_named_head_reachable_outside_worktree() {  # <worktree> <project> <mode> 
 # pr_head=, and the merge-notified marker; <meta> may be a captured copy
 # (bin/fm-fleet-snapshot.sh), so the marker is read from <state>.
 fm_dod_accept_ship_done() {  # <kind> <mode> <worktree> <project> <line> [<state> <id> <meta>]
-  local kind=$1 mode=$2 wt=$3 project=$4 line=$5 state=${6:-} id=${7:-} meta=${8:-} url sha gerrit
+  local kind=$1 mode=$2 wt=$3 project=$4 line=$5 state=${6:-} id=${7:-} meta=${8:-} url sha gerrit head
   fm_dod_should_gate_ship_done "$kind" "$mode" "$line" || return 0
   fm_dod_approved_tests_intact "$id" "$wt" || return 1
+  if ! fm_dod_conformance_ok "$id" "" >/dev/null; then
+    url=$(fm_dod_pr_url_from_done_note "$(status_line_note "$line")") || url=$(fm_dod_meta_value "$meta" pr)
+    head=
+    [ -z "$url" ] || head=$(fm_run_timed 10 gh pr view "$url" --json headRefOid -q .headRefOid 2>/dev/null) || head=
+    fm_pr_head_valid "$head" || head=$(git -C "$wt" rev-parse --verify HEAD 2>/dev/null || true)
+    fm_dod_conformance_ok "$id" "$head" "$wt" || return 1
+  fi
   if url=$(fm_dod_pr_url_from_done_note "$(status_line_note "$line")") \
     && fm_dod_recorded_pr_on_forge "$state" "$id" "$meta" "$mode" "$url"; then
     return 0
