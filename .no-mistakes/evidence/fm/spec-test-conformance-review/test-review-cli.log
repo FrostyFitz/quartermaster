@@ -1,0 +1,28 @@
+# independence and completeness
+$ fm-spec.sh review t1 test --reviewer t1 --file $LAB/rev.md
+fm-spec: the reviewer must not be the builder: t1 is this task's own worker
+[rc=1]
+$ fm-spec.sh review t1 test --reviewer r1 --session S --builder-session S --file $LAB/rev.md
+fm-spec: the reviewer's session is the builder's session; a review must come from a separate session
+[rc=1]
+$ fm-spec.sh review t1 test --reviewer r1 --file $LAB/short.md
+fm-spec: the test review is an incomplete inventory: no row for AC2
+[rc=1]
+# record the real reviewer's report
+$ fm-spec.sh review t1 test --reviewer t1-rev --file $LAB/rev.md
+recorded test review pass 1 (reviewed)
+[rc=0]
+$ fm-spec.sh test-review t1 status
+test-review: on (default)
+state: ready (open)
+[rc=0]
+$ fm-spec.sh request t1 --tests
+t1-tests-approval
+awaiting approval: t1-tests-approval
+[rc=0]
+count: 1
+  t1-tests-approval,queued,captain,app,"Approve tests: Greeting"
+# builder revisions after review: one allowed
+$ fm-spec.sh tests t1 tests/greet.test tests/noname.test
+recorded 2 test file(s)
+[rc=0]

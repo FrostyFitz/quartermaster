@@ -1,0 +1,172 @@
+
+## switches: default, home, project, spec, malformed
+$ fm-spec.sh reviews alpha
+test-review: on (default)
+conformance-review: off (default)
+[exit 0]
+$ fm-spec.sh reviews alpha
+test-review: off (config/test-review)
+conformance-review: on (config/conformance-review)
+[exit 0]
+$ fm-spec.sh reviews alpha
+test-review: on (project alpha)
+conformance-review: off (project alpha)
+[exit 0]
+$ fm-spec.sh reviews alpha
+fm-spec: test-review=maybe for project alpha must be on or off
+[exit 1]
+$ fm-spec.sh init t1 --title Greeting --project alpha --issue https://github.com/acme/alpha/issues/1
+created: $LAB/home/data/t1/spec
+[exit 0]
+$ fm-spec.sh request t1
+t1-spec-approval
+awaiting approval: t1-spec-approval
+[exit 0]
+$ fm-spec.sh approve t1
+fm-spec: this spec has no pull request to merge; publish it first
+[exit 1]
+$ fm-spec.sh tests t1 tests/a.test tests/b.test
+recorded 2 test file(s)
+[exit 0]
+
+## test review gates the Approve tests request
+$ fm-spec.sh request t1 --tests
+a test review is needed first: dispatch the read-only test reviewer (spec-phase skill), or when none can run record that with: fm-spec.sh review t1 test --reviewer <task> --unavailable <why>
+[exit 4]
+$ fm-spec.sh review t1 test --reviewer t1 --file $LAB/tr.md
+fm-spec: the reviewer must not be the builder: t1 is this task's own worker
+[exit 1]
+$ fm-spec.sh review t1 test --reviewer rv --session s1 --builder-session s1 --file $LAB/tr.md
+fm-spec: the reviewer's session is the builder's session; a review must come from a separate session
+[exit 1]
+$ fm-spec.sh review t1 test --reviewer rv --file $LAB/tr.md
+fm-spec: the test review is an incomplete inventory: no row for AC2
+[exit 1]
+$ fm-spec.sh review t1 test --reviewer rv --file $LAB/tr.md
+recorded test review pass 1 (reviewed)
+[exit 0]
+$ fm-spec.sh tests t1 tests/a.test tests/b.test
+recorded 2 test file(s)
+[exit 0]
+$ fm-spec.sh tests t1 tests/a.test tests/b.test
+recorded 2 test file(s)
+[exit 0]
+
+## changed tests are stale
+$ fm-spec.sh test-review t1 status
+test-review: on (default)
+state: stale (open)
+[exit 0]
+$ fm-spec.sh request t1 --tests
+a test review is needed first: dispatch the read-only test reviewer (spec-phase skill), or when none can run record that with: fm-spec.sh review t1 test --reviewer <task> --unavailable <why>
+[exit 4]
+$ fm-spec.sh tests t1 tests/a.test tests/b.test
+fm-spec: test revision cap reached (1): nothing runs again; put the remaining findings to the owner with: fm-spec.sh request t1 --review-cap test
+[exit 1]
+
+## unavailable reviewer, then pass cap with the real hold script
+$ fm-spec.sh review t1 test --reviewer rv --unavailable no second model
+recorded test review pass 2 (not reviewed: no second model)
+[exit 0]
+$ fm-spec.sh test-review t1 status
+test-review: on (default)
+state: unreviewed (capped)
+reason: no second model
+[exit 0]
+$ fm-spec.sh review t1 test --reviewer rv --file $LAB/tr.md
+fm-spec: test review cap reached (2): nothing runs again; put the remaining findings to the owner with: fm-spec.sh request t1 --review-cap test
+[exit 1]
+$ fm-spec.sh request t1 --review-cap test
+t1-test-cap
+awaiting an answer: t1-test-cap
+[exit 0]
+$ fm-spec.sh grant t1 test
+granted one more test round (counted separately)
+[exit 0]
+$ fm-spec.sh request t1 --tests
+t1-tests-approval
+awaiting approval: t1-tests-approval
+[exit 0]
+$ fm-spec.sh approve t1
+fm-spec: this spec has no pull request to merge; publish it first
+[exit 1]
+$ fm-spec.sh verify-tests t1 --repo $LAB/repo
+fm-spec: the owner has not approved the recorded tests yet (t1-tests-approval is still open)
+[exit 1]
+
+## conformance on; done: gate through fm-crew-state
+$ fm-crew-state.sh t1
+state: unknown · source: none · backend target gone: x:fm-t1
+$ fm-spec.sh conformance t1 on
+conformance-review: on (spec)
+[exit 0]
+$ fm-crew-state.sh t1
+state: unknown · source: none · backend target gone: x:fm-t1
+$ fm-spec.sh conformance t1 start --head 15230dda376606c8be6027c1cede217a9128bfd3 --status-repo acme/alpha
+marked: the conformance reviewer is working
+[exit 0]
+$ fm-spec.sh review t1 conformance --reviewer cr --head 15230dda376606c8be6027c1cede217a9128bfd3 --file $LAB/c.md
+fm-spec: the conformance review is an incomplete inventory: no row for AC2
+[exit 1]
+$ fm-spec.sh review t1 conformance --reviewer cr --head 15230dda376606c8be6027c1cede217a9128bfd3 --file $LAB/d.md
+fm-spec: every conformance row needs its own ID; empty or repeated: X1 | met | low | src/check.sh | dup
+[exit 1]
+$ fm-spec.sh review t1 conformance --reviewer cr --head 15230dda376606c8be6027c1cede217a9128bfd3 --file $LAB/c.md
+recorded conformance review 1 at 15230dda376606c8be6027c1cede217a9128bfd3: 2 item(s), open High: AC2
+[exit 0]
+$ fm-crew-state.sh t1
+state: unknown · source: none · backend target gone: x:fm-t1
+$ fm-spec.sh as-built t1 AC2 deferred --note later
+fm-spec: a deferral needs --issue <https url of the issue that tracks it>
+[exit 1]
+$ fm-spec.sh as-built t1 AC2 accepted --note owner accepts no empty check
+recorded: AC2: accepted - owner accepts no empty check
+[exit 0]
+$ fm-crew-state.sh t1
+state: unknown · source: none · backend target gone: x:fm-t1
+$ fm-spec.sh as-built t1
+# As built
+
+Differences from the approved spec, and what the owner decided.
+
+- AC2: accepted - owner accepts no empty check
+[exit 0]
+
+## new head invalidates only changed items
+$ fm-crew-state.sh t1
+state: unknown · source: none · backend target gone: x:fm-t1
+$ fm-spec.sh review t1 conformance --reviewer cr --head 240a7ce7d93868c5efafd9856f1cf8f7d266e339 --since 15230dda376606c8be6027c1cede217a9128bfd3 --repo $LAB/repo --file $LAB/c2.md
+fm-spec: files changed since 15230dda376606c8be6027c1cede217a9128bfd3, so re-review and give a fresh row for: AC1
+[exit 1]
+$ fm-spec.sh review t1 conformance --reviewer cr --head 240a7ce7d93868c5efafd9856f1cf8f7d266e339 --since 15230dda376606c8be6027c1cede217a9128bfd3 --repo $LAB/repo --file $LAB/c2.md --status-repo acme/alpha
+recorded conformance review 2 at 240a7ce7d93868c5efafd9856f1cf8f7d266e339: 2 item(s), open High: none
+[exit 0]
+$ fm-crew-state.sh t1
+state: unknown · source: none · backend target gone: x:fm-t1
+
+## unreviewed conformance is not clean; caps; owner answers
+$ fm-spec.sh review t1 conformance --reviewer cr --head 240a7ce7d93868c5efafd9856f1cf8f7d266e339 --unavailable no reviewer
+recorded conformance review 3 at 240a7ce7d93868c5efafd9856f1cf8f7d266e339: 2 item(s), open High: AC1, AC2
+[exit 0]
+$ fm-crew-state.sh t1
+state: unknown · source: none · backend target gone: x:fm-t1
+$ fm-spec.sh review t1 conformance --reviewer cr --head 240a7ce7d93868c5efafd9856f1cf8f7d266e339 --file $LAB/c2.md
+fm-spec: conformance review cap reached (3): nothing runs again; put the remaining findings to the owner with: fm-spec.sh request t1 --review-cap conformance
+[exit 1]
+$ fm-spec.sh request t1 --review-cap conformance
+t1-conformance-cap
+awaiting an answer: t1-conformance-cap
+[exit 0]
+$ fm-spec.sh cap-choice t1 conformance stop
+recorded: the owner chose to stop the reviews at the conformance review limit
+[exit 0]
+$ fm-crew-state.sh t1
+state: unknown · source: none · backend target gone: x:fm-t1
+
+## commit status calls
+api repos/acme/alpha/statuses/15230dda376606c8be6027c1cede217a9128bfd3 -f state=pending -f context=quartermaster/conformance -f description=Conformance review in progress
+api repos/acme/alpha/statuses/15230dda376606c8be6027c1cede217a9128bfd3 -f state=failure -f context=quartermaster/conformance -f description=Open High items in the conformance review
+api repos/acme/alpha/statuses/15230dda376606c8be6027c1cede217a9128bfd3 -f state=success -f context=quartermaster/conformance -f description=Conformance review: nothing blocks
+api repos/acme/alpha/statuses/240a7ce7d93868c5efafd9856f1cf8f7d266e339 -f state=success -f context=quartermaster/conformance -f description=Conformance review: nothing blocks
+api repos/acme/alpha/statuses/240a7ce7d93868c5efafd9856f1cf8f7d266e339 -f state=failure -f context=quartermaster/conformance -f description=Open High items in the conformance review
+api repos/acme/alpha/statuses/240a7ce7d93868c5efafd9856f1cf8f7d266e339 -f state=success -f context=quartermaster/conformance -f description=Conformance review: nothing blocks

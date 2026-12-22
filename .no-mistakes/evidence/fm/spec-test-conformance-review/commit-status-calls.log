@@ -1,0 +1,10 @@
+api repos/acme/app/statuses/9f888f4e53fb91b0ff335a476c6d5734bfe8fe0c -f state=pending -f context=quartermaster/conformance -f description=Conformance review in progress
+api repos/acme/app/statuses/9f888f4e53fb91b0ff335a476c6d5734bfe8fe0c -f state=failure -f context=quartermaster/conformance -f description=Open High items in the conformance review
+api repos/acme/app/statuses/9f888f4e53fb91b0ff335a476c6d5734bfe8fe0c -f state=success -f context=quartermaster/conformance -f description=Conformance review: nothing blocks
+api repos/acme/app/statuses/9f888f4e53fb91b0ff335a476c6d5734bfe8fe0c -f state=failure -f context=quartermaster/conformance -f description=Open High items in the conformance review
+api repos/acme/app/statuses/9f888f4e53fb91b0ff335a476c6d5734bfe8fe0c -f state=failure -f context=quartermaster/conformance -f description=Open High items in the conformance review
+api repos/acme/app/statuses/9f888f4e53fb91b0ff335a476c6d5734bfe8fe0c -f state=success -f context=quartermaster/conformance -f description=Conformance review: nothing blocks
+api repos/acme/app/statuses/9f888f4e53fb91b0ff335a476c6d5734bfe8fe0c -f state=success -f context=quartermaster/conformance -f description=Conformance review: nothing blocks
+api repos/acme/app/statuses/5b7874fd93291d1f5068299435fc377182853db4 -f state=failure -f context=quartermaster/conformance -f description=Open High items in the conformance review
+api repos/acme/app/statuses/5b7874fd93291d1f5068299435fc377182853db4 -f state=failure -f context=quartermaster/conformance -f description=Open High items in the conformance review
+api repos/acme/app/statuses/5b7874fd93291d1f5068299435fc377182853db4 -f state=success -f context=quartermaster/conformance -f description=Conformance review: nothing blocks

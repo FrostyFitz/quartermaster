@@ -1,0 +1,110 @@
+# done: gate with open Highs
+done: branch fm/t1 ready
+$ env FM_CREW_STATE_NO_FORGE=1 bin/fm-crew-state.sh t1
+state: unknown · source: none · backend target gone: lab:fm-t1
+[rc=0]
+# new head changed only tests/greet.test
+$ bin/fm-spec.sh verify-conformance t1 --head 5b7874fd93291d1f5068299435fc377182853db4 --repo $LAB/projects/app
+fm-spec: conformance review has open High item(s): AC1 (files changed since the review); M1 (files changed since the review); M2 (files changed since the review); X2 (files changed since the review); AC2 (not met); fix them, or record them with fm-spec.sh as-built, or re-review
+[rc=1]
+# incremental re-review without a fresh row for the changed item
+$ bin/fm-spec.sh review t1 conformance --reviewer c2 --head 5b7874fd93291d1f5068299435fc377182853db4 --since 9f888f4e53fb91b0ff335a476c6d5734bfe8fe0c --repo $LAB/projects/app --file $LAB/partial.md
+fm-spec: files changed since 9f888f4e53fb91b0ff335a476c6d5734bfe8fe0c, so re-review and give a fresh row for: AC1, M1, M2, X2
+[rc=1]
+$ bin/fm-spec.sh review t1 conformance --reviewer c2 --head 5b7874fd93291d1f5068299435fc377182853db4 --since 9f888f4e53fb91b0ff335a476c6d5734bfe8fe0c --repo $LAB/projects/app --file $LAB/inc.md --status-repo acme/app
+fm-spec: files changed since 9f888f4e53fb91b0ff335a476c6d5734bfe8fe0c, so re-review and give a fresh row for: M1, M2, X2
+[rc=1]
+# owner settles each High
+$ bin/fm-spec.sh as-built t1 AC2 deferred --note usage text later
+fm-spec: a deferral needs --issue <https url of the issue that tracks it>
+[rc=1]
+$ bin/fm-spec.sh as-built t1 AC2 deferred --note usage text later --issue https://github.com/acme/app/issues/9
+recorded: AC2: deferred - usage text later (https://github.com/acme/app/issues/9)
+[rc=0]
+$ bin/fm-spec.sh as-built t1 X2 accepted --note fix the PR text
+recorded: X2: accepted - fix the PR text
+[rc=0]
+$ bin/fm-spec.sh as-built t1 X1 accepted --note logging is fine
+recorded: X1: accepted - logging is fine
+[rc=0]
+$ bin/fm-spec.sh as-built t1
+# As built
+
+Differences from the approved spec, and what the owner decided.
+
+- AC2: deferred - usage text later (https://github.com/acme/app/issues/9)
+- X2: accepted - fix the PR text
+- X1: accepted - logging is fine
+[rc=0]
+$ bin/fm-spec.sh verify-conformance t1 --head 5b7874fd93291d1f5068299435fc377182853db4 --repo $LAB/projects/app
+fm-spec: conformance review has open High item(s): AC1 (files changed since the review); M1 (files changed since the review); M2 (files changed since the review); X2 (files changed since the review); fix them, or record them with fm-spec.sh as-built, or re-review
+[rc=1]
+api repos/acme/app/statuses/9f888f4e53fb91b0ff335a476c6d5734bfe8fe0c -f state=success -f context=quartermaster/conformance -f description=Conformance review: nothing blocks
+$ env FM_CREW_STATE_NO_FORGE=1 bin/fm-crew-state.sh t1
+state: unknown · source: none · backend target gone: lab:fm-t1
+[rc=0]
+# third review reports a different verdict on an accepted item
+$ bin/fm-spec.sh review t1 conformance --reviewer c3 --head 5b7874fd93291d1f5068299435fc377182853db4 --file $LAB/conf3.md --status-repo acme/app
+recorded conformance review 2 at 5b7874fd93291d1f5068299435fc377182853db4: 6 item(s), open High: X2
+[rc=0]
+# fourth review is over the cap
+$ bin/fm-spec.sh review t1 conformance --reviewer c4 --head 5b7874fd93291d1f5068299435fc377182853db4 --file $LAB/conf3.md
+recorded conformance review 3 at 5b7874fd93291d1f5068299435fc377182853db4: 6 item(s), open High: X2
+[rc=0]
+$ bin/fm-spec.sh request t1 --review-cap conformance
+t1-conformance-cap
+awaiting an answer: t1-conformance-cap
+[rc=0]
+  hold_reason: "The conformance review has reached its limit. Reviews run: 3. These approved items are still open: X2. Accept them as built, allow one more round of fixes, or stop here."
+  body: "Captain hold set: 2026-12-22T00:46:56Z\nCaptain hold options: [{\"label\":\"Accept as they stand\",\"answer\":\"Accept the remaining findings as they stand.\"},{\"label\":\"One more round\",\"answer\":\"Allow one more review round, counted separately.\"},{\"label\":\"Stop\",\"answer\":\"Stop the reviews here and go on without them.\"}]\n\nOrigin: t1"
+$ bin/fm-spec.sh cap-choice t1 conformance accept
+recorded: the owner chose to accept the findings as they stand at the conformance review limit
+[rc=0]
+$ bin/fm-spec.sh as-built t1
+# As built
+
+Differences from the approved spec, and what the owner decided.
+
+- AC2: deferred - usage text later (https://github.com/acme/app/issues/9)
+- X1: accepted - logging is fine
+- X2: accepted - accepted as it stands at the review limit (partly)
+[rc=0]
+$ bin/fm-spec.sh verify-conformance t1 --head 5b7874fd93291d1f5068299435fc377182853db4 --repo $LAB/projects/app
+ok: at the review limit the owner chose to accept
+[rc=0]
+api repos/acme/app/statuses/5b7874fd93291d1f5068299435fc377182853db4 -f state=success -f context=quartermaster/conformance -f description=Conformance review: nothing blocks
+# review unavailable is never clean
+$ bin/fm-spec.sh init t4 --title Fourth --project app --issue none
+created: $LAB/data/t4/spec
+[rc=0]
+$ bin/fm-spec.sh conformance t4 on
+conformance-review: on (spec)
+[rc=0]
+$ bin/fm-spec.sh verify-conformance t4 --head 5b7874fd93291d1f5068299435fc377182853db4
+fm-spec: the conformance review is on (spec) but none is recorded: dispatch the conformance reviewer (spec-phase skill) for head 5b7874fd93291d1f5068299435fc377182853db4
+[rc=1]
+$ bin/fm-spec.sh review t4 conformance --reviewer c9 --head 5b7874fd93291d1f5068299435fc377182853db4 --unavailable quota exhausted
+recorded conformance review 1 at 5b7874fd93291d1f5068299435fc377182853db4: 2 item(s), open High: AC1, AC2
+[rc=0]
+$ bin/fm-spec.sh verify-conformance t4 --head 5b7874fd93291d1f5068299435fc377182853db4
+fm-spec: conformance review has open High item(s): AC1 (not verifiable here); AC2 (not verifiable here); fix them, or record them with fm-spec.sh as-built, or re-review
+[rc=1]
+$ bin/fm-spec.sh conformance t4 off
+conformance-review: off (spec)
+[rc=0]
+$ bin/fm-spec.sh verify-conformance t4 --head 5b7874fd93291d1f5068299435fc377182853db4
+ok: the conformance review is off (spec)
+[rc=0]
+# three-level switches
+$ bin/fm-spec.sh reviews app
+test-review: off (config/test-review)
+conformance-review: on (config/conformance-review)
+[rc=0]
+$ bin/fm-spec.sh reviews app
+test-review: on (project app)
+conformance-review: off (project app)
+[rc=0]
+$ bin/fm-spec.sh reviews app
+test-review: off (config/test-review)
+fm-spec: config/conformance-review must hold on or off, not: maybe
+[rc=1]

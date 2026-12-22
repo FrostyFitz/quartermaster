@@ -1,0 +1,87 @@
+$ fm-spec.sh test-review t1 status
+test-review: on (default)
+state: stale (open)
+[rc=0]
+$ fm-spec.sh review t1 test --reviewer t1-rev2 --file $LAB/rev.md
+recorded test review pass 2 (reviewed)
+[rc=0]
+$ fm-spec.sh review t1 test --reviewer t1-rev3 --file $LAB/rev.md
+fm-spec: test review cap reached (2): nothing runs again; put the remaining findings to the owner with: fm-spec.sh request t1 --review-cap test
+[rc=1]
+$ fm-spec.sh request t1 --review-cap test
+t1-test-cap
+awaiting an answer: t1-test-cap
+[rc=0]
+task:
+  id: t1-test-cap
+  title: "Review limit reached: Greeting"
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: yes
+  hold_reason: "The test review has reached its limit. Passes run: 2. The summary under Tests built shows what it found."
+  hold_kind: captain
+  hold_until: "-"
+  kind: captain
+  repo: app
+  priority: "-"
+  created: 2026-12-21
+  closed: "-"
+  deps: none
+  links: none
+  body: "Captain hold set: 2026-12-22T00:43:38Z\nCaptain hold options: [{\"label\":\"Accept as they stand\",\"answer\":\"Accept the remaining findings as they stand.\"},{\"label\":\"One more round\",\"answer\":\"Allow one more review round, counted separately.\"},{\"label\":\"Stop\",\"answer\":\"Stop the reviews here and go on without them.\"}]\n\nOrigin: t1"
+# owner answers t1-test-cap: One more round
+answered: t1-test-cap
+$ fm-spec.sh grant t1 test
+granted one more test round (counted separately)
+[rc=0]
+$ fm-spec.sh review t1 test --reviewer t1-rev3 --file $LAB/rev.md
+recorded test review pass 3 (reviewed)
+[rc=0]
+$ fm-spec.sh review t1 test --reviewer t1-rev4 --file $LAB/rev.md
+fm-spec: test review cap reached (2): nothing runs again; put the remaining findings to the owner with: fm-spec.sh request t1 --review-cap test
+[rc=1]
+# second cap decision after the first was answered
+$ fm-spec.sh request t1 --review-cap test
+t1-test-cap-2
+awaiting an answer: t1-test-cap-2
+[rc=0]
+$ fm-spec.sh cap-choice t1 test stop
+recorded: the owner chose to stop the reviews at the test review limit
+[rc=0]
+# revision cap on a fresh task
+$ fm-spec.sh init t2 --title Second --project app --issue none
+created: $LAB/data/t2/spec
+[rc=0]
+$ fm-spec.sh tests t2 tests/greet.test
+recorded 1 test file(s)
+[rc=0]
+$ fm-spec.sh review t2 test --reviewer r2 --file $LAB/rev.md
+recorded test review pass 1 (reviewed)
+[rc=0]
+# identical re-record does not spend the revision
+$ fm-spec.sh tests t2 tests/greet.test
+recorded 1 test file(s)
+[rc=0]
+$ fm-spec.sh tests t2 tests/greet.test tests/noname.test
+recorded 2 test file(s)
+[rc=0]
+$ fm-spec.sh tests t2 tests/greet.test
+fm-spec: test revision cap reached (1): nothing runs again; put the remaining findings to the owner with: fm-spec.sh request t2 --review-cap test
+[rc=1]
+$ fm-spec.sh test-review t2 status
+test-review: on (default)
+state: stale (open)
+[rc=0]
+# unavailable reviewer
+$ fm-spec.sh init t3 --title Third --project app --issue none
+created: $LAB/data/t3/spec
+[rc=0]
+$ fm-spec.sh review t3 test --reviewer r3 --unavailable quota exhausted
+recorded test review pass 1 (not reviewed: quota exhausted)
+[rc=0]
+$ fm-spec.sh test-review t3 status
+test-review: on (default)
+state: unreviewed (open)
+reason: quota exhausted
+[rc=0]

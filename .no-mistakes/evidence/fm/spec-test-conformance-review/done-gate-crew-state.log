@@ -1,0 +1,24 @@
+# conformance off
+$ bin/fm-spec.sh conformance t5 off
+conformance-review: off (spec)
+$ env FM_CREW_STATE_NO_FORGE=1 bin/fm-crew-state.sh t5
+state: done · source: status-log · branch fm/t5 ready
+# on, open High at HEAD
+$ bin/fm-spec.sh conformance t5 on
+conformance-review: on (spec)
+$ bin/fm-spec.sh grant t5 conformance
+granted one more conformance round (counted separately)
+$ bin/fm-spec.sh review t5 conformance --reviewer c6 --head 89fe68014c892e508e3297b452e9bc00433881d0 --file $LAB/r.md
+recorded conformance review 5 at 89fe68014c892e508e3297b452e9bc00433881d0: 1 item(s), open High: AC1
+$ env FM_CREW_STATE_NO_FORGE=1 bin/fm-crew-state.sh t5
+state: blocked · source: status-log · conformance review has open High item(s): AC1 (not met); fix them, or record them with fm-spec.sh as-built, or re-review
+# clean at HEAD
+$ bin/fm-spec.sh grant t5 conformance
+granted one more conformance round (counted separately)
+$ bin/fm-spec.sh review t5 conformance --reviewer c7 --head 89fe68014c892e508e3297b452e9bc00433881d0 --file $LAB/r.md
+recorded conformance review 6 at 89fe68014c892e508e3297b452e9bc00433881d0: 1 item(s), open High: none
+$ env FM_CREW_STATE_NO_FORGE=1 bin/fm-crew-state.sh t5
+state: done · source: status-log · branch fm/t5 ready
+# pushed again after the clean verdict
+$ env FM_CREW_STATE_NO_FORGE=1 bin/fm-crew-state.sh t5
+state: blocked · source: status-log · conformance review has open High item(s): AC1 (files changed since the review); fix them, or record them with fm-spec.sh as-built, or re-review

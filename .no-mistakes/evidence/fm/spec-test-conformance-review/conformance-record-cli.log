@@ -1,0 +1,11 @@
+$ /home/fitz/.no-mistakes/worktrees/02fe63280a6b/01MADJAYTPE2RA6SA81M9Y61RQ/bin/fm-spec.sh review t1 conformance --reviewer t1-conf --head 9f888f4e53fb91b0ff335a476c6d5734bfe8fe0c --file $LAB/conf.md --status-repo acme/app
+recorded conformance review 1 at 9f888f4e53fb91b0ff335a476c6d5734bfe8fe0c: 6 item(s), open High: AC2, X2
+[rc=0]
+$ /home/fitz/.no-mistakes/worktrees/02fe63280a6b/01MADJAYTPE2RA6SA81M9Y61RQ/bin/fm-spec.sh conformance t1 status
+conformance-review: on (spec)
+state: reviewed, open High: AC2, X2
+[rc=0]
+$ /home/fitz/.no-mistakes/worktrees/02fe63280a6b/01MADJAYTPE2RA6SA81M9Y61RQ/bin/fm-spec.sh verify-conformance t1 --head 9f888f4e53fb91b0ff335a476c6d5734bfe8fe0c
+fm-spec: conformance review has open High item(s): AC2 (not met); X2 (not met); fix them, or record them with fm-spec.sh as-built, or re-review
+[rc=1]
+api repos/acme/app/statuses/9f888f4e53fb91b0ff335a476c6d5734bfe8fe0c -f state=failure -f context=quartermaster/conformance -f description=Open High items in the conformance review

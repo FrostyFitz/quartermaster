@@ -1,0 +1,119 @@
+$ fm-spec.sh init sso-login --title Add single sign-on --project webapp
+created: $HOME_FIXTURE/data/sso-login/spec
+[exit 0]
+$ fm-spec.sh issue sso-login https://github.com/acme/webapp/issues/7
+recorded issue: https://github.com/acme/webapp/issues/7
+[exit 0]
+$ fm-spec.sh request sso-login
+sso-login-spec-approval
+awaiting approval: sso-login-spec-approval
+[exit 0]
+POST approve {"rev":"c1ff4ceb74da"} -> 200 {"ok":true}
+$ fm-spec.sh verify-tests sso-login --if-spec --repo $HOME_FIXTURE/projects/sso-login
+fm-spec: the spec calls for unit tests but none were recorded and approved (write them first, fm-spec.sh tests, then the owner's Approve tests)
+[exit 1]
+$ fm-spec.sh tests sso-login tests/a.test
+recorded 1 test file(s)
+[exit 0]
+$ fm-spec.sh request sso-login --tests
+a test review is needed first: dispatch the read-only test reviewer (spec-phase skill), or when none can run record that with: fm-spec.sh review sso-login test --reviewer <task> --unavailable <why>
+[exit 4]
+$ fm-spec.sh review sso-login test --reviewer reviewer-1 --file $HOME_FIXTURE/t.md
+recorded test review pass 1 (reviewed)
+[exit 0]
+$ fm-spec.sh request sso-login --tests
+sso-login-tests-approval
+awaiting approval: sso-login-tests-approval
+[exit 0]
+POST approve-tests {"rev":"56157cfb6632"} -> 409 {"error":"the tests changed since you opened them; read the new version, then approve"}
+POST approve-tests {"rev":"7f0c1570b990"} -> 200 {"ok":true}
+$ fm-spec.sh verify-tests sso-login --repo $HOME_FIXTURE/projects/sso-login
+ok: 1 approved test file(s) unchanged at HEAD
+[exit 0]
+## conformance off (default)
+$ fm-crew-state.sh sso-login
+state: unknown · source: pane · harness state unavailable (unknown missing)
+[exit 0]
+## turned on from the Spec page, none recorded
+$ fm-crew-state.sh sso-login
+state: unknown · source: pane · harness state unavailable (unknown missing)
+[exit 0]
+$ fm-spec.sh conformance sso-login start --head c01dc08006dba4d3518e31985305fdbf23fe9525 --status-repo acme/webapp
+marked: the conformance reviewer is working
+[exit 0]
+$ fm-spec.sh review sso-login conformance --reviewer reviewer-2 --head c01dc08006dba4d3518e31985305fdbf23fe9525 --file $HOME_FIXTURE/c.md
+recorded conformance review 1 at c01dc08006dba4d3518e31985305fdbf23fe9525: 2 item(s), open High: AC2
+[exit 0]
+## open High
+$ fm-crew-state.sh sso-login
+state: unknown · source: pane · harness state unavailable (unknown missing)
+[exit 0]
+$ fm-spec.sh as-built sso-login AC2 deferred --note callback check follows --issue https://github.com/acme/webapp/issues/9
+recorded: AC2: deferred - callback check follows (https://github.com/acme/webapp/issues/9)
+[exit 0]
+## High deferred by the owner
+$ fm-crew-state.sh sso-login
+state: unknown · source: pane · harness state unavailable (unknown missing)
+[exit 0]
+## new commit after the verdict
+$ fm-crew-state.sh sso-login
+state: unknown · source: pane · harness state unavailable (unknown missing)
+[exit 0]
+## commit status calls
+{"args":["api","repos/acme/webapp/statuses/c01dc08006dba4d3518e31985305fdbf23fe9525","-f","state=pending","-f","context=quartermaster/conformance","-f","description=Conformance review in progress"]}
+{"args":["api","repos/acme/webapp/statuses/c01dc08006dba4d3518e31985305fdbf23fe9525","-f","state=pending","-f","context=quartermaster/conformance","-f","description=Conformance review in progress"]}
+{"args":["api","repos/acme/webapp/statuses/c01dc08006dba4d3518e31985305fdbf23fe9525","-f","state=failure","-f","context=quartermaster/conformance","-f","description=Open High items in the conformance review"]}
+{"args":["api","repos/acme/webapp/statuses/c01dc08006dba4d3518e31985305fdbf23fe9525","-f","state=failure","-f","context=quartermaster/conformance","-f","description=Open High items in the conformance review"]}
+{"args":["api","repos/acme/webapp/statuses/c01dc08006dba4d3518e31985305fdbf23fe9525","-f","state=success","-f","context=quartermaster/conformance","-f","description=Conformance review: nothing blocks"]}
+{"args":["api","repos/acme/webapp/statuses/c01dc08006dba4d3518e31985305fdbf23fe9525","-f","state=success","-f","context=quartermaster/conformance","-f","description=Conformance review: nothing blocks"]}
+$ fm-spec.sh tests sso-login --amend owner agreed tests/a.test
+amended 1 approved test file(s), dropped 0, others kept; amendment logged: owner agreed
+[exit 0]
+stale card: Review / Team reviews / A forged callback is refused / The tests changed after the review, so its findings are out of date. The reviewer has to look again. / Reviews / Each review is a separate reader that never changes anything. The worker is not the reader, so neither review is the builder marking its own work. / Test review: on (default) / Turn off test review / Conformance review: on (this spec) / Turn off conformance review / The last conformance review has no open High findings. / Conformance review report
+$ fm-spec.sh review sso-login test --reviewer reviewer-1 --unavailable no second model was available
+recorded test review pass 2 (not reviewed: no second model was available)
+[exit 0]
+HOME $HOME_FIXTURE
+
+===== done: gate through fm-crew-state (idle worker) =====
+## conformance off: done: accepted
+$ fm-spec.sh conformance sso-login off
+conformance-review: off (spec)
+[exit 0]
+$ fm-crew-state.sh sso-login
+state: done · source: status-log · branch fm/sso-login ready
+## on, verdict older than the branch head
+$ fm-spec.sh conformance sso-login on
+conformance-review: on (spec)
+[exit 0]
+$ fm-crew-state.sh sso-login
+state: blocked · source: status-log · conformance review has open High item(s): AC1 (files changed since the review); AC2 (files changed since the review); fix them, or record them with fm-spec.sh as-built, or re-review
+## on, open High at the head (a new verdict reopens the earlier deferral)
+$ fm-spec.sh review sso-login conformance --reviewer r2 --head dd3ad8a40fd3eefa1790f244fa3ac3c29cf000bd --file $HOME_FIXTURE/c.md
+recorded conformance review 2 at dd3ad8a40fd3eefa1790f244fa3ac3c29cf000bd: 2 item(s), open High: AC2
+[exit 0]
+$ fm-crew-state.sh sso-login
+state: blocked · source: status-log · conformance review has open High item(s): AC2 (partly); fix them, or record them with fm-spec.sh as-built, or re-review
+## owner accepts
+$ fm-spec.sh as-built sso-login AC2 accepted --note owner accepts
+recorded: AC2: accepted - owner accepts
+[exit 0]
+$ fm-crew-state.sh sso-login
+state: done · source: status-log · branch fm/sso-login ready
+## later commit touches a judged file
+$ fm-crew-state.sh sso-login
+state: blocked · source: status-log · conformance review has open High item(s): AC1 (files changed since the review); AC2 (files changed since the review); fix them, or record them with fm-spec.sh as-built, or re-review
+## clean re-review of the new head
+$ fm-spec.sh review sso-login conformance --reviewer r2 --head 4626989155ef009bf2513e94c5457615f78e0c80 --file $HOME_FIXTURE/c.md
+recorded conformance review 3 at 4626989155ef009bf2513e94c5457615f78e0c80: 2 item(s), open High: none
+[exit 0]
+$ fm-crew-state.sh sso-login
+state: done · source: status-log · branch fm/sso-login ready
+## as-built record
+$ fm-spec.sh as-built sso-login
+# As built
+
+Differences from the approved spec, and what the owner decided.
+
+- AC2: accepted - owner accepts
+[exit 0]
