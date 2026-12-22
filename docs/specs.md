@@ -115,12 +115,15 @@ Neither is the worker marking its own work, and neither approves anything for th
 - **Conformance review** (off by default).
   After the worker reports a pull request, a reviewer compares the diff with the approved spec, tests and drawings and writes `conformance-review.md` with one row per item: `| ID | verdict | severity | files | evidence |`.
   Items are the acceptance criteria, the open-question answers, the mockups and the decisions; verdicts are met, partly, not met, not verifiable here, and approved difference; severities are High, Medium and Low.
+  Only the acceptance criteria (`AC`) and mockups (`M`) are completeness-checked; the answers and decisions rest on the reviewer's procedure.
   A not verifiable here criterion counts as High.
   The verdict is bound to the pull request head; a new head invalidates only the items whose files changed.
+  An incremental re-review (`--since <last reviewed head> --repo <dir>`) needs a fresh row for each of those items.
   While a High item is open the worker's `done:` is refused (`fm-spec.sh verify-conformance`) and, best effort, the `quartermaster/conformance` commit status (`bin/fm-conformance-status.sh`) blocks the merge.
   The `done:` check reads the pull request head from the forge when it can, else the worker copy's HEAD.
   Limit: a push after `done:` carries no status and nothing checks it at merge.
   Each High is settled by the owner as fix it, accept it or defer it; `fm-spec.sh as-built <id> <item> accepted|deferred --note ...` records the difference in `as-built.md` (a deferral needs `--issue`), and that file goes into the pull request description.
+  An acceptance or deferral covers only the verdict the owner saw; a later review with a different verdict reopens the item.
 
 Each is switched by the first of: the spec (`fm-spec.sh test-review|conformance <id> on|off`, or the buttons on the Spec page), the project's registry entry (`test-review=on|off`, `conformance=on|off`), the home's `config/test-review` or `config/conformance-review` file holding `on` or `off`, and the default.
 `fm-spec.sh reviews [<project>]` prints what applies and where it was set; a malformed value is refused with the file or entry named.
