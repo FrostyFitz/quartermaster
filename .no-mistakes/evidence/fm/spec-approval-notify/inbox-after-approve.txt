@@ -1,0 +1,4 @@
+1797958967-Fk4tyo
+    The owner answered the decision held on backlog item sso-login-spec-approval from the deck's spec page for sso-login, and the answer is recorded; act on it (start the work it unblocks).
+    Option or reply: Approve spec
+    Recorded answer: Spec approved (revision 216b9f861ecd). Write, record and publish only the unit tests; do not implement yet.

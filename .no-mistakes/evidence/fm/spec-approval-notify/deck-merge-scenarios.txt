@@ -1,0 +1,32 @@
+## sso-login after click-approve: reload twice, then POST approve again
+{"state":"approved","review":"merged"}
+{"state":"approved","review":"merged"}
+{"ok":true}
+notes for sso-login: 1
+## api-keys: PR closed without merging
+{"state":"awaiting","review":"closed"}
+{"state":"awaiting","review":"closed"}
+the spec PR was closed without merging: that is not an approval, and the approval stays open
+notes: 0
+## api-keys: merged, but the real hold recorder cannot write the backlog
+fm-spec: the spec PR is merged, but the approval api-keys-spec-approval could not be recorded
+settle exit=1
+{"state":"awaiting","review":"merged"}
+{"state":"awaiting","review":"merged"}
+notes: 0
+## api-keys: backlog writable again; the merged PR is noticed by opening the spec page
+{"state":"awaiting","review":"merged"}
+{"state":"approved","review":"merged"}
+{"state":"approved","review":"merged"}
+notes: 1
+the spec PR is merged; no approval of api-keys is open, so nothing to close
+notes after a manual re-settle: 1
+2
+1797958967-Fk4tyo
+    The owner answered the decision held on backlog item sso-login-spec-approval from the deck's spec page for sso-login, and the answer is recorded; act on it (start the work it unblocks).
+    Option or reply: Approve spec
+    Recorded answer: Spec approved (revision 216b9f861ecd). Write, record and publish only the unit tests; do not implement yet.
+1797959239-YdGMyZ
+    The owner answered the decision held on backlog item api-keys-spec-approval from the deck's spec page for api-keys, and the answer is recorded; act on it (start the work it unblocks).
+    Option or reply: Approve spec
+    Recorded answer: Spec approved: the spec PR was merged.

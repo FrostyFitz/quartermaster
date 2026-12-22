@@ -1,0 +1,6 @@
+## BASE dec91f83: POST Approve (the button's request) on a fresh spec
+{"error":"fm-spec: the spec PR is merged, but the approval billing-spec-approval could not be recorded"}
+HTTP 502
+{"state":"awaiting","review":"merged"}
+notes for billing: 0
+PR state on the stand-in: MERGED
