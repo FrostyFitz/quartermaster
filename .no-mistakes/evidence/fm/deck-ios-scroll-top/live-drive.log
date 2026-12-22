@@ -1,0 +1,51 @@
+review load {"scrollY":0,"scrollX":0,"vv":0,"docH":8886,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Long review"}
+review swiped {"scrollY":1722,"scrollX":0,"vv":0,"docH":8886,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Long review"}
+review sideswipe {"scrollY":1722,"scrollX":0,"vv":0,"docH":8886,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Long review"}
+review window-to-top {"scrollY":0,"scrollX":0,"vv":0,"docH":8886,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Long review"}
+spec load {"scrollY":0,"scrollX":0,"vv":0,"docH":7708,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Add single sign-on"}
+spec swiped {"scrollY":1711,"scrollX":0,"vv":0,"docH":7708,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Add single sign-on"}
+spec sideswipe {"scrollY":1711,"scrollX":0,"vv":0,"docH":7708,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Add single sign-on"}
+spec window-to-top {"scrollY":0,"scrollX":0,"vv":0,"docH":7708,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Add single sign-on"}
+workers load {"scrollY":0,"scrollX":0,"vv":0,"docH":3290,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Workers"}
+workers swiped {"scrollY":1711,"scrollX":0,"vv":0,"docH":3290,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Workers"}
+workers sideswipe {"scrollY":1711,"scrollX":0,"vv":0,"docH":3290,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Workers"}
+workers window-to-top {"scrollY":0,"scrollX":0,"vv":0,"docH":3290,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Workers"}
+pull past top {"scrollY":0,"scrollX":0,"vv":0,"docH":3290,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Workers"}
+overflow 320 /waiting {"docW":320,"iw":320,"scrollX":0,"vv":0,"h1":"Waiting on you"}
+overflow 320 /workers {"docW":320,"iw":320,"scrollX":0,"vv":0,"h1":"Workers"}
+overflow 320 /queue {"docW":320,"iw":320,"scrollX":0,"vv":0,"h1":"Queue"}
+overflow 320 /review {"docW":320,"iw":320,"scrollX":0,"vv":0,"h1":"Review"}
+overflow 320 /review/long-1 {"docW":320,"iw":320,"scrollX":0,"vv":0,"h1":"Long review"}
+overflow 320 /spec {"docW":320,"iw":320,"scrollX":0,"vv":0,"h1":"Spec"}
+overflow 320 /spec/sso-login {"docW":320,"iw":320,"scrollX":0,"vv":0,"h1":"Add single sign-on"}
+overflow 320 /spec/new {"docW":320,"iw":320,"scrollX":0,"vv":0,"h1":"New spec"}
+overflow 320 /team {"docW":320,"iw":320,"scrollX":0,"vv":0,"h1":"Team reviews"}
+overflow 320 /team/acme/specs/13 {"docW":320,"iw":320,"scrollX":0,"vv":0,"h1":"Spec: Add an audit log"}
+overflow 320 /radar {"docW":320,"iw":320,"scrollX":0,"vv":0}
+overflow 320 /messages {"docW":320,"iw":320,"scrollX":0,"vv":0,"h1":"Messages"}
+overflow 320 /builds {"docW":320,"iw":320,"scrollX":0,"vv":0,"h1":"Builds"}
+overflow 390 /waiting {"docW":390,"iw":390,"scrollX":0,"vv":0,"h1":"Waiting on you"}
+overflow 390 /workers {"docW":390,"iw":390,"scrollX":0,"vv":0,"h1":"Workers"}
+overflow 390 /queue {"docW":390,"iw":390,"scrollX":0,"vv":0,"h1":"Queue"}
+overflow 390 /review {"docW":390,"iw":390,"scrollX":0,"vv":0,"h1":"Review"}
+overflow 390 /review/long-1 {"docW":390,"iw":390,"scrollX":0,"vv":0,"h1":"Long review"}
+overflow 390 /spec {"docW":390,"iw":390,"scrollX":0,"vv":0,"h1":"Spec"}
+overflow 390 /spec/sso-login {"docW":390,"iw":390,"scrollX":0,"vv":0,"h1":"Add single sign-on"}
+overflow 390 /spec/new {"docW":390,"iw":390,"scrollX":0,"vv":0,"h1":"New spec"}
+overflow 390 /team {"docW":390,"iw":390,"scrollX":0,"vv":0,"h1":"Team reviews"}
+overflow 390 /team/acme/specs/13 {"docW":390,"iw":390,"scrollX":0,"vv":0,"h1":"Spec: Add an audit log"}
+overflow 390 /radar {"docW":390,"iw":390,"scrollX":0,"vv":0}
+overflow 390 /messages {"docW":390,"iw":390,"scrollX":0,"vv":0,"h1":"Messages"}
+overflow 390 /builds {"docW":390,"iw":390,"scrollX":0,"vv":0,"h1":"Builds"}
+show button tapped true
+jump {"scrollY":5716,"scrollX":0,"vv":0,"docH":8886,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Long review","line":{"top":408.625,"bottom":434.625}}
+pin tapped true
+back to card {"scrollY":5,"scrollX":0,"vv":0,"docH":8886,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Long review","card":{"top":363.1875,"bottom":480.5625}}
+drawer open, swipe on overlay {"before":1796,"scrollY":1796,"scrollX":0,"vv":0,"docH":8886,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Long review"}
+tap Workers true
+after drawer nav {"scrollY":0,"scrollX":0,"vv":0,"docH":3290,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Workers"}
+scroll still works after drawer {"scrollY":853,"scrollX":0,"vv":0,"docH":3290,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Workers"}
+radar narrow {"scrollY":0,"scrollX":0,"vv":0,"docH":1098,"docW":390,"iw":390,"ih":844,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none"}
+width 767 {"scrollY":1693,"scrollX":0,"vv":0,"docH":8698,"docW":767,"iw":767,"ih":900,"mainTop":0,"mainOY":"visible","headerTop":0,"ob":"none","h1":"Long review"}
+width 768 {"scrollY":0,"scrollX":0,"vv":0,"docH":900,"docW":768,"iw":768,"ih":900,"mainTop":900,"mainOY":"auto","headerTop":8,"ob":"none","h1":"Long review"}
+width 1400 {"scrollY":0,"scrollX":0,"vv":0,"docH":900,"docW":1400,"iw":1400,"ih":900,"mainTop":131,"mainOY":"auto","headerTop":8,"ob":"none","h1":"Long review"}

@@ -1,0 +1,56 @@
+BASE review after finger drag      {"y":0,"x":0,"docH":844,"docW":390,"ih":844,"iw":390,"mainOY":"auto","mainTop":1740,"headerTop":0,"osb":"none"}
+BASE review window scroll-to-top   {"y":0,"x":0,"docH":844,"docW":390,"ih":844,"iw":390,"mainOY":"auto","mainTop":1740,"headerTop":0,"osb":"none"}
+BASE review visible top y of h1    -1676
+BASE spec after finger drag        {"y":0,"x":0,"docH":844,"docW":390,"ih":844,"iw":390,"mainOY":"auto","mainTop":1740,"headerTop":0,"osb":"none"}
+BASE spec window scroll-to-top     {"y":0,"x":0,"docH":844,"docW":390,"ih":844,"iw":390,"mainOY":"auto","mainTop":1740,"headerTop":0,"osb":"none"}
+BASE spec visible top y of h1      -1676
+BASE workers after finger drag     {"y":0,"x":0,"docH":4093,"docW":390,"ih":844,"iw":390,"mainOY":"auto","mainTop":1759,"headerTop":0,"osb":"none"}
+BASE workers window scroll-to-top  {"y":0,"x":0,"docH":4093,"docW":390,"ih":844,"iw":390,"mainOY":"auto","mainTop":1759,"headerTop":0,"osb":"none"}
+BASE workers visible top y of h1   -1695
+HEAD review after finger drag      {"y":1757,"x":0,"docH":11094,"docW":390,"ih":844,"iw":390,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none"}
+HEAD review window scroll-to-top   {"y":0,"x":0,"docH":11094,"docW":390,"ih":844,"iw":390,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none"}
+HEAD review visible top y of h1    64
+HEAD spec after finger drag        {"y":1740,"x":0,"docH":6527,"docW":390,"ih":844,"iw":390,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none"}
+HEAD spec window scroll-to-top     {"y":0,"x":0,"docH":6527,"docW":390,"ih":844,"iw":390,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none"}
+HEAD spec visible top y of h1      64
+HEAD workers after finger drag     {"y":1740,"x":0,"docH":4266,"docW":390,"ih":844,"iw":390,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none"}
+HEAD workers window scroll-to-top  {"y":0,"x":0,"docH":4266,"docW":390,"ih":844,"iw":390,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none"}
+HEAD workers visible top y of h1   64
+pull past top                      {"y":0,"x":0,"docH":4266,"docW":390,"ih":844,"iw":390,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none"}
+jump to line                       {"y":4128,"x":0,"docH":11094,"docW":390,"ih":844,"iw":390,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none","line":[408.625,434.625]}
+pin back to card                   {"y":5,"x":0,"docH":11094,"docW":390,"ih":844,"iw":390,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none","card":[363.1875,480.5625]}
+before drawer nav                  {"y":1460,"x":0,"docH":11094,"docW":390,"ih":844,"iw":390,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none"}
+drawer open                        {"y":1062,"x":0,"docH":11094,"docW":390,"ih":844,"iw":390,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none"}
+after drawer nav                   {"y":0,"x":0,"docH":4266,"docW":390,"ih":844,"iw":390,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none"}
+scroll works after drawer          {"y":770,"x":0,"docH":4266,"docW":390,"ih":844,"iw":390,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none"}
+sideways 320 /waiting              {"x":0,"docW":320,"vv":0}
+sideways 320 /workers              {"x":0,"docW":320,"vv":0}
+sideways 320 /queue                {"x":0,"docW":320,"vv":0}
+sideways 320 /review/long-1        {"x":0,"docW":320,"vv":0}
+sideways 320 /spec/sso-login       {"x":0,"docW":320,"vv":0}
+sideways 320 /spec/new             {"x":0,"docW":320,"vv":0}
+sideways 320 /team                 {"x":0,"docW":320,"vv":0}
+sideways 320 /messages             {"x":0,"docW":320,"vv":0}
+sideways 320 /builds               {"x":0,"docW":320,"vv":0}
+sideways 320 /radar                {"x":0,"docW":320,"vv":0}
+sideways 390 /waiting              {"x":0,"docW":390,"vv":0}
+sideways 390 /workers              {"x":0,"docW":390,"vv":0}
+sideways 390 /queue                {"x":0,"docW":390,"vv":0}
+sideways 390 /review/long-1        {"x":0,"docW":390,"vv":0}
+sideways 390 /spec/sso-login       {"x":0,"docW":390,"vv":0}
+sideways 390 /spec/new             {"x":0,"docW":390,"vv":0}
+sideways 390 /team                 {"x":0,"docW":390,"vv":0}
+sideways 390 /messages             {"x":0,"docW":390,"vv":0}
+sideways 390 /builds               {"x":0,"docW":390,"vv":0}
+sideways 390 /radar                {"x":0,"docW":390,"vv":0}
+radar 390x844                      {"y":0,"x":0,"docH":844,"docW":390,"ih":844,"iw":390,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none"}
+radar drag on filters              {"y":0,"x":0,"docH":844,"docW":390,"ih":844,"iw":390,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none"}
+radar short: list drag             {"y":0,"x":0,"docH":500,"docW":390,"ih":500,"iw":390,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none","listTop":285,"pr":{"x":195,"y":297.5,"h":285}}
+radar short: header drag           {"y":0,"x":0,"docH":500,"docW":390,"ih":500,"iw":390,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none"}
+radar item open                    {"y":0,"x":0,"docH":500,"docW":390,"ih":500,"iw":390,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none"}
+width 767 wheel                    {"y":1500,"x":0,"docH":11050,"docW":752,"ih":900,"iw":767,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none"}
+width 767 after section change     {"y":0,"x":0,"docH":4208,"docW":752,"ih":900,"iw":767,"mainOY":"visible","mainTop":0,"headerTop":0,"osb":"none"}
+width 768 wheel                    {"y":0,"x":0,"docH":900,"docW":768,"ih":900,"iw":768,"mainOY":"auto","mainTop":1500,"headerTop":8,"osb":"none"}
+width 768 after section change     {"y":0,"x":0,"docH":900,"docW":768,"ih":900,"iw":768,"mainOY":"auto","mainTop":0,"headerTop":8,"osb":"none"}
+width 1400 wheel                   {"y":0,"x":0,"docH":900,"docW":1400,"ih":900,"iw":1400,"mainOY":"auto","mainTop":0,"headerTop":8,"osb":"none"}
+width 1400 after section change    {"y":0,"x":0,"docH":900,"docW":1400,"ih":900,"iw":1400,"mainOY":"auto","mainTop":0,"headerTop":8,"osb":"none"}
