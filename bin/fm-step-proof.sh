@@ -17,9 +17,10 @@
 # Readers, one per runtime, selected by --runtime (or by the task's recorded harness with --task):
 #   claude  JSONL session log; a call is an assistant tool_use named Skill whose input.skill is the declared `run`.
 #           Pinned to log format major version 2 (every entry's "version" must start "2."); any other version is unproven.
-#           --task finds the logs under ${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<worktree path, non-alphanumerics
+#           --task finds the logs under <the task's recorded account, else ${CLAUDE_CONFIG_DIR:-~/.claude}>/projects/<worktree path, non-alphanumerics
 #           as ->/*.jsonl and counts only calls made since the task's recorded spawn (a relaunch restarts that time).
-# `produces` is matched as `spec_files` is: in the `locate` folder when one is declared, else in the repository.
+# `produces` is matched as `spec_files` is: in the `locate` folder when one is declared, else in the repository,
+# and only among files the task branch added or changed.
 # Test seam: FM_HOME / FM_STATE_OVERRIDE name the state directory read for --task.
 set -euo pipefail
 
@@ -49,7 +50,12 @@ if [ -n "$task" ]; then
   [ -n "$repo" ] || repo=$wt
   since=$(sed -n 's/^spawn_gen=s\([0-9]*\).*/\1/p' "$meta" | tail -1)
   [ -n "$since" ] || { echo "cannot prove: no recorded spawn time for task $task"; exit 0; }
-  log="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$(printf '%s' "$wt" | tr -c 'a-zA-Z0-9' '-')"
+  account=$(sed -n 's/^account=//p' "$meta" | tail -1)
+  case "$account" in
+    '') account=${CLAUDE_CONFIG_DIR:-$HOME/.claude} ;;
+    ordinary) account=$HOME/.claude ;;
+  esac
+  log="$account/projects/$(printf '%s' "$wt" | tr -c 'a-zA-Z0-9' '-')"
 fi
 
 exec python3 - "$runtime" "$log" "$decl" "$repo" "$since" "$SELF_DIR/fm-spec-tool.py" <<'PY'

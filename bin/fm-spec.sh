@@ -294,6 +294,9 @@ tool_run() {
   python3 "$SPEC_TOOL_PY" "$c" "$(tool_decl "$(tool_name)")" "$TOOL_REPO" "$dir" "$@"
 }
 
+# capped_checks: the before_approval checks still failing past the three-pass cap, comma-separated.
+capped_checks() { python3 -c 'import json,sys; print(", ".join((json.load(open(sys.argv[1])).get("tool") or {}).get("capped") or []))' "$dir/spec.json"; }
+
 # check [cmds]: with an external tool the adopted files stand in for spec.md; "cmds" also runs its before_approval checks.
 check() {
   need_spec
@@ -621,7 +624,7 @@ PY
     } >"$post/comment.md"
     cat "$post/comment.md"
     if [[ "$(meta issue)" =~ ^https://github\.com/([^/]+/[^/]+)/issues/([0-9]+)$ ]]; then
-      printf 'post it with: (cd %q && gh-axi issue comment %s -R %s --body-file comment.md %s && %q/fm-spec.sh outdate %s)\n' "$post" "${BASH_REMATCH[2]}" "${BASH_REMATCH[1]}" "${attach[*]}" "$SELF_DIR" "$id" >&2
+      printf 'post it with: (cd %q && gh-axi issue comment %s -R %s --body-file comment.md %s && %q/fm-spec.sh outdate %s)\n' "$post" "${BASH_REMATCH[2]}" "${BASH_REMATCH[1]}" "${attach[*]-}" "$SELF_DIR" "$id" >&2
     else
       printf 'post %s/comment.md on the issue, and attach the SVG files beside it if the tracker takes attachments\n' "$post" >&2
     fi
@@ -660,9 +663,11 @@ PY
       echo "awaiting an answer: $hold"
       exit 0
     fi
-    need_spec
-    capped=$(python3 -c 'import json,sys; print(", ".join((json.load(open(sys.argv[1])).get("tool") or {}).get("capped") or []))' "$dir/spec.json")
-    if [ -n "$capped" ]; then check; else check cmds; fi
+    check
+    capped=$(capped_checks)
+    if [ -n "$(tool_name)" ] && [ -z "$capped" ]; then
+      tool_run checks before_approval || { capped=$(capped_checks); [ -n "$capped" ] || exit 1; }
+    fi
     if [ -n "$(tool_name)" ] && [ "$tests" = 0 ]; then
       tool_run verify
       if [ "$(python3 "$SPEC_TOOL_PY" field "$(tool_decl "$(tool_name)")" proof.required)" = true ]; then

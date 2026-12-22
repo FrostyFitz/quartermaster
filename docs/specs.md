@@ -216,6 +216,8 @@ With nothing set, every behaviour on this page is unchanged.
   The worker runs them in its copy, commits the files, and `fm-spec.sh adopt <task-id>` copies them one way into `data/<task-id>/spec/tool/` and records each file's committed blob id in `spec.json`.
   `fm-spec.sh check` then runs the declared `before_approval` command checks (a nonzero exit refuses and shows its output; after three failing passes the remainder goes to the owner as one held decision), and `request` refuses a covered file that differs from the adopted blob, so the owner approves exactly the files they saw.
   After the build, `fm-spec.sh check-build <task-id>` runs the `after_build` checks and lists a covered file changed after approval; that is reported, never blocking.
+- **This task's files only.** For every tool, `adopt`, `request` and the proof's `produces` consider only files added or changed on the task branch since its merge base with the default branch (`origin/HEAD`, else `main` or `master`), so a glob such as the Superpowers example's does not pick up earlier features' files.
+  A copy sitting on the default branch itself with no `origin/HEAD` has no base, and every match counts.
 - **Unchanged.** The unit-testing section and the tests-first, tests-approval and test-change steps, the drawings (unless the declaration sets `"drawings": "optional"`), the issue and the owner's approval hold.
   The tool's task list is an input to `testing.md`, and the tool's own human sign-off is replaced by the deck's approval, not duplicated.
 - **Spec page.** The covered files show read-only in place of the spec pane, under the tool's `summary` output and a proof strip when declared.

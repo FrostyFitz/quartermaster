@@ -45,7 +45,7 @@ When `fm-spec.sh init` writes `tool-instructions.md` in the spec folder, the pro
 Replace step 2's `spec.md` writing with that file's steps; `testing.md`, the two drawings and the issue (step 3) stay yours as written.
 Send every question the tool would ask its human partner through `needs-decision`, and treat its own sign-off as replaced by the owner's approval in the deck.
 Commit the tool's files in your worktree and run `fm-spec.sh adopt <task-id>` before step 4's `check`; run `adopt` again after every revision, because `request` refuses a covered file that differs from the adopted one.
-A `check` that stops after three passes means: report `needs-decision` keyed `spec-approval` naming what remains, and stop revising.
+A `check` that stops after three passes means: report `needs-decision` keyed `spec-approval` naming what remains, and stop revising; the supervisor's `fm-spec.sh request <task-id>` then holds the approval naming the failing checks.
 After the build run `fm-spec.sh check-build <task-id>` and fix what its command checks report; a covered file listed as changed after approval is reported, not blocked.
 
 ## Worker steps: tests first

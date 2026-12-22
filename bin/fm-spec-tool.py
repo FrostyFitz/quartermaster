@@ -70,11 +70,24 @@ def folder(d, repo):
     return out[-1].strip().rstrip("/")
 
 
+def task_files(repo):
+    """Files this task branch added or changed since its merge base with the default branch; None with no base to compare."""
+    current = git(repo, "symbolic-ref", "-q", "--short", "HEAD").stdout.strip()
+    for ref in ("origin/HEAD", "main", "master"):
+        base = git(repo, "merge-base", ref, "HEAD")
+        if ref != current and not base.returncode:
+            out = git(repo, "diff", "--name-only", "--relative", "-z", base.stdout.strip()).stdout
+            out += git(repo, "ls-files", "--others", "--exclude-standard", "-z").stdout
+            return set(out.split("\0"))
+    return None
+
+
 def match(repo, fol, patterns):
     found = []
+    mine = task_files(repo)
     for p in patterns:
         hit = [os.path.relpath(x, repo) for x in glob.glob(os.path.join(repo, fol, p), recursive=True) if os.path.isfile(x)]
-        found.append((p, sorted(set(hit))))
+        found.append((p, sorted(h for h in set(hit) if mine is None or h in mine)))
     return found
 
 
@@ -128,7 +141,7 @@ def cmd_adopt(decl, repo, sd):
     covers = set()
     for p, hit in match(repo, fol, d["approval_covers"]):
         if not hit:
-            die("no file matches approval_covers pattern %s in %s" % (p, repo))
+            die("no file added or changed on this task branch matches approval_covers pattern %s in %s" % (p, repo))
         covers.update(hit)
     files = {}
     for _, hit in match(repo, fol, d["spec_files"]):
@@ -149,7 +162,8 @@ def cmd_adopt(decl, repo, sd):
         shutil.copyfile(os.path.join(repo, rel), os.path.join(dest, rel))
     s = read_spec(sd)
     t = s.get("tool") or {}
-    t.update({"name": d.get("name") or t.get("name"), "files": files, "covers": sorted(covers)})
+    t.update({"files": files, "covers": sorted(covers)})
+    t.pop("capped", None)
     s["tool"] = t
     write_spec(sd, s)
     print("adopted %d file(s) from the %s tool (%d covered by the approval)" % (len(files), t["name"], len(covers)))
@@ -199,7 +213,7 @@ def cmd_checks(decl, repo, sd, when):
         t["capped"] = failed if prior >= CAP else []
         write_spec(sd, s)
         if failed and prior >= CAP:
-            die("the %s check still fails after three passes (%s): stop revising, report needs-decision, and the owner decides what remains" % (when, ", ".join(failed)))
+            die("the %s check still fails after three passes (%s): stop revising and report needs-decision keyed spec-approval; fm-spec.sh request then puts what remains to the owner" % (when, ", ".join(failed)))
     if failed:
         die("check failed: %s" % ", ".join(failed))
 
