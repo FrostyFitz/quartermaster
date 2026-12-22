@@ -109,6 +109,7 @@ export function SpecView({ id }: { id: string }) {
       }
     >
       {res.error && <ErrorNotice message={res.error} />}
+      {item.reviewError && <ErrorNotice message={item.reviewError} />}
       {item.issue && (
         <Meta>
           Attached to{' '}

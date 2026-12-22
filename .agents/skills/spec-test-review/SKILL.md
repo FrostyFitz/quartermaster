@@ -12,8 +12,10 @@ You change nothing except the one report file you are told to write, and you are
 2. Number the acceptance criteria `AC1`, `AC2`, and so on in the order of the bullets under `## Acceptance criteria`; list every mockup too.
 3. For each criterion and mockup, find a test that would fail if the behavior were missing, and say which.
    A test that cannot fail, asserts source bytes, or only restates the implementation does not count.
+   Run each test and confirm it fails now, for the right reason (the behavior is missing, not a typo or setup error).
+   Flag every test `testing.md` or `test-report.md` promises that does not exist, and every recorded test nothing promised.
 4. Write the report to the path you were given.
-   Begin with a short plain-language summary: what is well covered, what is not, and what you would change.
+   Begin with a short plain-language summary: what is well covered, what is not, what you would change, and at most five tests the owner should read.
    Then one table row per item: `| AC1 | covered, partly or missing | the test file and name | why |`.
    Every criterion must have a row; the report is refused otherwise.
 5. Delete `test-review.working` last, and say nothing else to anyone.

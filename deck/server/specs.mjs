@@ -237,12 +237,13 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     const configDir = env.FM_CONFIG_OVERRIDE ?? process.env.FM_CONFIG_OVERRIDE ?? join(home, 'config');
     const sig = (await Promise.all([join(d, 'spec.json'), join(d, 'test-review.md'), join(d, 'conformance-review.md'), join(d, 'test-review.working'), join(d, 'conformance.working'), join(configDir, 'test-review'), join(configDir, 'conformance-review'), join(dataDir, 'projects.md')].map(mtime))).join('.');
     let st = reviewCache.get(id)?.sig === sig ? reviewCache.get(id).st : null;
+    let error = null;
     if (!st) {
       try {
         st = JSON.parse(await exec(bin('fm-spec.sh'), ['review-state', id], { env, timeout: 15_000 }));
         reviewCache.set(id, { sig, st });
-      } catch {
-        /* unreadable: show the reviews as not run rather than hide the spec */
+      } catch (e) {
+        error = `could not read the reviews: ${e.message}`; // shown on the page, not hiding the spec
       }
     }
     const testText = await readText(join(d, 'test-review.md'));
@@ -252,6 +253,7 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     const summary = stale ? '' : testText.split(/^\|/m)[0].trim();
     return {
       testText,
+      error,
       // A report on disk with no record behind it (written by hand) still shows; it counts as ready.
       testReview: st && { ...st.testReview, state: st.testReview.state === 'none' && testText ? 'ready' : st.testReview.state, summary, full: stale ? '' : testText },
       conformance: st && { ...st.conformance, report: confText },
@@ -415,7 +417,7 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
   async function get(id, { review = true, commands = true, reviews = true } = {}) {
     const m = await meta(id);
     const { spec, testing, report, diagrams, legacy, layout, updated } = await readFiles(id);
-    const rv = reviews ? await reviewsOf(id) : { testText: '', testReview: null, conformance: null };
+    const rv = reviews ? await reviewsOf(id) : { testText: '', error: null, testReview: null, conformance: null };
     const [state, tests] = await Promise.all([stateOf(m), testsOf(m, testing, report, rv.testText)]);
     const { tool, hash: toolHash } = await toolOf(id, m, commands);
     const toolFiles = (tool?.files ?? []).map((f) => ({ path: `tool/${f.path}`, content: f.text }));
@@ -437,6 +439,7 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
       critique: await critiqueOf(id, rev),
       testReview: rv.testReview,
       conformance: rv.conformance,
+      reviewError: rv.error,
       files: { spec, testing },
       tool,
       toolError: tool?.toolError ?? null,

@@ -120,6 +120,8 @@ Neither is the worker marking its own work, and neither approves anything for th
   A not verifiable here criterion counts as High.
   The verdict is bound to the pull request head; a new head invalidates only the items whose files changed.
   While a High item is open the worker's `done:` is refused (`fm-spec.sh verify-conformance`) and, best effort, the `quartermaster/conformance` commit status (`bin/fm-conformance-status.sh`) blocks the merge.
+  The `done:` check reads the pull request head from the forge when it can, else the worker copy's HEAD.
+  Limit: a push after `done:` carries no status and nothing checks it at merge.
   Each High is settled by the owner as fix it, accept it or defer it; `fm-spec.sh as-built <id> <item> accepted|deferred --note ...` records the difference in `as-built.md` (a deferral needs `--issue`), and that file goes into the pull request description.
 
 Each is switched by the first of: the spec (`fm-spec.sh test-review|conformance <id> on|off`, or the buttons on the Spec page), the project's registry entry (`test-review=on|off`, `conformance=on|off`), the home's `config/test-review` or `config/conformance-review` file holding `on` or `off`, and the default.
@@ -128,6 +130,7 @@ Switching a review on is the owner's advance request for that separate review, s
 
 Hard caps stop loops: two test-review passes, one builder revision after a test review, three conformance reviews, two fix rounds after one.
 At a cap `fm-spec.sh request <id> --review-cap test|conformance` holds one decision (accept as they stand, one more round, stop); `fm-spec.sh grant <id> test|conformance` records a round the owner allowed, counted separately.
+`fm-spec.sh cap-choice <id> test|conformance accept|stop` records the other two answers: accept writes each open conformance finding into `as-built.md` as accepted, stop ends the reviews for the task, and after either `verify-conformance` passes.
 A reviewer must not be the builder: the same task id or the same session id is refused.
 `bin/fm-spec-review.py` owns the rules; the `spec-test-review` and `spec-conformance-review` skills are what the reviewers follow, and the `spec-phase` skill is what Quartermaster follows to dispatch them.
 

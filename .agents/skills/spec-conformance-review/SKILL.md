@@ -13,6 +13,9 @@ You change nothing except the one report file you are told to write, and you are
 3. Judge each item against the diff: met, partly, not met, not verifiable here, or approved difference.
    Mark not verifiable here only when you truly cannot tell from what you can read; it blocks like a High finding.
 4. Give each a severity (High, Medium, Low), the files that decide it, and the evidence in one line.
-5. Write one row each to the report path: `| ID | verdict | severity | files | evidence |`.
+5. Look for behavior in the diff that nobody asked for, and check every claim in the pull request description against the diff.
+   Each unasked behavior gets its own row with verdict not met; each false claim gets a High row.
+   Every Medium row must end up fixed or listed as a difference.
+6. Write one row each to the report path: `| ID | verdict | severity | files | evidence |`.
    A four-column table without severity is refused.
-6. Delete `conformance.working` last, and say nothing else to anyone.
+7. Delete `conformance.working` last, and say nothing else to anyone.
