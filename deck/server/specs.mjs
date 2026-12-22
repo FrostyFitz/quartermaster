@@ -258,13 +258,14 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     const testText = await readText(join(d, 'test-review.md'));
     const confText = await readText(join(d, 'conformance-review.md'));
     const stale = st?.testReview.outdated === true;
+    // Only a recorded review shows: a hand-written test-review.md with no record behind it is not one.
+    const full = st?.testReview.at && !stale ? testText : '';
     // The summary is everything above the criterion-to-test table.
-    const summary = stale ? '' : testText.split(/^\|/m)[0].trim();
+    const summary = full.split(/^\|/m)[0].trim();
     return {
       testText,
       error,
-      // A report on disk with no record behind it (written by hand) still shows; it counts as ready.
-      testReview: st && { ...st.testReview, state: stale ? 'stale' : st.testReview.state === 'none' && testText ? 'ready' : st.testReview.state, summary, full: stale ? '' : testText },
+      testReview: st && { ...st.testReview, state: stale ? 'stale' : st.testReview.state, summary, full },
       conformance: st && { ...st.conformance, report: confText },
     };
   }

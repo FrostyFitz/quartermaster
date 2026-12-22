@@ -958,7 +958,7 @@ PY
     ;;
   as-built)
     need_spec
-    item=${1:?} state=${2:?usage: fm-spec.sh as-built <task-id> <item> accepted|deferred --note <text> [--issue <url>]}
+    item=${1:?usage: fm-spec.sh as-built <task-id> <item> accepted|deferred --note <text> [--issue <url>]} state=${2:?usage: fm-spec.sh as-built <task-id> <item> accepted|deferred --note <text> [--issue <url>]}
     shift 2
     case "$state" in accepted|deferred) ;; *) die "as-built state must be accepted or deferred" ;; esac
     python3 "$REVIEW_PY" as-built "$dir" "$item" "$state" "$@"

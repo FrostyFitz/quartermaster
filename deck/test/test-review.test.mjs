@@ -68,11 +68,36 @@ describe('test review and conformance review on a spec', () => {
   test('a recorded review shows its summary, goes stale with the tests, and changes the Approve tests revision', async () => {
     await toggle('test-review', 'on');
     writeFileSync(join(specDir(), 'test-report.md'), '## Tests\n- a.test\n');
+    const repo = mkdtempSync(join(tmpdir(), 'deck-repo-'));
+    const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args], { stdio: 'pipe' });
+    writeFileSync(join(repo, 'a.test'), 'assert 1\n');
+    git('init', '-q');
+    git('add', '.');
+    git('commit', '-qm', 'tests');
+    spec('tests', 'sso-login', join(repo, 'a.test'));
     const before = (await one()).tests.rev;
-    writeFileSync(join(specDir(), 'test-review.md'), 'Summary: AC1 is covered.\n\n| ID | verdict |\n');
+
+    // Written by hand, never recorded: not a review.
+    writeFileSync(join(specDir(), 'test-review.md'), 'Summary: hand written.\n\n| ID | verdict |\n');
+    const unrecorded = (await one()).testReview;
+    assert.equal(unrecorded.state, 'none');
+    assert.equal(unrecorded.summary, '');
+    assert.equal(unrecorded.full, '');
+
+    const report = join(repo, 'review.md');
+    writeFileSync(report, 'Summary: AC1 is covered.\n\n| ID | verdict |\n|---|---|\n| AC1 | covered |\n');
+    spec('review', 'sso-login', 'test', '--reviewer', 'sso-reviewer', '--file', report);
     const cur = await one();
     assert.notEqual(cur.tests.rev, before);
+    assert.equal(cur.testReview.state, 'ready');
     assert.match(cur.testReview.summary, /AC1 is covered/);
-    assert.notEqual(cur.testReview.state, 'none');
+    assert.match(cur.testReview.full, /\| AC1 \| covered \|/);
+
+    writeFileSync(join(repo, 'a.test'), 'assert 2\n');
+    git('commit', '-qam', 'revise');
+    spec('tests', 'sso-login', join(repo, 'a.test'));
+    const stale = (await one()).testReview;
+    assert.equal(stale.state, 'stale');
+    assert.equal(stale.full, '');
   });
 });
