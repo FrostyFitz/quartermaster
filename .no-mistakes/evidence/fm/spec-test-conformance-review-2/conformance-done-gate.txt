@@ -1,0 +1,27 @@
+### done: with open High findings
+state: unknown · source: pane · harness state unavailable (unknown missing)
+### builder fixes AC2 and pushes (head moves)
+state: unknown · source: pane · harness state unavailable (unknown missing)
+### re-review that only refreshes X3 (stale rows omitted)
+fm-spec: files changed since 6a745bc1f1948042dbb9d479aa60143e0463f26c, so re-review and give a fresh row for: AC1, AC2, X1, X2
+rc=1
+### complete incremental re-review, one Medium, one High left
+recorded conformance review 2 at 66722c500c00d4f7fc7fe29a754a905d68ff1d64: 5 item(s), open High: X2
+rc=0
+state: unknown · source: pane · harness state unavailable (unknown missing)
+### as-built deferral without issue, then owner accepts
+fm-spec: a deferral needs --issue <https url of the issue that tracks it>
+rc=1
+recorded: X2: accepted - rounding down is fine
+rc=0
+state: unknown · source: pane · harness state unavailable (unknown missing)
+# As built
+
+Differences from the approved spec, and what the owner decided.
+
+- X2: accepted - rounding down is fine
+### forge status posts
+gh api repos/acme/shop/statuses/6a745bc1f1948042dbb9d479aa60143e0463f26c -f state=pending -f context=quartermaster/conformance -f description=Conformance review in progress
+gh api repos/acme/shop/statuses/6a745bc1f1948042dbb9d479aa60143e0463f26c -f state=failure -f context=quartermaster/conformance -f description=Open High items in the conformance review
+gh api repos/acme/shop/statuses/66722c500c00d4f7fc7fe29a754a905d68ff1d64 -f state=failure -f context=quartermaster/conformance -f description=Open High items in the conformance review
+gh api repos/acme/shop/statuses/66722c500c00d4f7fc7fe29a754a905d68ff1d64 -f state=success -f context=quartermaster/conformance -f description=Conformance review: nothing blocks

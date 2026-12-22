@@ -1,0 +1,10 @@
+### clean at reviewed head
+state: done · source: status-log · PR https://github.com/acme/shop/pull/7 checks green
+### new head touches a reviewed file
+state: blocked · source: status-log · conformance review has open High item(s): AC1 (files changed since the review); AC2 (files changed since the review); X1 (files changed since the review); X2 (files changed since the review); X3 (files changed since the review); fix them, or record them with fm-spec.sh as-built, or re-review
+### new head touches only an unrelated file
+state: done · source: status-log · PR https://github.com/acme/shop/pull/7 checks green
+### conformance off for this spec, head touches reviewed file
+conformance-review: off (spec)
+state: done · source: status-log · PR https://github.com/acme/shop/pull/7 checks green
+conformance-review: on (spec)

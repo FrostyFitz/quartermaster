@@ -1,0 +1,49 @@
+### review 3 of 3
+recorded conformance review 3 at c09db472e31c3ad40cdbd5ce86353e72e44353a3: 5 item(s), open High: AC2
+### review 4 is over the cap
+fm-spec: conformance review cap reached (3): nothing runs again; put the remaining findings to the owner with: fm-spec.sh request coupon --review-cap conformance
+rc=1
+coupon-conformance-cap
+awaiting an answer: coupon-conformance-cap
+already awaiting an answer: coupon-conformance-cap
+task:
+  id: coupon-conformance-cap
+  title: "Review limit reached: Coupon codes"
+  state: queued
+  blocked: no
+  blocked_by: none
+  held: yes
+  hold_reason: "The conformance review has reached its limit. Reviews run: 3. These approved items are still open: AC2. Accept them as built, allow one more round of fixes, or stop here."
+  hold_kind: captain
+  hold_until: "-"
+  kind: captain
+  repo: shop
+  priority: "-"
+  created: 2026-12-21
+  closed: "-"
+  deps: none
+  links: none
+  body: "Captain hold set: 2026-12-22T01:49:40Z\nCaptain hold options: [{\"label\":\"Accept as they stand\",\"answer\":\"Accept the remaining findings as they stand.\"},{\"label\":\"One more round\",\"answer\":\"Allow one more review round, counted separately.\"},{\"label\":\"Stop\",\"answer\":\"Stop the reviews here and go on without them.\"}]\n\nOrigin: coupon"
+### owner: Accept as they stand
+recorded: the owner chose to accept the findings as they stand at the conformance review limit
+state: done · source: status-log · PR https://github.com/acme/shop/pull/7 checks green
+### later push (choice is final for the task)
+state: done · source: status-log · PR https://github.com/acme/shop/pull/7 checks green
+# As built
+
+Differences from the approved spec, and what the owner decided.
+
+- X2: accepted - rounding down is fine
+- AC2: accepted - accepted as it stands at the review limit (partly)
+### reviewer unavailable on a second task
+conformance-review: on (spec)
+recorded conformance review 1 at abc: 2 item(s), open High: AC1, AC2
+fm-spec: conformance review has open High item(s): AC1 (not verifiable here); AC2 (not verifiable here); fix them, or record them with fm-spec.sh as-built, or re-review
+rc=1
+### malformed switch
+test-review: on (default)
+fm-spec: conformance=yes for project shop must be on or off
+rc=1
+### known gap: as-built with no item
+/home/fitz/.no-mistakes/worktrees/02fe63280a6b/01MADP317HPC7F166EZ7JMQ8SD/bin/fm-spec.sh: line 961: 1: parameter null or not set
+rc=1

@@ -1,0 +1,30 @@
+conformance-review: on (spec)
+coupon-tests-approval
+awaiting approval: coupon-tests-approval
+### owner approves tests
+released: coupon-tests-approval
+### done: gate, conformance on but not yet run
+the conformance review is on (spec) but none is recorded: dispatch the conformance reviewer (spec-phase skill) for head 5acc6be8b7f8ed24ebbf26610fa72da8a5321ea2
+done: REFUSED
+### record the real conformance report
+recorded conformance review 1 at 5acc6be8b7f8ed24ebbf26610fa72da8a5321ea2: 3 item(s), open High: AC2, X1
+### done: gate with open High findings
+conformance review has open High item(s): AC2 (not met); X1 (not met); fix them, or record them with fm-spec.sh as-built, or re-review
+done: REFUSED
+### owner accepts AC2 and X1 as built
+recorded: AC2: accepted - owner accepts
+recorded: X1: accepted - owner accepts
+### done: gate after as-built
+done: ACCEPTED
+### new head touches a reviewed file
+conformance review has open High item(s): AC1 (files changed since the review); AC2 (files changed since the review); X1 (files changed since the review); fix them, or record them with fm-spec.sh as-built, or re-review
+done: REFUSED
+### conformance switched off for this spec
+conformance-review: off (spec)
+done: ACCEPTED
+# As built
+
+Differences from the approved spec, and what the owner decided.
+
+- AC2: accepted - owner accepts
+- X1: accepted - owner accepts

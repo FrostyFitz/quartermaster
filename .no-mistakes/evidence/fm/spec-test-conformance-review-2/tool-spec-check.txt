@@ -1,0 +1,14 @@
+adopted 1 file(s) from the mytool tool (1 covered by the approval)
+### heading 'Requirements' only
+fm-spec: no acceptance criteria can be read: spec.md needs bullets under '## Acceptance criteria' (with a spec tool, its covered files need them under an 'Acceptance criteria' or 'Acceptance scenarios' heading or bold label)
+rc=1
+adopted 1 file(s) from the mytool tool (1 covered by the approval)
+### with Acceptance criteria
+fm-spec: no recorded worktree for t3, so the tool's files cannot be read (pass --repo <the worker's copy>)
+rc=1
+conformance-review: on (spec)
+recorded conformance review 1 at abc: 1 item(s), open High: none
+rc=0
+### check with the worker copy, Acceptance criteria heading present
+ok: spec for t3 is ready to publish
+rc=0
