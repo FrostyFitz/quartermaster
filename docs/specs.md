@@ -34,7 +34,7 @@ A spec written before this section existed has no `testing.md` and fails `check`
 The worker's report is `test-report.md`: the tests, the file each is in and what each proves.
 `fm-spec.sh tests <task-id> <test-file>...` records each committed, unmodified file in `spec.json` under `tests.files` as its git blob id, and refuses anything else.
 The Spec page shows the report and the recorded files under Tests built, and `fm-spec.sh comment` posts the same on the issue.
-The tests' approval is its own hold, `<task-id>-tests-approval`, whose revision covers the unit-testing section, the report and the recorded files, so the captain approves what they read.
+The tests' approval is its own hold, `<task-id>-tests-approval`, whose revision covers the unit-testing section, the report, the recorded files and any [test review](#reviews), so the captain approves what they read.
 
 ### Approved tests are locked
 
@@ -69,7 +69,7 @@ Anything still marked `TODO(spec)` is the worker's to complete, and `check` refu
 
 ```text
 data/<task-id>/spec/
-  spec.json                 schema qm-spec.v1: task, title, project, issue, decision, tests_decision, tests (files, amendments), draft (only while a deck-started spec waits for a worker)
+  spec.json                 schema qm-spec.v1: task, title, project, issue, decision, tests_decision, tests (files, amendments), draft (only while a deck-started spec waits for a worker), and the review switches and records
   spec.md                   the spec, markdown
   testing.md                the unit-testing section (required), or N/A: <reason>
   description.md            only for a deck-started spec: the captain's New spec description, in full
@@ -213,7 +213,7 @@ GitHub is the only forge supported.
   A project's registry entry overrides it with a `specs=owner/repo` token, or `specs=none` to keep that project's specs local; `bin/fm-spec.sh repo [project]` prints the repository that applies, and nothing when the spec stays local.
   Nothing is built in: an unset setting is today's local-only behaviour, and a malformed value is refused with a message naming where it was set.
 - **Publish.** `fm-spec.sh publish <task-id>` pushes the spec folder to `<project>/<task-id>/` on the branch `spec/<task-id>` of that repository and opens a pull request with `gh`, or updates the one already open with one commit per change.
-  It publishes `spec.md`, `testing.md`, `test-report.md`, `diagrams.json`, each drawing's `.excalidraw` and a rendered `.svg` so GitHub shows the picture, and never `spec.json`.
+  It publishes `spec.md`, `testing.md`, `test-report.md`, `test-review.md`, `diagrams.json`, each drawing's `.excalidraw` and a rendered `.svg` so GitHub shows the picture, and never `spec.json`.
   The review (repository, branch, number, URL) is recorded in `spec.json`, and the pull request is registered with `fm-contributions.sh track` so its comments and its merge reach Quartermaster like other pull request activity.
   The local copy stays authoritative: edits made on GitHub are not read back into the local files.
   A spec can opt out: `fm-spec.sh draft --local` or `fm-spec.sh local <task-id> on` keeps it local, and the deck's New spec page offers Keep this spec local whenever the project has a repository.

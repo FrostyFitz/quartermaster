@@ -165,6 +165,14 @@
       "audience": "agent-runtime"
     },
     {
+      "path": ".agents/skills/spec-conformance-review/SKILL.md",
+      "audience": "agent-runtime"
+    },
+    {
+      "path": ".agents/skills/spec-test-review/SKILL.md",
+      "audience": "agent-runtime"
+    },
+    {
       "path": ".agents/skills/secondmate-provisioning/SKILL.md",
       "audience": "agent-runtime"
     },
