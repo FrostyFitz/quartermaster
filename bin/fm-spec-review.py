@@ -6,6 +6,7 @@ three-level switch resolution, the independence / completeness / cap checks, and
 verdict. docs/specs.md ("Reviews") owns the behavior. Standard library only.
 
 Usage (all take the spec directory first; failures print "fm-spec: <reason>" and exit 1):
+  criteria <dir>                                     refuse a spec with no readable acceptance criteria
   resolve <dir|-> <kind> <project> <data> <config>   kind test|conformance; prints "<on|off> (<source>)"
   state <dir> <data> <config>                        JSON for the deck
   test-state <dir>                                   "<none|working|ready|stale|unreviewed> <open|capped>"
