@@ -11,7 +11,7 @@ Usage (all take the spec directory first; failures print "fm-spec: <reason>" and
   test-state <dir>                                   "<none|working|ready|stale|unreviewed> <open|capped>"
   record <dir> <kind> --reviewer R [--session S] [--builder-session B] [--head H] [--since S --repo R]
                        (--file F | --unavailable WHY)
-  revise <dir>                                       count a reviewer-driven test revision (refuses over the cap)
+  revise <dir> [<path> <blob>]...                    count a reviewer-driven test revision (refuses over the cap)
   close-window <dir>                                 the tests hold opened: later revisions are the owner's
   session <dir> <id>                                 remember the builder's session id
   grant <dir> <kind>                                 the owner grants one more round
@@ -221,6 +221,8 @@ def record_conformance(a, d, task):
                 die("verdict for %s must be one of: %s (not %s)" % (iid, ", ".join(VERDICTS), cells[1]))
             if verdict == "not verifiable here" and iid.startswith("AC"):
                 sev = "high"
+            if not iid or iid in items:
+                die("every conformance row needs its own ID; empty or repeated: %s" % " | ".join(cells))
             files = [re.sub(r"^(\./)+|:\d+(-\d+)?$", "", f.strip().strip("`")) for f in cells[3].split(",")]
             items[iid] = {"verdict": verdict, "severity": sev, "files": [f for f in files if f], "evidence": cells[4]}
         if a.since:
@@ -261,7 +263,7 @@ def record_conformance(a, d, task):
 def cmd_revise(a):
     d = load(a.dir)
     r = d.get("test_review") or {}
-    if not r.get("window"):
+    if not r.get("window") or dict(zip(a.pairs[0::2], a.pairs[1::2])) == (d.get("tests") or {}).get("files"):
         return
     take(r, r.get("revisions", 0), CAP_TEST_REVISIONS, "test revision", "test", d.get("task", ""))
     r["revisions"] = r.get("revisions", 0) + 1
@@ -391,7 +393,7 @@ def cmd_state(a):
     cstate = "working" if os.path.exists(os.path.join(a.dir, "conformance.working")) else "none" if not c.get("head") else \
         "unreviewed" if c.get("status") == "unreviewed" else "reviewed"
     print(json.dumps({
-        "testReview": {"effective": tv, "source": ts, "state": test_state(a.dir, d), "reason": r.get("reason"), "reviewer": r.get("reviewer"),
+        "testReview": {"effective": tv, "source": ts, "state": test_state(a.dir, d), "outdated": bool(r.get("at")) and r.get("rev") != tests_rev(d), "reason": r.get("reason"), "reviewer": r.get("reviewer"),
                        "at": r.get("at"), "passes": r.get("passes", 0), "cap": CAP_TEST_PASSES},
         "conformance": {"effective": cv, "source": cs, "state": cstate, "reason": c.get("reason"), "head": c.get("head"), "reviewer": c.get("reviewer"),
                         "at": c.get("at"), "reviews": c.get("reviews", 0), "cap": CAP_CONF_REVIEWS,
@@ -443,7 +445,7 @@ def main():
 
     add("test-state", cmd_test_state)
     add("record", cmd_record, "kind", reviewer=dict(required=True), session=dict(), builder_session=dict(), head=dict(), since=dict(), repo=dict(), file=dict(), unavailable=dict())
-    add("revise", cmd_revise)
+    add("revise", cmd_revise).add_argument("pairs", nargs="*")
     add("close-window", cmd_close_window)
     add("session", cmd_session, "id")
     add("grant", cmd_grant, "kind")

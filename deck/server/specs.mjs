@@ -247,14 +247,14 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     }
     const testText = await readText(join(d, 'test-review.md'));
     const confText = await readText(join(d, 'conformance-review.md'));
-    const stale = st?.testReview.state === 'stale';
+    const stale = st?.testReview.outdated === true;
     // The summary is everything above the criterion-to-test table.
     const summary = stale ? '' : testText.split(/^\|/m)[0].trim();
     return {
       testText,
       error,
       // A report on disk with no record behind it (written by hand) still shows; it counts as ready.
-      testReview: st && { ...st.testReview, state: st.testReview.state === 'none' && testText ? 'ready' : st.testReview.state, summary, full: stale ? '' : testText },
+      testReview: st && { ...st.testReview, state: stale ? 'stale' : st.testReview.state === 'none' && testText ? 'ready' : st.testReview.state, summary, full: stale ? '' : testText },
       conformance: st && { ...st.conformance, report: confText },
     };
   }
