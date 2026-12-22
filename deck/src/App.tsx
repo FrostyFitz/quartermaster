@@ -1,3 +1,4 @@
+import { scrollDeckToTop } from './lib/scroll';
 import { AppShell } from './components/AppShell';
 import { DeckProvider } from './lib/deck';
 import { deckPaths } from './lib/paths';
@@ -52,7 +53,7 @@ export default function App() {
   }, [path]);
   // A new section starts at the top of the page.
   useEffect(() => {
-    document.getElementById('main')?.scrollTo({ top: 0 });
+    scrollDeckToTop();
   }, [path]);
   return (
     <DeckProvider>

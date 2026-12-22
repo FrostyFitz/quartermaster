@@ -67,7 +67,7 @@ export function RadarView() {
   const allLabels = radar.data?.repos.find((r) => r.repo === selected?.repo)?.labels ?? [];
   const hasSel = !!sel;
   return (
-    <div className={`grid h-full min-h-0 grid-cols-1 ${hasSel ? 'grid-rows-[minmax(0,1fr)]' : 'grid-rows-[auto_minmax(0,1fr)]'} md:grid-cols-[minmax(300px,360px)_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] xl:grid-cols-[230px_minmax(300px,360px)_minmax(0,1fr)] xl:grid-rows-[minmax(0,1fr)]`}>
+    <div className={`grid h-[calc(100dvh-3rem)] min-h-0 grid-cols-1 md:h-full ${hasSel ? 'grid-rows-[minmax(0,1fr)]' : 'grid-rows-[auto_minmax(0,1fr)]'} md:grid-cols-[minmax(300px,360px)_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] xl:grid-cols-[230px_minmax(300px,360px)_minmax(0,1fr)] xl:grid-rows-[minmax(0,1fr)]`}>
       <div className={hasSel ? 'max-md:hidden' : ''}>
         {radar.data && <FilterPanel radar={radar.data} filters={filters} onChange={setFilters} />}
       </div>

@@ -63,6 +63,8 @@ export async function browser() {
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? 'evaluate failed');
       return r.result.value;
     },
+    // Emulates a phone-sized (touch) or desktop-sized screen; call before go().
+    viewport: (width, height, mobile) => page('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile }),
     mouse: (type, x, y) => page('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 }),
     close: () => {
       ws.close();
