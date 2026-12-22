@@ -9,7 +9,7 @@ Usage (all take the spec directory first; failures print "fm-spec: <reason>" and
   resolve <dir|-> <kind> <project> <data> <config>   kind test|conformance; prints "<on|off> (<source>)"
   state <dir> <data> <config>                        JSON for the deck
   test-state <dir>                                   "<none|working|ready|stale|unreviewed> <open|capped>"
-  record <dir> <kind> --reviewer R [--session S] [--builder-session B] [--head H] [--since S]
+  record <dir> <kind> --reviewer R [--session S] [--builder-session B] [--head H] [--since S --repo R]
                        (--file F | --unavailable WHY)
   revise <dir>                                       count a reviewer-driven test revision (refuses over the cap)
   close-window <dir>                                 the tests hold opened: later revisions are the owner's
@@ -208,6 +208,8 @@ def record_conformance(a, d, task):
     take(c, c.get("reviews", 0), CAP_CONF_REVIEWS, "conformance review", "conformance", task)
     if a.since:
         take(c, c.get("fix_rounds", 0), CAP_CONF_FIXES, "conformance fix round", "conformance", task)
+        if a.since != c.get("head"):
+            die("--since %s is not the head the last conformance review read (%s)" % (a.since, c.get("head") or "none recorded"))
     require_ac(a.dir)
     items = {}
     if a.file:
@@ -222,7 +224,13 @@ def record_conformance(a, d, task):
             files = [re.sub(r"^(\./)+|:\d+(-\d+)?$", "", f.strip().strip("`")) for f in cells[3].split(",")]
             items[iid] = {"verdict": verdict, "severity": sev, "files": [f for f in files if f], "evidence": cells[4]}
         if a.since:
-            items = {**c.get("items", {}), **items}
+            carried = {k: v for k, v in c.get("items", {}).items() if k not in items}
+            stale = stale_items(carried, a.repo, a.since, a.head)
+            if stale is None:
+                die("--since needs --repo <dir> holding both heads, to tell which files changed")
+            if stale:
+                die("files changed since %s, so re-review and give a fresh row for: %s" % (a.since, ", ".join(sorted(stale))))
+            items = {**carried, **items}
         missing = [i for i in ac_ids(a.dir) + mockup_ids(a.dir) if i not in items]
         if missing:
             die("the conformance review is an incomplete inventory: no row for %s" % ", ".join(missing))
@@ -232,7 +240,7 @@ def record_conformance(a, d, task):
             items[i] = {"verdict": "not verifiable here", "severity": "high", "files": [], "evidence": "the review could not run: %s" % a.unavailable}
         text = "Not reviewed: %s\nEvery item counts as not verifiable here.\n" % a.unavailable
     for iid, rec in d.get("as_built", {}).items():
-        if iid in items:
+        if iid in items and rec.get("verdict") == items[iid]["verdict"]:
             items[iid]["resolved"] = rec["state"]
     c.pop("owner_choice", None)
     with open(os.path.join(a.dir, "conformance-review.md"), "w") as out:
@@ -309,10 +317,21 @@ def is_file_at(repo, rev, path):
 
 def changed_files(repo, old, new):
     try:
-        out = subprocess.run(["git", "-C", repo, "diff", "--name-only", old, new], capture_output=True, text=True, check=True).stdout
+        out = subprocess.run(["git", "-C", repo, "diff", "--name-only", "--no-renames", "-z", old, new], capture_output=True, text=True, check=True).stdout
     except (OSError, subprocess.CalledProcessError):
         return None
-    return set(out.split())
+    return set(out.split("\0")) - {""}
+
+
+def stale_items(items, repo, old, new):
+    """The items whose verdict at old does not hold at new; None when that cannot be told."""
+    if old == new:
+        return set()
+    changed = changed_files(repo, old, new) if repo and new else None
+    if changed is None:
+        return None
+    return {i for i, it in items.items()
+            if not it.get("files") or set(it["files"]) & changed or not all(is_file_at(repo, old, f) for f in it["files"])}
 
 
 def cmd_verify(a):
@@ -332,13 +351,9 @@ def cmd_verify(a):
         return
     if not c.get("head"):
         die("the conformance review is on (%s) but none is recorded: dispatch the conformance reviewer (spec-phase skill) for head %s" % (src, a.head or "unknown"))
-    stale = set()
-    if c["head"] != a.head:
-        changed = changed_files(a.repo, c["head"], a.head) if a.repo and a.head else None
-        if changed is None:
-            die("the conformance review read head %s, not %s: re-review the new head" % (c["head"], a.head or "unknown"))
-        stale = {i for i, it in c.get("items", {}).items()
-                 if not it.get("files") or set(it["files"]) & changed or not all(is_file_at(a.repo, c["head"], f) for f in it["files"])}
+    stale = stale_items(c.get("items", {}), a.repo, c["head"], a.head)
+    if stale is None:
+        die("the conformance review read head %s, not %s: re-review the new head" % (c["head"], a.head or "unknown"))
     problems = ["%s (files changed since the review)" % i for i in sorted(stale)]
     problems += ["%s (%s)" % (i, it["verdict"]) for i, it in sorted(c.get("items", {}).items()) if i not in stale and is_open_high(it)]
     if problems:
@@ -355,7 +370,7 @@ def record_difference(dirp, d, item, state, note, issue=None):
     it = (d.get("conformance") or {}).get("items", {}).get(item)
     if it is not None:
         it["resolved"] = state
-    d.setdefault("as_built", {})[item] = {"state": state, "note": note, "issue": issue, "at": now()}
+    d.setdefault("as_built", {})[item] = {"state": state, "verdict": (it or {}).get("verdict"), "note": note, "issue": issue, "at": now()}
     return line
 
 
@@ -389,11 +404,11 @@ def cmd_cap_text(a):
     d = load(a.dir)
     if a.kind == "test":
         r = d.get("test_review") or {}
-        print("The test review has run %d time(s), its limit. The summary under Tests built shows what it found." % r.get("passes", 0))
+        print("The test review has reached its limit. Passes run: %d. The summary under Tests built shows what it found." % r.get("passes", 0))
         return
     c = d.get("conformance") or {}
     highs = sorted(i for i, it in (c.get("items") or {}).items() if is_open_high(it))
-    print("The conformance review has run %d time(s), its limit, and these approved items are still open: %s. Accept them as built, allow one more round of fixes, or stop here." % (c.get("reviews", 0), ", ".join(highs) or "none"))
+    print("The conformance review has reached its limit. Reviews run: %d. These approved items are still open: %s. Accept them as built, allow one more round of fixes, or stop here." % (c.get("reviews", 0), ", ".join(highs) or "none"))
 
 
 def main():
@@ -427,7 +442,7 @@ def main():
         print(test_state(a.dir, d), "capped" if capped else "open")
 
     add("test-state", cmd_test_state)
-    add("record", cmd_record, "kind", reviewer=dict(required=True), session=dict(), builder_session=dict(), head=dict(), since=dict(), file=dict(), unavailable=dict())
+    add("record", cmd_record, "kind", reviewer=dict(required=True), session=dict(), builder_session=dict(), head=dict(), since=dict(), repo=dict(), file=dict(), unavailable=dict())
     add("revise", cmd_revise)
     add("close-window", cmd_close_window)
     add("session", cmd_session, "id")

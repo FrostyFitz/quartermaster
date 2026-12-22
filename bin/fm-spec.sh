@@ -33,7 +33,7 @@
 #   fm-spec.sh test-review <task-id> on|off|start|status                          (supervisor, deck)
 #   fm-spec.sh conformance <task-id> on|off|start|status [--head <sha>] [--status-repo <owner/repo>]   (supervisor, deck)
 #   fm-spec.sh review <task-id> test|conformance --reviewer <task> (--file <report> | --unavailable <why>)
-#                     [--session <id>] [--builder-session <id>] [--head <sha>] [--since <sha>] [--status-repo <owner/repo>]   (supervisor)
+#                     [--session <id>] [--builder-session <id>] [--head <sha>] [--since <sha> --repo <dir>] [--status-repo <owner/repo>]   (supervisor)
 #   fm-spec.sh review-state <task-id>                                             (deck: JSON)
 #   fm-spec.sh grant <task-id> test|conformance                                   (supervisor, after the owner agrees to one more round)
 #   fm-spec.sh cap-choice <task-id> test|conformance accept|stop                  (supervisor, the owner's answer at a cap)
@@ -703,7 +703,14 @@ PY
       need_spec
       case "$capkind" in test|conformance) ;; *) die "--review-cap takes test or conformance" ;; esac
       hold="$id-$capkind-cap"
-      [ "$(hold_state "$hold")" = open ] && { echo "already awaiting an answer: $hold"; exit 0; }
+      n=1
+      while :; do
+        case "$(hold_state "$hold")" in
+          open) echo "already awaiting an answer: $hold"; exit 0 ;;
+          closed|approved) n=$((n + 1)) hold="$id-$capkind-cap-$n" ;;
+          *) break ;;
+        esac
+      done
       args=(hold "$hold" --title "Review limit reached: $(meta title)" --origin "$id" --reason "$(python3 "$REVIEW_PY" cap-text "$dir" "$capkind")"
         --option "Accept as they stand=Accept the remaining findings as they stand."
         --option "One more round=Allow one more review round, counted separately."
@@ -910,7 +917,7 @@ PY
       case "$1" in
         --status-repo) srepo=${2:?--status-repo needs owner/repo}; shift 2 ;;
         --head) head=${2:?--head needs a sha}; rargs+=("$1" "$2"); shift 2 ;;
-        --reviewer|--session|--builder-session|--since|--file|--unavailable) [ "$#" -ge 2 ] || die "$1 needs a value"; rargs+=("$1" "$2"); shift 2 ;;
+        --reviewer|--session|--builder-session|--since|--repo|--file|--unavailable) [ "$#" -ge 2 ] || die "$1 needs a value"; rargs+=("$1" "$2"); shift 2 ;;
         *) die "unknown option: $1" ;;
       esac
     done

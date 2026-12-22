@@ -126,7 +126,8 @@ Check the switch first with `fm-spec.sh test-review <task-id> status` (or `confo
   At a cap, run `fm-spec.sh request <task-id> --review-cap test` and follow `captain-hold-lifecycle`; run `fm-spec.sh grant <task-id> test` only after the captain allows one more round.
 - When a ship reports a pull request and the conformance review is on, run `fm-spec.sh conformance <task-id> start --head <sha> --status-repo <owner/repo>`, dispatch a reviewer with the `spec-conformance-review` skill, and record its table with `fm-spec.sh review <task-id> conformance --reviewer <its task id> --head <sha> --file <report> --status-repo <owner/repo>`.
   Publish the report to the captain through `review-publishing` with one question per High item: fix it, accept it, or defer it.
-  After a fix, re-review only what changed: the same command with the new `--head` and `--since <previously reviewed sha>` (this counts a fix round).
+  After a fix, re-review only what changed: the same command with the new `--head`, `--since <previously reviewed sha>` and `--repo <worker copy holding both>` (this counts a fix round).
+  `--since` must be the last reviewed head, and every item whose files changed since then needs a fresh row.
   Each Medium item is also fixed or listed as a difference with `as-built`.
   Fix means steer the worker; accept or defer means `fm-spec.sh as-built <task-id> <item> accepted|deferred --note "<their words>"` (a deferral also needs `--issue <url>`), which clears the block.
   Put `as-built.md` in the pull request description.
