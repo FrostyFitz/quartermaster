@@ -15,6 +15,9 @@ import { SyncNotices, SyncStatus } from '../spec/SyncNotice';
 import { useSpecFile, type SpecFile } from '../spec/useSpecFile';
 import { SPEC_STATE, TESTS_STATE } from './SpecListView';
 
+// "project webapp" and "spec" read as set there; the rest name where it came from.
+const sourceLabel = (s: string) => (s === 'spec' ? 'this spec' : s);
+
 const CRITIQUE_STATE = { requested: 'Critique requested', 'in-progress': 'Critique in progress', ready: 'Critique ready' } as const;
 
 export function Pane({ title, hint, file, preview }: { title: string; hint: string; file: SpecFile; preview: ReactNode }) {
@@ -119,21 +122,38 @@ export function SpecView({ id }: { id: string }) {
         <Pane title="Unit testing" hint="Which unit tests this change needs and what each one proves, or N/A and the reason. The worker writes the tests first and you approve them before any implementation." file={testing} preview={<Markdown text={testing.text} />} />
         <Diagrams item={item} refresh={refresh} onUnsaved={onUnsaved} />
         <ReviewCard item={item} refresh={refresh} />
-        {item.tests.report.content.trim() && (
+        {(item.tests.report.content.trim() || item.testReview?.summary) && (
           <Card className="space-y-3">
             <div>
               <h2 className="text-[15px] font-semibold text-text-strong">Tests built</h2>
               <Meta>The worker wrote these first. Once you approve them they are locked: the worker may not change one without asking you.</Meta>
             </div>
-            <Markdown text={item.tests.report.content} />
-            {item.tests.files.length > 0 && (
+            {item.testReview?.state === 'stale' && <Meta>The tests changed after the review, so its findings are out of date. The reviewer has to look again.</Meta>}
+            {item.testReview?.state === 'unreviewed' && <Meta>Not reviewed: {item.testReview.reason ?? 'no reviewer could run'}. Read the report below yourself before you approve.</Meta>}
+            {item.testReview?.summary && (
               <div>
-                <Meta>Recorded test files</Meta>
-                <ul className="mt-1 list-disc pl-5 font-mono text-[12.5px] text-text">
-                  {item.tests.files.map((f) => <li key={f}>{f}</li>)}
-                </ul>
+                <Meta>Independent test review</Meta>
+                <Markdown text={item.testReview.summary} />
               </div>
             )}
+            {item.testReview?.full && item.testReview.full.trim() !== item.testReview.summary && (
+              <details>
+                <summary className="cursor-pointer text-[13px] font-medium text-text-strong">Criterion-by-criterion review</summary>
+                <Markdown text={item.testReview.full} />
+              </details>
+            )}
+            <details open={!item.testReview?.summary}>
+              <summary className="cursor-pointer text-[13px] font-medium text-text-strong">Worker report</summary>
+              <Markdown text={item.tests.report.content} />
+              {item.tests.files.length > 0 && (
+                <div className="mt-2">
+                  <Meta>Recorded test files</Meta>
+                  <ul className="mt-1 list-disc pl-5 font-mono text-[12.5px] text-text">
+                    {item.tests.files.map((f) => <li key={f}>{f}</li>)}
+                  </ul>
+                </div>
+              )}
+            </details>
             {item.tests.amendments.length > 0 && (
               <div>
                 <Meta>Changes you agreed to after approving</Meta>
@@ -141,6 +161,42 @@ export function SpecView({ id }: { id: string }) {
                   {item.tests.amendments.map((a) => <li key={a.at}>{a.why}</li>)}
                 </ul>
               </div>
+            )}
+          </Card>
+        )}
+        {item.testReview && item.conformance && (
+          <Card className="space-y-3">
+            <div>
+              <h2 className="text-[15px] font-semibold text-text-strong">Reviews</h2>
+              <Meta>Each review is a separate reader that never changes anything. The worker is not the reader, so neither review is the builder marking its own work.</Meta>
+            </div>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[13px] font-medium text-text-strong">Test review: {item.testReview.effective} ({sourceLabel(item.testReview.source)})</span>
+                <Button variant="ghost" className="border border-border-strong" disabled={busy} onClick={() => void act('test-review', { value: item.testReview!.effective === 'on' ? 'off' : 'on', requestId: crypto.randomUUID() }, `Test review turned ${item.testReview!.effective === 'on' ? 'off' : 'on'}.`)}>
+                  Turn {item.testReview.effective === 'on' ? 'off' : 'on'} test review
+                </Button>
+              </div>
+              <Meta>Before you are asked to approve the tests, an independent reader checks that each acceptance criterion has a test that would fail without it.</Meta>
+            </div>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[13px] font-medium text-text-strong">Conformance review: {item.conformance.effective} ({sourceLabel(item.conformance.source)})</span>
+                <Button variant="ghost" className="border border-border-strong" disabled={busy} onClick={() => void act('conformance', { value: item.conformance!.effective === 'on' ? 'off' : 'on', requestId: crypto.randomUUID() }, `Conformance review turned ${item.conformance!.effective === 'on' ? 'off' : 'on'}.`)}>
+                  Turn {item.conformance.effective === 'on' ? 'off' : 'on'} conformance review
+                </Button>
+              </div>
+              <Meta>After the work is built, an independent reader compares it with this approved spec. High findings stop the worker from finishing until you accept or defer them.</Meta>
+              {item.conformance.state === 'reviewed' && (
+                <Meta>{item.conformance.openHigh.length ? `Open High findings: ${item.conformance.openHigh.join(', ')}.` : 'The last conformance review has no open High findings.'}</Meta>
+              )}
+              {item.conformance.state === 'unreviewed' && <Meta>Not reviewed: {item.conformance.reason ?? 'no reviewer could run'}.</Meta>}
+            </div>
+            {item.conformance.report.trim() && (
+              <details>
+                <summary className="cursor-pointer text-[13px] font-medium text-text-strong">Conformance review report</summary>
+                <Markdown text={item.conformance.report} />
+              </details>
             )}
           </Card>
         )}

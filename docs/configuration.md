@@ -381,6 +381,13 @@ A project's `data/projects.md` entry overrides it with `specs=owner/repo`, or `s
 Both are read only by `bin/fm-spec.sh repo`, which `publish`, `approve` and the deck use; no repository name is built in, so a team points it at its own.
 [`specs.md`](specs.md) "Spec repository" owns the behaviour.
 
+## Spec reviews (config/test-review, config/conformance-review, test-review= and conformance=)
+
+`config/test-review` and `config/conformance-review` each hold `on` or `off` and set that review for every spec in the home; a project's `data/projects.md` entry overrides them with `test-review=on|off` or `conformance=on|off`, and a spec's own switch overrides both.
+Absent, the test review is on and the conformance review is off.
+A value that is not `on` or `off` is refused by `bin/fm-spec.sh reviews`, naming the file or entry.
+[`specs.md`](specs.md) "Reviews" owns the behaviour.
+
 ## Fleet activity ledger (config/fleet-ledger)
 
 See [`fleet-ledger.md`](fleet-ledger.md) for the opt-in setup, record contract, and limits.

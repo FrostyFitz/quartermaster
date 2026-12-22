@@ -219,6 +219,7 @@ msg=$(in_repo env FM_HOME="$HOME_DIR" "$SPEC" verify-tests demo-task 2>&1) || tr
 case "$msg" in *"never put to the owner"*) ;; *) fail "verify-tests does not say the tests were not requested: $msg" ;; esac
 pass "fm-spec.sh tests records committed files and comment posts the report; verify-tests refuses unrequested tests"
 
+tspec test-review demo-task off >/dev/null   # these tests pin the hold itself; the review wait is pinned in fm-spec-review.test.sh
 tspec request demo-task --tests >/dev/null || fail "request --tests failed"
 grep -q 'tests-approval' "$HOLD_LOG" || fail "request --tests did not hold <task>-tests-approval"
 grep -q 'Approve tests' "$HOLD_LOG" || fail "request --tests has no Approve tests button"
