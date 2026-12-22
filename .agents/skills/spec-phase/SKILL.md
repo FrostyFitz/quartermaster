@@ -39,6 +39,15 @@ Run `fm-spec.sh` from the firstmate root as `FM_HOME=<home that holds your steer
 6. Do not touch project code until a steering message says the spec is approved.
    A message carrying an owner edit or comment means: re-read the spec and every drawing, revise them, repeat steps 3-5 (the same `spec-approval` key is fine), and wait again.
 
+## Worker steps: with an external spec tool
+
+When `fm-spec.sh init` writes `tool-instructions.md` in the spec folder, the project names an external spec tool (`docs/specs.md` "External spec tools").
+Replace step 2's `spec.md` writing with that file's steps; `testing.md`, the two drawings and the issue (step 3) stay yours as written.
+Send every question the tool would ask its human partner through `needs-decision`, and treat its own sign-off as replaced by the owner's approval in the deck.
+Commit the tool's files in your worktree and run `fm-spec.sh adopt <task-id>` before step 4's `check`; run `adopt` again after every revision, because `request` refuses a covered file that differs from the adopted one.
+A `check` that stops after three passes means: report `needs-decision` keyed `spec-approval` naming what remains, and stop revising; the supervisor's `fm-spec.sh request <task-id>` then holds the approval naming the failing checks.
+After the build run `fm-spec.sh check-build <task-id>` and fix what its command checks report; a covered file listed as changed after approval is reported, not blocked.
+
 ## Worker steps: tests first
 
 When the spec says `N/A`, skip this section and implement.
@@ -96,6 +105,7 @@ Otherwise, once approval arrives, write only the unit tests `testing.md` promise
   The critique never approves, blocks or answers anything; do not relay it to the spec's worker unless the captain asks for changes.
 - On a note beginning "Spec feedback for task <task-id>", relay its text to the worker as a steer: revise, re-publish, wait again.
   The hold stays open; do not answer it for the captain.
+- With a tool, the same note means the worker edits the tool's files and runs `adopt` again; the Critique's scout reads the covered files its note names, and the proof strip on the Spec page only shows that a step ran.
 - A spec with a review pull request (`review` in `spec.json`, `docs/specs.md` "Spec repository") is registered with the contributions check under its task id.
   On a contributions wake for that URL, a reviewer's comment is spec feedback: relay it to the worker as "Spec feedback for task" does, and never treat the pull request as the ship's own.
   When it was merged, run `fm-spec.sh settle <task-id>`; it closes the spec-approval hold once (the merge is the approval), then continue as for any answered approval.

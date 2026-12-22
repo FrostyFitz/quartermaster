@@ -13,6 +13,7 @@ Start with the directory layout, then use the setting reference for the behavior
 | Backlog, preferences, and memory | [Backlog backend](#backlog-backend-taskstoml--configbacklog-backend), [captain preferences](#captain-preferences-memory-vault--datacaptainmd--datacaptain-sharedmd), [startup memory budget](#startup-memory-budget-configstartup-memory-budget), and [stow guard](#stow-guard-configstow-guard) |
 | Supervision | [supervision host](#supervision-host-configsupervision-host) and the [attended-posture backstop](#attended-posture-backstop-configattended-backstop) |
 | Reviewing specs as pull requests in a separate repository | [Spec repository](#spec-repository-configspec-repo-and-specs) |
+| Writing specs with an external tool (speckit, Superpowers, your own) | [External spec tool](#external-spec-tool-configspec-tool-and-configspec-toolsnamejson) |
 | Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) |
 | Fleet and worker metrics sent to an OpenTelemetry collector | [OpenTelemetry metrics](#opentelemetry-metrics-otel_exporter_otlp_endpoint) |
 | Disk reclaimed from a finished task's pool slot | [Pool slot reclaim](#pool-slot-reclaim-configreclaim-pool-slots) |
@@ -372,6 +373,22 @@ When launching a Secondmate, the primary copies the presence flag into its home 
 
 The presence flag is session-scoped enablement, so it transfers at launch and is left unchanged by live convergence into a running home.
 See [`trace-context.md`](trace-context.md) for carrier semantics, supported routes, the manual fleet-restart requirement, the session boundary, and safety limits; `bin/fm-trace-context-lib.sh`'s header owns the exact mechanics, and [`verification/trace-context.md`](verification/trace-context.md) records repeatable evidence.
+
+## External spec tool (config/spec-tool and config/spec-tools/NAME.json)
+
+`config/spec-tool` names the tool for the whole home (first line that is not blank or a `#` comment, or `none`), and a project's registry entry overrides it with `spec-tool=<name>` or `spec-tool=none`; `bin/fm-spec.sh tool [project]` prints what applies.
+The tool is declared in `config/spec-tools/<name>.json`, private to the home; its schema is [`docs/schemas/spec-tool.v1.schema.json`](schemas/spec-tool.v1.schema.json) and [`docs/specs.md`](specs.md#external-spec-tools) owns the behaviour and two example declarations.
+
+| Field | Meaning |
+|---|---|
+| `skills` (required) | Ordered steps the worker runs: `id`, `run` (the skill or instruction), optional `when`, optional `produces` (a glob of the file the step leaves). |
+| `spec_files` (required) | Globs, relative to the located folder or the repository, naming the files that are the spec. |
+| `approval_covers` | The subset of `spec_files` the owner's approval covers (default: all of them). |
+| `locate` | A command run in the worker's copy that prints the folder the tool wrote into. |
+| `checks.before_approval`, `checks.after_build` | Named checks, each a `command` (nonzero refuses) or a `skill` (a step the worker runs). |
+| `summary` | A command that prints markdown for the top of the Spec page. |
+| `proof` | `{ "required": bool }`: show, or require, proof that declared skills ran. |
+| `drawings` | `"required"` (default) or `"optional"`. |
 
 ## Spec repository (config/spec-repo and specs=)
 

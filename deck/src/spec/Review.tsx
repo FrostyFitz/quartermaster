@@ -107,8 +107,8 @@ export function LineThread({ endpoint, open, thread, refresh }: { endpoint: stri
   );
 }
 
-export function LineForm({ endpoint, refresh, note }: { endpoint: string; refresh: () => void; note?: string }) {
-  const [file, setFile] = useState<'spec.md' | 'testing.md'>('spec.md');
+export function LineForm({ endpoint, refresh, note, files = ['spec.md', 'testing.md'] }: { endpoint: string; refresh: () => void; note?: string; files?: string[] }) {
+  const [file, setFile] = useState('spec.md');
   const [line, setLine] = useState('');
   const fileId = useId();
   const lineId = useId();
@@ -118,9 +118,8 @@ export function LineForm({ endpoint, refresh, note }: { endpoint: string; refres
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">
           <label htmlFor={fileId} className="text-[13px] font-medium text-text-strong">File</label>
-          <select id={fileId} value={file} onChange={(e) => setFile(e.target.value as 'spec.md' | 'testing.md')} className={FIELD}>
-            <option value="spec.md">spec.md</option>
-            <option value="testing.md">testing.md</option>
+          <select id={fileId} value={file} onChange={(e) => setFile(e.target.value)} className={FIELD}>
+            {files.map((f) => <option key={f} value={f}>{f}</option>)}
           </select>
         </div>
         <div className="space-y-1">
@@ -235,7 +234,7 @@ export function ReviewCard({ item, refresh }: { item: SpecItem; refresh: () => v
       {r.state === 'open' && (
         <div className="space-y-4 border-t border-border pt-3">
           <CommentBox endpoint={commentsUrl(item.id)} label="Comment on the whole spec" on={{ kind: 'general' }} refresh={refresh} />
-          <LineForm endpoint={commentsUrl(item.id)} refresh={refresh} />
+          <LineForm endpoint={commentsUrl(item.id)} refresh={refresh} files={['spec.md', 'testing.md', ...(item.tool?.files ?? []).map((f) => `tool/${f.path}`)]} />
         </div>
       )}
     </Card>

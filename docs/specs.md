@@ -81,6 +81,8 @@ data/<task-id>/spec/
   critique-request.json     written by the deck's Critique spec button: {requested_at, rev}
   critique.working          empty marker Quartermaster creates when it dispatches the critic; the critic deletes it
   critique.md               the critic's findings, markdown
+  tool-instructions.md      only with an external spec tool: the worker's steps, written by init
+  tool/                     only with an external spec tool: the files fm-spec.sh adopt copied
   post/                     written by fm-spec.sh comment: the SVGs and comment.md it posts
 ```
 
@@ -176,7 +178,7 @@ GitHub is the only forge supported.
   A project's registry entry overrides it with a `specs=owner/repo` token, or `specs=none` to keep that project's specs local; `bin/fm-spec.sh repo [project]` prints the repository that applies, and nothing when the spec stays local.
   Nothing is built in: an unset setting is today's local-only behaviour, and a malformed value is refused with a message naming where it was set.
 - **Publish.** `fm-spec.sh publish <task-id>` pushes the spec folder to `<project>/<task-id>/` on the branch `spec/<task-id>` of that repository and opens a pull request with `gh`, or updates the one already open with one commit per change.
-  It publishes `spec.md`, `testing.md`, `test-report.md`, `diagrams.json`, each drawing's `.excalidraw` and a rendered `.svg` so GitHub shows the picture, and never `spec.json`.
+  It publishes `spec.md`, `testing.md`, `test-report.md`, `diagrams.json`, an external spec tool's `tool/` files, each drawing's `.excalidraw` and a rendered `.svg` so GitHub shows the picture, and never `spec.json`.
   The review (repository, branch, number, URL) is recorded in `spec.json`, and the pull request is registered with `fm-contributions.sh track` so its comments and its merge reach Quartermaster like other pull request activity.
   The local copy stays authoritative: edits made on GitHub are not read back into the local files.
   A spec can opt out: `fm-spec.sh draft --local` or `fm-spec.sh local <task-id> on` keeps it local, and the deck's New spec page offers Keep this spec local whenever the project has a repository.
@@ -204,8 +206,79 @@ Nothing is pushed from the viewer's home, and nobody's spec is edited from this 
 - **Approval is unchanged.** The merge is still the spec approval and stays with the owner, so a teammate's approval is advice and cannot start the owner's build.
 - **No spec repository.** The page says plainly that team reviews need one and how to set it.
 
+## External spec tools
+
+A project can name an external spec tool (speckit, Superpowers, an in-house set of skills) so its files are the spec instead of a hand-written `spec.md`.
+With nothing set, every behaviour on this page is unchanged.
+
+- **Setting.** A `spec-tool=<name>` token in the project's registry entry, else the first line of `config/spec-tool` that is not blank or a `#` comment; `spec-tool=none` keeps the built-in format for one project.
+  `bin/fm-spec.sh tool [project]` prints the tool that applies.
+- **Declaration.** `config/spec-tools/<name>.json`, private to the home and checked against [`docs/schemas/spec-tool.v1.schema.json`](schemas/spec-tool.v1.schema.json).
+  A missing or malformed file is refused with a message naming it; there is no fallback to the built-in format.
+  [`docs/configuration.md`](configuration.md#external-spec-tool-configspec-tool-and-configspec-toolsnamejson) owns the fields.
+- **Worker.** `fm-spec.sh init` writes `tool-instructions.md` from the declared steps.
+  The worker runs them in its copy, commits the files, and `fm-spec.sh adopt <task-id>` copies them one way into `data/<task-id>/spec/tool/` and records each file's committed blob id in `spec.json`.
+  `fm-spec.sh check` then runs the declared `before_approval` command checks (a nonzero exit refuses and shows its output; after three failing passes the remainder goes to the owner as one held decision), and `request` refuses a covered file that differs from the adopted blob, so the owner approves exactly the files they saw.
+  After the build, `fm-spec.sh check-build <task-id>` runs the `after_build` checks and lists a covered file changed after approval; that is reported, never blocking.
+- **This task's files only.** For every tool, `adopt`, `request` and the proof's `produces` consider only files added or changed on the task branch since its merge base with the default branch (`origin/HEAD`, else `main` or `master`), so a glob such as the Superpowers example's does not pick up earlier features' files.
+  A copy sitting on the default branch itself with no `origin/HEAD` has no base, and every match counts.
+- **Unchanged.** The unit-testing section and the tests-first, tests-approval and test-change steps, the drawings (unless the declaration sets `"drawings": "optional"`), the issue and the owner's approval hold.
+  The tool's task list is an input to `testing.md`, and the tool's own human sign-off is replaced by the deck's approval, not duplicated.
+- **Spec page.** The covered files show read-only in place of the spec pane, under the tool's `summary` output and a proof strip when declared.
+  The owner's changes are comments (Ask for changes, line comments on any covered file); the worker edits the files and adopts them again.
+  The Critique spec request names the covered files, `publish` copies them to `<project>/<task-id>/tool/` in the specs repository, and the Team reviews page lists each one.
+- **Proof.** Off unless `proof` is declared.
+  [`bin/fm-step-proof.sh`](../bin/fm-step-proof.sh) reads the runtime's own session log (a reader for claude, pinned to log format version 2) and reports each declared skill as proven (the call is logged and its `produces` file was written after it), hand-written, or unproven.
+  Only calls made since the task's recorded spawn count (a relaunch restarts that time), and `produces` is matched in the `locate` folder when one is declared.
+  A step with a `when` condition that left no call and no file reads as skipped and needs no proof.
+  Skill checks (`checks.*.skill`) are not proof-checked.
+  A runtime with no reader prints "cannot prove", and a missing, unreadable or unknown-format log leaves every step unproven; neither reads as passed.
+  It shows a step ran, not that it ran well.
+  With `"proof": {"required": true}` an unproven or hand-written step stops the spec's approval `request`.
+
+### Example declarations
+
+Neither tool is built in; these are files a team would write.
+
+Speckit (`github/spec-kit`) writes `specs/<NNN-name>/` and records it in `.specify/feature.json`:
+
+```json
+{
+  "name": "speckit",
+  "skills": [
+    { "id": "specify", "run": "speckit-specify", "produces": "spec.md" },
+    { "id": "clarify", "run": "speckit-clarify", "when": "open questions exist" },
+    { "id": "plan", "run": "speckit-plan", "produces": "plan.md" },
+    { "id": "tasks", "run": "speckit-tasks", "produces": "tasks.md" }
+  ],
+  "locate": "jq -r .feature_directory .specify/feature.json",
+  "spec_files": ["spec.md", "plan.md", "tasks.md", "research.md", "data-model.md", "contracts/**", "checklists/**"],
+  "approval_covers": ["spec.md", "plan.md", "tasks.md"],
+  "checks": {
+    "before_approval": [{ "name": "analyze", "skill": "speckit-analyze" }],
+    "after_build": [{ "name": "converge", "skill": "speckit-converge" }]
+  },
+  "proof": { "required": false }
+}
+```
+
+Superpowers (`obra/superpowers`) writes a design document and a plan under `docs/superpowers/`, with no folder per feature, so `locate` is not needed:
+
+```json
+{
+  "name": "superpowers",
+  "skills": [
+    { "id": "design", "run": "brainstorming", "produces": "docs/superpowers/specs/*-design.md" },
+    { "id": "plan", "run": "writing-plans", "produces": "docs/superpowers/plans/*.md" }
+  ],
+  "spec_files": ["docs/superpowers/specs/*-design.md", "docs/superpowers/plans/*.md"],
+  "approval_covers": ["docs/superpowers/specs/*-design.md", "docs/superpowers/plans/*.md"],
+  "checks": { "after_build": [{ "name": "code-review", "skill": "requesting-code-review" }] }
+}
+```
+
 ## Approval
 
 A spec is a draft until a request exists, awaiting approval while its held task is open, and approved once that task closes.
 The deck derives the state from the hold and stores none.
-The Approve button names the revision the captain was looking at and is refused when the spec text, the unit-testing section, the order and names in `diagrams.json`, or any drawing changed since, or a drawing was added or removed, so the approval always covers what they read.
+The Approve button names the revision the captain was looking at and is refused when the spec text, an external spec tool's adopted files, the unit-testing section, the order and names in `diagrams.json`, or any drawing changed since, or a drawing was added or removed, so the approval always covers what they read.

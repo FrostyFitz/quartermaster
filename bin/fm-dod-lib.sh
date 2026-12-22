@@ -132,6 +132,7 @@ fm_spec_phase_block() {  # <firstmate-root>
 Every ship task gets its spec approved before any implementation, even a small fix.
 After setup and any investigation, and before you change project code, read and follow \`$1/.agents/skills/spec-phase/SKILL.md\`; it ends with a \`needs-decision\` line keyed \`spec-approval\` and you stop.
 Start implementing only when approval arrives in your steering inbox; an owner edit or comment instead means revise the spec, publish it again, and ask again.
+When the project names an external spec tool, \`fm-spec.sh init\` writes its steps to \`tool-instructions.md\` in the spec folder; follow them in place of writing \`spec.md\` by hand.
 After the spec is approved you still write only the unit tests its Unit testing section describes: record them, wait for the owner's second approval, and never change an approved test to make it pass without asking the owner first (the skill has the steps).
 EOF
 }
