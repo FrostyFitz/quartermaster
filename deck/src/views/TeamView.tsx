@@ -139,7 +139,7 @@ export function TeamReviewView({ repo, number }: { repo: string; number: number 
             <a href={v.url} target="_blank" rel="noopener noreferrer" className="ml-auto inline-flex items-center gap-1 text-[13px] text-accent hover:underline">Open the review on GitHub<ExternalLink size={12} aria-hidden /></a>
           </Card>
           <Card className="space-y-2"><h2 className="text-[15px] font-semibold text-text-strong">Spec</h2><Markdown text={v.files.spec.content} /></Card>
-          {v.files.tool.map((f) => <Card key={f.path} className="space-y-2"><h2 className="font-mono text-[14px] font-semibold text-text-strong">{f.path}</h2><Markdown text={f.content} /></Card>)}
+          {v.files.tool.map((f) => <Card key={f.path} className="space-y-2"><h2 className="font-mono text-[14px] font-semibold text-text-strong">{f.path}</h2>{f.path.endsWith('.md') ? <Markdown text={f.content} /> : <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-[12.5px] text-text">{f.content}</pre>}</Card>)}
           <Card className="space-y-2"><h2 className="text-[15px] font-semibold text-text-strong">Unit testing</h2><Markdown text={v.files.testing.content} /></Card>
           {v.files.report && <Card className="space-y-2"><h2 className="text-[15px] font-semibold text-text-strong">Tests built</h2><Markdown text={v.files.report.content} /></Card>}
           {v.drawings.map((dr) => {

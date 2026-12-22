@@ -601,7 +601,13 @@ PY
       cat "$dir/spec.md"
       if [ -n "$(tool_name)" ]; then
         python3 -c 'import json,sys; [print(c) for c in (json.load(open(sys.argv[1])).get("tool") or {}).get("covers", [])]' "$dir/spec.json" |
-          while read -r cf; do printf '\n\n### %s\n\n' "$cf"; cat "$dir/tool/$cf"; done
+          while read -r cf; do
+            printf '\n\n### %s\n\n' "$cf"
+            case "$cf" in
+              *.md) cat "$dir/tool/$cf" ;;
+              *) printf '````\n'; cat "$dir/tool/$cf"; printf '\n````' ;;
+            esac
+          done
       fi
       printf '\n\n## Unit testing\n\n'
       cat "$dir/testing.md"
