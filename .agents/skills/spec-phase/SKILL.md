@@ -112,3 +112,20 @@ Otherwise, once approval arrives, write only the unit tests `testing.md` promise
   Closed without merging is not an approval; leave the hold open.
 - A spec hold that was answered another way, or dropped, is the captain's call: read the recorded words, and steer the worker accordingly rather than requesting a new hold.
   A tests hold closed without Approve tests is the exception: once the worker revises the tests and asks again, `request --tests` opens a fresh hold.
+
+## Reviews: supervisor steps
+
+`docs/specs.md` "Reviews" owns what the test review and conformance review are; these are the dispatch steps.
+Reviewers are read-only scout-style workers on a different model from the builder, dispatched like the Critique; give each its skill by name and its spec folder.
+Check the switch first with `fm-spec.sh test-review <task-id> status` (or `conformance`); a review that is off is never dispatched.
+
+- `fm-spec.sh request <task-id> --tests` exiting 4 means the test review has not run: run `fm-spec.sh test-review <task-id> start`, dispatch a reviewer with the `spec-test-review` skill, record its report with `fm-spec.sh review <task-id> test --reviewer <its task id> --file <report>` (add `--session`), then request again.
+  When no reviewer can run, record `--unavailable "<reason>"` and request again; the page says Not reviewed.
+  Exit 4 while the review is working means wait.
+- At most one builder revision follows a test review.
+  At a cap, run `fm-spec.sh request <task-id> --review-cap test` and follow `captain-hold-lifecycle`; run `fm-spec.sh grant <task-id> test` only after the captain allows one more round.
+- When a ship reports a pull request and the conformance review is on, run `fm-spec.sh conformance <task-id> start --head <sha> --status-repo <owner/repo>`, dispatch a reviewer with the `spec-conformance-review` skill, and record its table with `fm-spec.sh review <task-id> conformance --reviewer <its task id> --head <sha> --file <report> --status-repo <owner/repo>`.
+  Publish the report to the captain through `review-publishing` with one question per High item: fix it, accept it, or defer it.
+  Fix means steer the worker; accept or defer means `fm-spec.sh as-built <task-id> <item> accepted|deferred --note "<their words>"` (a deferral also needs `--issue <url>`), which clears the block.
+  Put `as-built.md` in the pull request description.
+- Conformance caps work the same way (`--review-cap conformance`, then `grant`).

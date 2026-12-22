@@ -29,6 +29,15 @@
 #   fm-spec.sh settle <task-id>                                                   (supervisor, deck)
 #   fm-spec.sh hold-state <hold-id>                                               (deck: open, approved, closed, gone or unknown)
 #   fm-spec.sh approve <task-id>                                                  (deck)
+#   fm-spec.sh reviews [<project>]                                                (anyone: which reviews apply, and where it was set)
+#   fm-spec.sh test-review <task-id> on|off|start|status                          (supervisor, deck)
+#   fm-spec.sh conformance <task-id> on|off|start|status [--head <sha>] [--status-repo <owner/repo>]   (supervisor, deck)
+#   fm-spec.sh review <task-id> test|conformance --reviewer <task> (--file <report> | --unavailable <why>)
+#                     [--session <id>] [--builder-session <id>] [--head <sha>] [--since <sha>] [--status-repo <owner/repo>]   (supervisor)
+#   fm-spec.sh review-state <task-id>                                             (deck: JSON)
+#   fm-spec.sh grant <task-id> test|conformance                                   (supervisor, after the owner agrees to one more round)
+#   fm-spec.sh verify-conformance <task-id> --head <sha> [--repo <dir>] [--if-spec]   (supervisor)
+#   fm-spec.sh as-built <task-id> [<item> accepted|deferred --note <text> [--issue <url>]]   (supervisor)
 #
 # A spec can be reviewed as a GitHub pull request in a separate specs repository (docs/specs.md).
 # repo prints the repository for a project: its `specs=<owner/repo>` token in data/projects.md,
@@ -99,6 +108,20 @@
 # spec), or when the spec needs tests that
 # were never recorded and approved. bin/fm-dod-lib.sh runs it before accepting a ship `done:`.
 #
+# Two independent reviews can run on top of the owner's own (docs/specs.md "Reviews"). The test review
+# checks the recorded tests against the acceptance criteria and writes test-review.md with a summary on
+# top; `request --tests` waits for it (exit 4 says what to do) unless it is off or capped. The conformance
+# review (off by default) compares the finished diff with what the owner approved; `review ... conformance`
+# records a verdict bound to a PR head (rows: | ID | verdict | severity | files | evidence |), and
+# verify-conformance fails while a High item is open, which bin/fm-dod-lib.sh runs before accepting a ship
+# `done:`. Each is switched per spec, per project (test-review=on|off, conformance=on|off in the registry),
+# per home (config/test-review, config/conformance-review) and by default (test on, conformance off).
+# Hard caps live here as constants, enforced by `review` and `tests` through bin/fm-spec-review.py: test
+# passes 2, builder revisions after a test review 1, conformance reviews 3, fix rounds after one 2; at a
+# cap `request --review-cap <kind>` holds one decision for the owner and `grant` records a round they allow.
+# A reviewer must not be the builder (same task id, or same session id where one is known). as-built records
+# the differences the owner accepted or deferred in as-built.md and spec.json.
+#
 # Test seam: FM_DATA_OVERRIDE moves the data directory, as for the other tools, and
 # FM_CAPTAIN_HOLD_OVERRIDE names a stand-in for fm-captain-hold.sh.
 set -euo pipefail
@@ -109,6 +132,10 @@ FM_HOME="${FM_HOME:-${FM_ROOT_OVERRIDE:-$FM_ROOT}}"
 export FM_HOME
 DATA="${FM_DATA_OVERRIDE:-$FM_HOME/data}"
 HOLD="${FM_CAPTAIN_HOLD_OVERRIDE:-$SELF_DIR/fm-captain-hold.sh}"
+REVIEW_PY="$SELF_DIR/fm-spec-review.py"
+STATUS_SH="$SELF_DIR/fm-conformance-status.sh"
+# The hard caps (read by fm-spec-review.py): test-review passes, builder revisions after one, conformance reviews, fix rounds after one.
+export FM_CAP_TEST_PASSES="${FM_CAP_TEST_PASSES:-2}" FM_CAP_TEST_REVISIONS="${FM_CAP_TEST_REVISIONS:-1}" FM_CAP_CONF_REVIEWS="${FM_CAP_CONF_REVIEWS:-3}" FM_CAP_CONF_FIXES="${FM_CAP_CONF_FIXES:-2}"
 
 die() { printf 'fm-spec: %s\n' "$*" >&2; exit 1; }
 usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
@@ -163,6 +190,10 @@ shift
 if [ "$cmd" = repo ]; then resolve_repo "${1:-}"; exit; fi
 SPEC_TOOL_PY="$SELF_DIR/fm-spec-tool.py"
 if [ "$cmd" = tool ]; then python3 "$SPEC_TOOL_PY" resolve "$DATA/projects.md" "$CONFIG" "${1:-}"; exit; fi
+if [ "$cmd" = reviews ]; then
+  for k in test conformance; do python3 "$REVIEW_PY" resolve - "$k" "${1:-}" "$DATA" "$CONFIG"; done
+  exit
+fi
 [ "$#" -ge 1 ] || die "$cmd needs a task id"
 id=$1
 shift
@@ -378,7 +409,7 @@ publish() {
   dest="$clone/$(project_folder)/$id"
   rm -rf "$dest"
   mkdir -p "$dest"
-  for d in spec.md testing.md diagrams.json test-report.md; do
+  for d in spec.md testing.md diagrams.json test-report.md test-review.md; do
     [ ! -s "$dir/$d" ] || cp "$dir/$d" "$dest/$d"
   done
   [ ! -d "$dir/tool" ] || cp -R "$dir/tool" "$dest/tool"
@@ -645,9 +676,10 @@ PY
     fi
     ;;
   request)
-    tests=0 tchange=0 why=""
+    tests=0 tchange=0 why="" capkind=""
     while [ "$#" -gt 0 ]; do
       case "$1" in
+        --review-cap) capkind=${2:?--review-cap needs test or conformance}; shift 2 ;;
         --tests) tests=1; shift ;;
         --test-change) tchange=1; shift ;;
         --reason) [ "$#" -ge 2 ] || die "--reason needs the plain-words reason"; why=$2; shift 2 ;;
@@ -655,6 +687,20 @@ PY
       esac
     done
     [ "$tests$tchange" != 11 ] || die "--tests and --test-change are separate requests"
+    if [ -n "$capkind" ]; then
+      need_spec
+      case "$capkind" in test|conformance) ;; *) die "--review-cap takes test or conformance" ;; esac
+      hold="$id-$capkind-cap"
+      [ "$(hold_state "$hold")" = open ] && { echo "already awaiting an answer: $hold"; exit 0; }
+      args=(hold "$hold" --title "Review limit reached: $(meta title)" --origin "$id" --reason "$(python3 "$REVIEW_PY" cap-text "$dir" "$capkind")"
+        --option "Accept as they stand=Accept the remaining findings as they stand.$([ "$capkind" = conformance ] && echo ' Record each as accepted or deferred.')"
+        --option "One more round=Allow one more review round, counted separately."
+        --option "Stop=Stop the reviews here and go on without them.")
+      [ -z "$(meta project)" ] || args+=(--repo "$(meta project)")
+      "$HOLD" "${args[@]}"
+      echo "awaiting an answer: $hold"
+      exit 0
+    fi
     [ -z "$why" ] || [ "$tchange" = 1 ] || die "--reason is only for --test-change"
     [ "$tchange" = 0 ] || [ -n "$why" ] || die "--test-change needs --reason \"<plain words>\": the owner never sees the worker's raw text"
     if [ "$tchange" = 1 ]; then
@@ -702,6 +748,18 @@ PY
       case $n in ''|*[!0-9]*) n=1 ;; esac
       hold="$hold-$((n + 1))"
     fi
+    if [ "$tests" = 1 ] && [ "$(testing_state)" = yes ]; then
+      switch=$(python3 "$REVIEW_PY" resolve "$dir" test "" "$DATA" "$CONFIG") || exit 1
+      case "$switch" in
+        "test-review: on"*)
+          read -r rstate rcap <<<"$(python3 "$REVIEW_PY" test-state "$dir")"
+          case "$rstate" in
+            working) echo "the test review is in progress (the reviewer is working); ask again when it has written test-review.md" >&2; exit 4 ;;
+            none|stale)
+              [ "$rcap" = capped ] || { echo "a test review is needed first: dispatch the read-only test reviewer (spec-phase skill), or when none can run record that with: fm-spec.sh review $id test --reviewer <task> --unavailable <why>" >&2; exit 4; } ;;
+          esac ;;
+      esac
+    fi
     repo=$(meta project)
     next=" Start the implementation."
     [ "$tests" = 1 ] || [ "$(testing_state)" = na ] || next=" Write, record and publish only the unit tests; do not implement yet."
@@ -710,6 +768,7 @@ PY
     [ -z "$repo" ] || args+=(--repo "$repo")
     "$HOLD" "${args[@]}"
     set_meta "$field" "$hold"
+    [ "$tests" = 0 ] || python3 "$REVIEW_PY" close-window "$dir"
     echo "awaiting approval: $hold"
     ;;
   tests)
@@ -738,6 +797,8 @@ PY
     fi
     [ "$locked" = 0 ] || [ -n "$amend" ] || die "the owner approved these tests; changing one needs the owner's OK first (needs-decision keyed test-change, then --amend <why>)"
     [ -z "$amend" ] || [ "$locked" = 1 ] || die "--amend is only for tests the owner already approved"
+    [ -n "$amend" ] || python3 "$REVIEW_PY" revise "$dir" || exit 1
+    python3 "$REVIEW_PY" session "$dir" "${FM_SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}"
     pairs=()
     for f in ${files[@]+"${files[@]}"}; do
       abs=$(realpath -- "$f" 2>/dev/null) || die "no such file: $f"
@@ -791,6 +852,84 @@ with open(f + ".tmp", "w") as out:
 os.replace(f + ".tmp", f)
 PY
     if [ -n "$amend" ]; then echo "amended ${#files[@]} approved test file(s), dropped ${#dropped[@]}, others kept; amendment logged: $amend"; else echo "recorded ${#files[@]} test file(s)"; fi
+    ;;
+  test-review|conformance)
+    kind=${cmd%-review}
+    need_spec
+    sub=${1:-status}
+    [ "$#" -eq 0 ] || shift
+    case "$sub" in
+      on|off)
+        set_meta "${kind}_switch" "$sub"
+        python3 "$REVIEW_PY" resolve "$dir" "$kind" "" "$DATA" "$CONFIG" ;;
+      start)
+        : >"$dir/$cmd.working"
+        if [ "$kind" = conformance ]; then
+          head="" srepo=""
+          while [ "$#" -gt 0 ]; do case "$1" in --head) head=${2:?}; shift 2 ;; --status-repo) srepo=${2:?}; shift 2 ;; *) die "unknown option: $1" ;; esac; done
+          [ -z "$srepo" ] || [ -z "$head" ] || "$STATUS_SH" "$srepo" "$head" pending "Conformance review in progress" || true
+        fi
+        echo "marked: the $cmd reviewer is working" ;;
+      status)
+        # One write at the end, so a reader that stops at the first match never breaks the pipe.
+        out=$(python3 "$REVIEW_PY" resolve "$dir" "$kind" "" "$DATA" "$CONFIG")
+        if [ "$kind" = test ]; then
+          read -r rstate rcap <<<"$(python3 "$REVIEW_PY" test-state "$dir")"
+          out+=$'\n'"state: $rstate ($rcap)"
+          [ "$rstate" != unreviewed ] || out+=$'\n'$(python3 -c 'import json,sys; print("reason: " + str((json.load(open(sys.argv[1])).get("test_review") or {}).get("reason")))' "$dir/spec.json")
+        else
+          out+=$'\n'$(python3 "$REVIEW_PY" state "$dir" "$DATA" "$CONFIG" | python3 -c 'import json,sys; c=json.load(sys.stdin)["conformance"]; print("state: %s, open High: %s" % (c["state"], ", ".join(c["openHigh"]) or "none"))')
+        fi
+        printf '%s\n' "$out" ;;
+      *) die "usage: fm-spec.sh $cmd <task-id> on|off|start|status" ;;
+    esac
+    ;;
+  review)
+    need_spec
+    kind=${1:-}; case "$kind" in test|conformance) shift ;; *) die "usage: fm-spec.sh review <task-id> test|conformance --reviewer <task> (--file <report> | --unavailable <why>)" ;; esac
+    srepo="" head=""
+    rargs=()
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --status-repo) srepo=${2:?--status-repo needs owner/repo}; shift 2 ;;
+        --head) head=${2:?--head needs a sha}; rargs+=("$1" "$2"); shift 2 ;;
+        --reviewer|--session|--builder-session|--since|--file|--unavailable) [ "$#" -ge 2 ] || die "$1 needs a value"; rargs+=("$1" "$2"); shift 2 ;;
+        *) die "unknown option: $1" ;;
+      esac
+    done
+    python3 "$REVIEW_PY" record "$dir" "$kind" "${rargs[@]}"
+    if [ "$kind" = conformance ] && [ -n "$srepo" ] && [ -n "$head" ]; then
+      if python3 "$REVIEW_PY" verify "$dir" "$DATA" "$CONFIG" --head "$head" >/dev/null 2>&1; then
+        "$STATUS_SH" "$srepo" "$head" success "Conformance review clean" || true
+      else
+        "$STATUS_SH" "$srepo" "$head" failure "Open High items in the conformance review" || true
+      fi
+    fi
+    ;;
+  review-state) need_spec; python3 "$REVIEW_PY" state "$dir" "$DATA" "$CONFIG" ;;
+  grant)
+    need_spec
+    case "${1:-}" in test|conformance) python3 "$REVIEW_PY" grant "$dir" "$1" ;; *) die "usage: fm-spec.sh grant <task-id> test|conformance" ;; esac
+    ;;
+  verify-conformance)
+    head="" repo="" ifs=()
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --head) head=${2:?--head needs a sha}; shift 2 ;;
+        --repo) repo=${2:?--repo needs a dir}; shift 2 ;;
+        --if-spec) ifs=(--if-spec); shift ;;
+        *) die "unknown option: $1" ;;
+      esac
+    done
+    python3 "$REVIEW_PY" verify "$dir" "$DATA" "$CONFIG" --head "$head" ${repo:+--repo "$repo"} "${ifs[@]}"
+    ;;
+  as-built)
+    need_spec
+    if [ "$#" -eq 0 ]; then [ -s "$dir/as-built.md" ] && cat "$dir/as-built.md" || echo "no differences recorded"; exit 0; fi
+    item=${1:?} state=${2:?usage: fm-spec.sh as-built <task-id> <item> accepted|deferred --note <text> [--issue <url>]}
+    shift 2
+    case "$state" in accepted|deferred) ;; *) die "as-built state must be accepted or deferred" ;; esac
+    python3 "$REVIEW_PY" as-built "$dir" "$item" "$state" "$@"
     ;;
   verify-tests)
     repo=. ref=HEAD if_spec=0

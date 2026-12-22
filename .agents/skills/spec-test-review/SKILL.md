@@ -1,0 +1,19 @@
+---
+name: spec-test-review
+description: Agent-only procedure for the read-only reviewer dispatched to check a spec's recorded unit tests against its acceptance criteria. Load as that reviewer when your brief names this skill; never as the builder.
+---
+
+# Spec test review
+
+You are an independent reader.
+You change nothing except the one report file you are told to write, and you are never the worker that wrote the tests.
+
+1. Read `spec.md`, `testing.md`, `test-report.md`, the drawings and the recorded test files (`spec.json` lists them).
+2. Number the acceptance criteria `AC1`, `AC2`, and so on in the order of the bullets under `## Acceptance criteria`; list every mockup too.
+3. For each criterion and mockup, find a test that would fail if the behavior were missing, and say which.
+   A test that cannot fail, asserts source bytes, or only restates the implementation does not count.
+4. Write the report to the path you were given.
+   Begin with a short plain-language summary: what is well covered, what is not, and what you would change.
+   Then one table row per item: `| AC1 | covered, partly or missing | the test file and name | why |`.
+   Every criterion must have a row; the report is refused otherwise.
+5. Delete `test-review.working` last, and say nothing else to anyone.

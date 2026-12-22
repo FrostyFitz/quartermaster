@@ -242,6 +242,7 @@ describe('spec pages', () => {
     assert.deepEqual([cur.tests.state, cur.tests.files], ['draft', ['tests/a.test']]);
     assert.match(cur.tests.report.content, /goes to the provider/);
     assert.equal((await ctx.send('POST', '/api/specs/sso-login/approve-tests', { rev: cur.tests.rev })).status, 409); // not requested yet
+    inRepo('test-review', 'sso-login', 'off');
     inRepo('request', 'sso-login', '--tests');
     cur = await get();
     assert.equal(cur.tests.state, 'awaiting');
@@ -350,6 +351,7 @@ describe('spec pages', () => {
     writeFileSync(join(d, 'test-report.md'), '- a.test proves a thing\n');
     spec('issue', 'drop-case', 'https://github.com/acme/webapp/issues/9');
     inRepo('tests', 'drop-case', 'a.test');
+    inRepo('test-review', 'drop-case', 'off');
     inRepo('request', 'drop-case', '--tests');
     const refused = (...a) => spawnSync(join(ROOT, 'bin', 'fm-spec.sh'), a, { cwd: repo, env: ctx.fixture.env }).stderr.toString();
     assert.match(refused('verify-tests', 'drop-case'), /not approved the recorded tests yet/);

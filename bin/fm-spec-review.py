@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""fm-spec-review.py - the records and rules behind fm-spec.sh's test review and conformance review.
+
+fm-spec.sh owns the commands, holds and markers; this file owns spec.json's review records, the
+three-level switch resolution, the independence / completeness / cap checks, and the conformance
+verdict. docs/specs.md ("Reviews") owns the behavior. Standard library only.
+
+Usage (all take the spec directory first; failures print "fm-spec: <reason>" and exit 1):
+  resolve <dir|-> <kind> <project> <data> <config>   kind test|conformance; prints "<on|off> (<source>)"
+  state <dir> <data> <config>                        JSON for the deck
+  test-state <dir>                                   "<none|working|ready|stale|unreviewed> <open|capped>"
+  record <dir> <kind> --reviewer R [--session S] [--builder-session B] [--head H] [--since S]
+                       (--file F | --unavailable WHY)
+  revise <dir>                                       count a reviewer-driven test revision (refuses over the cap)
+  close-window <dir>                                 the tests hold opened: later revisions are the owner's
+  session <dir> <id>                                 remember the builder's session id
+  grant <dir> <kind>                                 the owner grants one more round
+  verify <dir> <data> <config> --head H [--repo R] [--if-spec]
+  as-built <dir> <item> accepted|deferred --note N [--issue URL]
+  cap-text <dir> <kind>                              plain words for the cap-reached decision
+"""
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+
+CAP_TEST_PASSES = int(os.environ.get("FM_CAP_TEST_PASSES", "2"))
+CAP_TEST_REVISIONS = int(os.environ.get("FM_CAP_TEST_REVISIONS", "1"))
+CAP_CONF_REVIEWS = int(os.environ.get("FM_CAP_CONF_REVIEWS", "3"))
+CAP_CONF_FIXES = int(os.environ.get("FM_CAP_CONF_FIXES", "2"))
+
+KINDS = {  # kind: (spec.json key, registry token, home config file, built-in default)
+    "test": ("test_switch", "test-review", "test-review", "on"),
+    "conformance": ("conformance_switch", "conformance", "conformance-review", "off"),
+}
+VERDICTS = ("met", "partly", "not met", "not verifiable here", "approved difference")
+CLOSED = ("met", "approved difference")
+
+
+def die(msg):
+    sys.exit("fm-spec: " + msg)
+
+
+def load(d):
+    try:
+        return json.load(open(os.path.join(d, "spec.json")))
+    except (OSError, ValueError):
+        die("no readable spec.json in %s" % d)
+
+
+def save(d, data):
+    f = os.path.join(d, "spec.json")
+    with open(f + ".tmp", "w") as out:
+        json.dump(data, out, indent=2)
+        out.write("\n")
+    os.replace(f + ".tmp", f)
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def read(path):
+    try:
+        return open(path).read()
+    except OSError:
+        return ""
+
+
+def resolve(kind, project, spec, data, config):
+    """The effective switch for a kind: the spec, then the project's registry token, then the home's config file, then the default."""
+    key, token, cfg, default = KINDS[kind]
+    v = spec.get(key)
+    if v is not None:
+        if v not in ("on", "off"):
+            die("spec.json %s must be on or off, not: %s" % (key, v))
+        return v, "spec"
+    for line in read(os.path.join(data, "projects.md")).splitlines():
+        m = re.match(r"- (\S+) \[([^\]]*)\]", line)
+        if m and project and m.group(1) == project:
+            for t in m.group(2).split():
+                if t.startswith(token + "="):
+                    val = t[len(token) + 1:]
+                    if val not in ("on", "off"):
+                        die("%s=%s for project %s must be on or off" % (token, val, project))
+                    return val, "project " + project
+    for line in read(os.path.join(config, cfg)).splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            if line not in ("on", "off"):
+                die("config/%s must hold on or off, not: %s" % (cfg, line))
+            return line, "config/" + cfg
+    return default, "default"
+
+
+def tests_rev(d):
+    files = (d.get("tests") or {}).get("files") or {}
+    return hashlib.sha1(json.dumps(files, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def test_state(dirp, d):
+    if os.path.exists(os.path.join(dirp, "test-review.working")):
+        return "working"
+    r = d.get("test_review") or {}
+    if not r.get("at"):
+        return "none"
+    if r.get("rev") != tests_rev(d):
+        return "stale"
+    return "unreviewed" if r.get("status") == "unreviewed" else "ready"
+
+
+def ac_ids(dirp):
+    text = read(os.path.join(dirp, "spec.md"))
+    m = re.search(r"^##\s+Acceptance criteria[^\n]*\n(.*?)(?=^##\s|\Z)", text, re.M | re.S)
+    n = len(re.findall(r"^\s{0,3}(?:[-*]|\d+[.)])\s+\S", m.group(1), re.M)) if m else 0
+    return ["AC%d" % i for i in range(1, n + 1)]
+
+
+def mockup_ids(dirp):
+    text = read(os.path.join(dirp, "spec.md"))
+    files = [f for f in re.findall(r"!\[[^\]]*\]\(([^)\s]+)\)", text) if os.path.isfile(os.path.join(dirp, f))]
+    return ["M%d" % i for i in range(1, len(files) + 1)]
+
+
+def rows(path):
+    out = []
+    for line in read(path).splitlines():
+        if not line.strip().startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if all(re.fullmatch(r":?-+:?", c) for c in cells) or cells[0].lower() == "id":
+            continue
+        out.append(cells)
+    return out
+
+
+def take(r, used, cap, what, kind, task):
+    """Use one counted round, or one the owner granted; refuse past the cap."""
+    if used < cap:
+        return
+    if r.get("granted", 0) - r.get("granted_used", 0) > 0:
+        r["granted_used"] = r.get("granted_used", 0) + 1
+        return
+    die("%s cap reached (%d): nothing runs again; put the remaining findings to the owner with: fm-spec.sh request %s --review-cap %s" % (what, cap, task, kind))
+
+
+def is_open_high(it):
+    return it.get("severity") == "high" and it.get("verdict") not in CLOSED and not it.get("resolved")
+
+
+def cmd_record(a):
+    d = load(a.dir)
+    task = d.get("task", "")
+    if a.reviewer == task:
+        die("the reviewer must not be the builder: %s is this task's own worker" % a.reviewer)
+    builder = a.builder_session or d.get("builder_session")
+    if a.session and builder and a.session == builder:
+        die("the reviewer's session is the builder's session; a review must come from a separate session")
+    if bool(a.file) == bool(a.unavailable):
+        die("give the reviewer's report with --file, or --unavailable <reason> when no review could run")
+    if a.file and not os.path.isfile(a.file):
+        die("no such report: %s" % a.file)
+    if a.kind == "test":
+        record_test(a, d, task)
+    else:
+        record_conformance(a, d, task)
+
+
+def record_test(a, d, task):
+    if a.file and not (d.get("tests") or {}).get("files"):
+        die("no tests are recorded for %s: there is nothing to review" % task)
+    r = d.get("test_review") or {}
+    take(r, r.get("passes", 0), CAP_TEST_PASSES, "test review", "test", task)
+    if a.file:
+        have = {c[0] for c in rows(a.file)}
+        missing = [i for i in ac_ids(a.dir) if i not in have]
+        if missing:
+            die("the test review is an incomplete inventory: no row for %s" % ", ".join(missing))
+        text = open(a.file).read()
+    else:
+        text = "Not reviewed: %s\n" % a.unavailable
+    with open(os.path.join(a.dir, "test-review.md"), "w") as out:
+        out.write(text if text.endswith("\n") else text + "\n")
+    r.update(passes=r.get("passes", 0) + 1, at=now(), rev=tests_rev(d), reviewer=a.reviewer, window=True,
+             status="unreviewed" if a.unavailable else "reviewed", reason=a.unavailable or None)
+    d["test_review"] = r
+    save(a.dir, d)
+    try:
+        os.unlink(os.path.join(a.dir, "test-review.working"))
+    except OSError:
+        pass
+    print("recorded test review pass %d (%s)" % (r["passes"], "not reviewed: " + a.unavailable if a.unavailable else "reviewed"))
+
+
+def record_conformance(a, d, task):
+    if not a.head:
+        die("--head <sha of the PR head the review read> is required")
+    c = d.get("conformance") or {}
+    take(c, c.get("reviews", 0), CAP_CONF_REVIEWS, "conformance review", "conformance", task)
+    if a.since:
+        take(c, c.get("fix_rounds", 0), CAP_CONF_FIXES, "conformance fix round", "conformance", task)
+    items = {}
+    if a.file:
+        for cells in rows(a.file):
+            if len(cells) < 5 or cells[2].lower() not in ("high", "medium", "low"):
+                die("every conformance row needs | ID | verdict | severity | files | evidence |; bad row: %s" % " | ".join(cells))
+            iid, verdict, sev = cells[0], cells[1].lower(), cells[2].lower()
+            if verdict not in VERDICTS:
+                die("verdict for %s must be one of: %s (not %s)" % (iid, ", ".join(VERDICTS), cells[1]))
+            if verdict == "not verifiable here" and iid.startswith("AC"):
+                sev = "high"
+            items[iid] = {"verdict": verdict, "severity": sev, "files": [f.strip() for f in cells[3].split(",") if f.strip()], "evidence": cells[4]}
+        if not a.since:
+            missing = [i for i in ac_ids(a.dir) + mockup_ids(a.dir) if i not in items]
+            if missing:
+                die("the conformance review is an incomplete inventory: no row for %s" % ", ".join(missing))
+        text = open(a.file).read()
+    else:
+        for i in ac_ids(a.dir) + mockup_ids(a.dir):
+            items[i] = {"verdict": "not verifiable here", "severity": "high", "files": [], "evidence": "the review could not run: %s" % a.unavailable}
+        text = "Not reviewed: %s\nEvery item counts as not verifiable here.\n" % a.unavailable
+    if a.since:
+        items = {**c.get("items", {}), **items}
+    with open(os.path.join(a.dir, "conformance-review.md"), "w") as out:
+        out.write(text if text.endswith("\n") else text + "\n")
+    c.update(reviews=c.get("reviews", 0) + 1, fix_rounds=c.get("fix_rounds", 0) + (1 if a.since else 0), head=a.head,
+             reviewer=a.reviewer, at=now(), items=items, status="unreviewed" if a.unavailable else "reviewed",
+             reason=a.unavailable or None)
+    d["conformance"] = c
+    save(a.dir, d)
+    try:
+        os.unlink(os.path.join(a.dir, "conformance.working"))
+    except OSError:
+        pass
+    highs = [i for i, it in items.items() if is_open_high(it)]
+    print("recorded conformance review %d at %s: %d item(s), open High: %s" % (c["reviews"], a.head, len(items), ", ".join(highs) or "none"))
+
+
+def cmd_revise(a):
+    d = load(a.dir)
+    r = d.get("test_review") or {}
+    if not r.get("window"):
+        return
+    take(r, r.get("revisions", 0), CAP_TEST_REVISIONS, "test revision", "test", d.get("task", ""))
+    r["revisions"] = r.get("revisions", 0) + 1
+    d["test_review"] = r
+    save(a.dir, d)
+
+
+def cmd_close_window(a):
+    d = load(a.dir)
+    r = d.get("test_review")
+    if r and r.get("window"):
+        r["window"] = False
+        save(a.dir, d)
+
+
+def cmd_session(a):
+    d = load(a.dir)
+    if a.id and not d.get("builder_session"):
+        d["builder_session"] = a.id
+        save(a.dir, d)
+
+
+def cmd_grant(a):
+    d = load(a.dir)
+    key = "test_review" if a.kind == "test" else "conformance"
+    r = d.get(key) or {}
+    r["granted"] = r.get("granted", 0) + 1
+    d[key] = r
+    save(a.dir, d)
+    print("granted one more %s round (counted separately)" % a.kind)
+
+
+def changed_files(repo, old, new):
+    try:
+        out = subprocess.run(["git", "-C", repo, "diff", "--name-only", old, new], capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return set(out.split())
+
+
+def cmd_verify(a):
+    if not os.path.isfile(os.path.join(a.dir, "spec.json")):
+        if a.if_spec:
+            print("ok: no spec")
+            return
+        die("no spec in %s" % a.dir)
+    d = load(a.dir)
+    on, src = resolve("conformance", d.get("project") or "", d, a.data, a.config)
+    if on == "off":
+        print("ok: the conformance review is off (%s)" % src)
+        return
+    c = d.get("conformance") or {}
+    if not c.get("head"):
+        die("the conformance review is on (%s) but none is recorded: dispatch the conformance reviewer (spec-phase skill) for head %s" % (src, a.head or "unknown"))
+    stale = set()
+    if c["head"] != a.head:
+        changed = changed_files(a.repo, c["head"], a.head) if a.repo and a.head else None
+        if changed is None:
+            die("the conformance review read head %s, not %s: re-review the new head" % (c["head"], a.head or "unknown"))
+        stale = {i for i, it in c.get("items", {}).items() if not it.get("files") or set(it["files"]) & changed}
+    problems = ["%s (files changed since the review)" % i for i in sorted(stale)]
+    problems += ["%s (%s)" % (i, it["verdict"]) for i, it in sorted(c.get("items", {}).items()) if i not in stale and is_open_high(it)]
+    if problems:
+        die("conformance review has open High item(s): %s; fix them, or record them with fm-spec.sh as-built, or re-review" % "; ".join(problems))
+    print("ok: conformance review clean at %s" % a.head)
+
+
+def cmd_as_built(a):
+    d = load(a.dir)
+    if a.state == "deferred" and not (a.issue or "").startswith("https://"):
+        die("a deferral needs --issue <https url of the issue that tracks it>")
+    path = os.path.join(a.dir, "as-built.md")
+    line = "- %s: %s - %s%s" % (a.item, a.state, a.note, " (%s)" % a.issue if a.issue else "")
+    kept = [l for l in read(path).splitlines() if l.strip() and not l.startswith("- %s: " % a.item) and not l.startswith("#")]
+    with open(path, "w") as out:
+        out.write("# As built\n\nDifferences from the approved spec, and what the owner decided.\n\n" + "\n".join(kept + [line]) + "\n")
+    it = (d.get("conformance") or {}).get("items", {}).get(a.item)
+    if it is not None:
+        it["resolved"] = a.state
+    d.setdefault("as_built", {})[a.item] = {"state": a.state, "note": a.note, "issue": a.issue, "at": now()}
+    save(a.dir, d)
+    print("recorded: " + line[2:])
+
+
+def cmd_state(a):
+    d = load(a.dir)
+    tv, ts = resolve("test", d.get("project") or "", d, a.data, a.config)
+    cv, cs = resolve("conformance", d.get("project") or "", d, a.data, a.config)
+    r, c = d.get("test_review") or {}, d.get("conformance") or {}
+    cstate = "working" if os.path.exists(os.path.join(a.dir, "conformance.working")) else "none" if not c.get("head") else \
+        "unreviewed" if c.get("status") == "unreviewed" else "reviewed"
+    print(json.dumps({
+        "testReview": {"effective": tv, "source": ts, "state": test_state(a.dir, d), "reason": r.get("reason"), "reviewer": r.get("reviewer"),
+                       "at": r.get("at"), "passes": r.get("passes", 0), "cap": CAP_TEST_PASSES},
+        "conformance": {"effective": cv, "source": cs, "state": cstate, "reason": c.get("reason"), "head": c.get("head"), "reviewer": c.get("reviewer"),
+                        "at": c.get("at"), "reviews": c.get("reviews", 0), "cap": CAP_CONF_REVIEWS,
+                        "openHigh": sorted(i for i, it in (c.get("items") or {}).items() if is_open_high(it)),
+                        "items": len(c.get("items") or {}), "asBuilt": d.get("as_built") or {}},
+    }))
+
+
+def cmd_cap_text(a):
+    d = load(a.dir)
+    if a.kind == "test":
+        r = d.get("test_review") or {}
+        print("The test review has run %d time(s), its limit. The summary under Tests built shows what it found." % r.get("passes", 0))
+        return
+    c = d.get("conformance") or {}
+    highs = sorted(i for i, it in (c.get("items") or {}).items() if is_open_high(it))
+    print("The conformance review has run %d time(s), its limit, and these approved items are still open: %s. Accept them as built, allow one more round of fixes, or stop here." % (c.get("reviews", 0), ", ".join(highs) or "none"))
+
+
+def main():
+    p = argparse.ArgumentParser(prog="fm-spec-review.py")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    def add(name, fn, *args, **opts):
+        s = sub.add_parser(name)
+        s.add_argument("dir")
+        for x in args:
+            s.add_argument(x)
+        for k, v in opts.items():
+            s.add_argument("--" + k.replace("_", "-"), **v)
+        s.set_defaults(fn=fn)
+        return s
+
+    def cmd_resolve(a):
+        d = load(a.dir) if os.path.isfile(os.path.join(a.dir, "spec.json")) else {}
+        d = {k: v for k, v in d.items() if k in ("project", KINDS[a.kind][0])} if d else {}
+        if a.project:
+            d["project"] = a.project
+        v, src = resolve(a.kind, d.get("project") or "", d, a.data, a.config)
+        print("%s-review: %s (%s)" % (a.kind, v, src))
+
+    add("resolve", cmd_resolve, "kind", "project", "data", "config")
+    add("state", cmd_state, "data", "config")
+    def cmd_test_state(a):
+        d = load(a.dir)
+        r = d.get("test_review") or {}
+        spare = r.get("granted", 0) - r.get("granted_used", 0) > 0
+        print(test_state(a.dir, d), "capped" if r.get("passes", 0) >= CAP_TEST_PASSES and not spare else "open")
+
+    add("test-state", cmd_test_state)
+    add("record", cmd_record, "kind", reviewer=dict(required=True), session=dict(), builder_session=dict(), head=dict(), since=dict(), file=dict(), unavailable=dict())
+    add("revise", cmd_revise)
+    add("close-window", cmd_close_window)
+    add("session", cmd_session, "id")
+    add("grant", cmd_grant, "kind")
+    add("verify", cmd_verify, "data", "config", head=dict(default=""), repo=dict(), if_spec=dict(action="store_true"))
+    add("as-built", cmd_as_built, "item", "state", note=dict(required=True), issue=dict())
+    add("cap-text", cmd_cap_text, "kind")
+    a = p.parse_args()
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()
