@@ -177,7 +177,7 @@ def changed(decl, repo, sd):
     out = []
     for rel in sorted(covers | now):
         b = git(repo, "rev-parse", "--verify", "-q", "HEAD:" + rel)
-        if rel not in covers or b.returncode or b.stdout.strip() != t["files"].get(rel):
+        if rel not in covers or b.returncode or b.stdout.strip() != t["files"].get(rel) or git(repo, "diff", "--quiet", "HEAD", "--", rel).returncode:
             out.append(rel)
     return out
 

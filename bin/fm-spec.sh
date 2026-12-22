@@ -289,7 +289,7 @@ tool_decl() { printf '%s/spec-tools/%s.json\n' "$CONFIG" "$1"; }
 tool_run() {
   local c=$1
   shift
-  [ -n "$TOOL_REPO" ] || TOOL_REPO=$(sed -n 's/^worktree=//p' "${FM_STATE_OVERRIDE:-$FM_HOME/state}/$id.meta" 2>/dev/null | tail -1)
+  [ -n "$TOOL_REPO" ] || TOOL_REPO=$(sed -n 's/^worktree=//p' "${FM_STATE_OVERRIDE:-$FM_HOME/state}/$id.meta" 2>/dev/null | tail -1 || true)
   [ -n "$TOOL_REPO" ] && [ -d "$TOOL_REPO" ] || die "no recorded worktree for $id, so the tool's files cannot be read (pass --repo <the worker's copy>)"
   python3 "$SPEC_TOOL_PY" "$c" "$(tool_decl "$(tool_name)")" "$TOOL_REPO" "$dir" "$@"
 }
