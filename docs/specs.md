@@ -215,7 +215,7 @@ GitHub is the only forge supported.
   A project's registry entry overrides it with a `specs=owner/repo` token, or `specs=none` to keep that project's specs local; `bin/fm-spec.sh repo [project]` prints the repository that applies, and nothing when the spec stays local.
   Nothing is built in: an unset setting is today's local-only behaviour, and a malformed value is refused with a message naming where it was set.
 - **Publish.** `fm-spec.sh publish <task-id>` pushes the spec folder to `<project>/<task-id>/` on the branch `spec/<task-id>` of that repository and opens a pull request with `gh`, or updates the one already open with one commit per change.
-  It publishes `spec.md`, `testing.md`, `test-report.md`, `test-review.md`, `diagrams.json`, an external spec tool's `tool/` files, each drawing's `.excalidraw` and a rendered `.svg` so GitHub shows the picture, and never `spec.json`.
+  It publishes `spec.md`, `testing.md`, `test-report.md`, `test-review.md` (only while it matches the recorded tests), `diagrams.json`, an external spec tool's `tool/` files, each drawing's `.excalidraw` and a rendered `.svg` so GitHub shows the picture, and never `spec.json`.
   The review (repository, branch, number, URL) is recorded in `spec.json`, and the pull request is registered with `fm-contributions.sh track` so its comments and its merge reach Quartermaster like other pull request activity.
   The local copy stays authoritative: edits made on GitHub are not read back into the local files.
   A spec can opt out: `fm-spec.sh draft --local` or `fm-spec.sh local <task-id> on` keeps it local, and the deck's New spec page offers Keep this spec local whenever the project has a repository.
