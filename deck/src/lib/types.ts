@@ -333,6 +333,7 @@ export interface SpecConformance extends ReviewSwitch {
 export interface SpecItem extends SpecSummary {
   review: SpecReview | null; // null: this spec stays local
   testReview: SpecTestReview | null; // null: the review state could not be read
+  reviewError: string | null; // why it could not be read
   conformance: SpecConformance | null;
   critique: SpecCritique;
   files: { spec: { content: string; hash: string }; testing: { content: string; hash: string } };

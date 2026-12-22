@@ -720,9 +720,13 @@ fm_dod_accept_ship_done() {  # <kind> <mode> <worktree> <project> <line> [<state
   local kind=$1 mode=$2 wt=$3 project=$4 line=$5 state=${6:-} id=${7:-} meta=${8:-} url sha gerrit head
   fm_dod_should_gate_ship_done "$kind" "$mode" "$line" || return 0
   fm_dod_approved_tests_intact "$id" "$wt" || return 1
-  head=$(fm_dod_meta_value "$meta" pr_head)
-  [ -n "$head" ] || head=$(git -C "$wt" rev-parse --verify HEAD 2>/dev/null || true)
-  fm_dod_conformance_ok "$id" "$head" "$wt" || return 1
+  if ! fm_dod_conformance_ok "$id" "" >/dev/null; then
+    url=$(fm_dod_pr_url_from_done_note "$(status_line_note "$line")") || url=$(fm_dod_meta_value "$meta" pr)
+    head=
+    [ -z "$url" ] || head=$(fm_run_timed 10 gh pr view "$url" --json headRefOid -q .headRefOid 2>/dev/null) || head=
+    fm_pr_head_valid "$head" || head=$(git -C "$wt" rev-parse --verify HEAD 2>/dev/null || true)
+    fm_dod_conformance_ok "$id" "$head" "$wt" || return 1
+  fi
   if url=$(fm_dod_pr_url_from_done_note "$(status_line_note "$line")") \
     && fm_dod_recorded_pr_on_forge "$state" "$id" "$meta" "$mode" "$url"; then
     return 0

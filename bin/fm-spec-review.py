@@ -15,6 +15,7 @@ Usage (all take the spec directory first; failures print "fm-spec: <reason>" and
   close-window <dir>                                 the tests hold opened: later revisions are the owner's
   session <dir> <id>                                 remember the builder's session id
   grant <dir> <kind>                                 the owner grants one more round
+  cap-choice <dir> <kind> accept|stop                the owner's other two answers at a cap
   verify <dir> <data> <config> --head H [--repo R] [--if-spec]
   as-built <dir> <item> accepted|deferred --note N [--issue URL]
   cap-text <dir> <kind>                              plain words for the cap-reached decision
@@ -28,10 +29,10 @@ import re
 import subprocess
 import sys
 
-CAP_TEST_PASSES = int(os.environ.get("FM_CAP_TEST_PASSES", "2"))
-CAP_TEST_REVISIONS = int(os.environ.get("FM_CAP_TEST_REVISIONS", "1"))
-CAP_CONF_REVIEWS = int(os.environ.get("FM_CAP_CONF_REVIEWS", "3"))
-CAP_CONF_FIXES = int(os.environ.get("FM_CAP_CONF_FIXES", "2"))
+CAP_TEST_PASSES = 2
+CAP_TEST_REVISIONS = 1
+CAP_CONF_REVIEWS = 3
+CAP_CONF_FIXES = 2
 
 KINDS = {  # kind: (spec.json key, registry token, home config file, built-in default)
     "test": ("test_switch", "test-review", "test-review", "on"),
@@ -139,11 +140,8 @@ def rows(path):
 
 
 def take(r, used, cap, what, kind, task):
-    """Use one counted round, or one the owner granted; refuse past the cap."""
-    if used < cap:
-        return
-    if r.get("granted", 0) - r.get("granted_used", 0) > 0:
-        r["granted_used"] = r.get("granted_used", 0) + 1
+    """Refuse past the cap; each round the owner granted raises every cap of this kind by one."""
+    if used < cap + r.get("granted", 0):
         return
     die("%s cap reached (%d): nothing runs again; put the remaining findings to the owner with: fm-spec.sh request %s --review-cap %s" % (what, cap, task, kind))
 
@@ -170,12 +168,18 @@ def cmd_record(a):
         record_conformance(a, d, task)
 
 
+def require_ac(dirp):
+    if not ac_ids(dirp):
+        die("no acceptance criteria can be read: spec.md needs bullets under '## Acceptance criteria'")
+
+
 def record_test(a, d, task):
     if a.file and not (d.get("tests") or {}).get("files"):
         die("no tests are recorded for %s: there is nothing to review" % task)
     r = d.get("test_review") or {}
     take(r, r.get("passes", 0), CAP_TEST_PASSES, "test review", "test", task)
     if a.file:
+        require_ac(a.dir)
         have = {c[0] for c in rows(a.file)}
         missing = [i for i in ac_ids(a.dir) if i not in have]
         if missing:
@@ -187,6 +191,7 @@ def record_test(a, d, task):
         out.write(text if text.endswith("\n") else text + "\n")
     r.update(passes=r.get("passes", 0) + 1, at=now(), rev=tests_rev(d), reviewer=a.reviewer, window=True,
              status="unreviewed" if a.unavailable else "reviewed", reason=a.unavailable or None)
+    r.pop("owner_choice", None)
     d["test_review"] = r
     save(a.dir, d)
     try:
@@ -203,6 +208,7 @@ def record_conformance(a, d, task):
     take(c, c.get("reviews", 0), CAP_CONF_REVIEWS, "conformance review", "conformance", task)
     if a.since:
         take(c, c.get("fix_rounds", 0), CAP_CONF_FIXES, "conformance fix round", "conformance", task)
+    require_ac(a.dir)
     items = {}
     if a.file:
         for cells in rows(a.file):
@@ -213,18 +219,22 @@ def record_conformance(a, d, task):
                 die("verdict for %s must be one of: %s (not %s)" % (iid, ", ".join(VERDICTS), cells[1]))
             if verdict == "not verifiable here" and iid.startswith("AC"):
                 sev = "high"
-            items[iid] = {"verdict": verdict, "severity": sev, "files": [f.strip() for f in cells[3].split(",") if f.strip()], "evidence": cells[4]}
-        if not a.since:
-            missing = [i for i in ac_ids(a.dir) + mockup_ids(a.dir) if i not in items]
-            if missing:
-                die("the conformance review is an incomplete inventory: no row for %s" % ", ".join(missing))
+            files = [re.sub(r"^(\./)+|:\d+(-\d+)?$", "", f.strip().strip("`")) for f in cells[3].split(",")]
+            items[iid] = {"verdict": verdict, "severity": sev, "files": [f for f in files if f], "evidence": cells[4]}
+        if a.since:
+            items = {**c.get("items", {}), **items}
+        missing = [i for i in ac_ids(a.dir) + mockup_ids(a.dir) if i not in items]
+        if missing:
+            die("the conformance review is an incomplete inventory: no row for %s" % ", ".join(missing))
         text = open(a.file).read()
     else:
         for i in ac_ids(a.dir) + mockup_ids(a.dir):
             items[i] = {"verdict": "not verifiable here", "severity": "high", "files": [], "evidence": "the review could not run: %s" % a.unavailable}
         text = "Not reviewed: %s\nEvery item counts as not verifiable here.\n" % a.unavailable
-    if a.since:
-        items = {**c.get("items", {}), **items}
+    for iid, rec in d.get("as_built", {}).items():
+        if iid in items:
+            items[iid]["resolved"] = rec["state"]
+    c.pop("owner_choice", None)
     with open(os.path.join(a.dir, "conformance-review.md"), "w") as out:
         out.write(text if text.endswith("\n") else text + "\n")
     c.update(reviews=c.get("reviews", 0) + 1, fix_rounds=c.get("fix_rounds", 0) + (1 if a.since else 0), head=a.head,
@@ -271,9 +281,30 @@ def cmd_grant(a):
     key = "test_review" if a.kind == "test" else "conformance"
     r = d.get(key) or {}
     r["granted"] = r.get("granted", 0) + 1
+    r.pop("owner_choice", None)
     d[key] = r
     save(a.dir, d)
     print("granted one more %s round (counted separately)" % a.kind)
+
+
+def cmd_cap_choice(a):
+    d = load(a.dir)
+    key = "test_review" if a.kind == "test" else "conformance"
+    r = d.get(key) or {}
+    r["owner_choice"] = {"choice": a.choice, "at": now()}
+    if a.kind == "test":
+        r["window"] = False
+    elif a.choice == "accept":
+        for iid, it in sorted(r.get("items", {}).items()):
+            if it.get("verdict") not in CLOSED and not it.get("resolved"):
+                record_difference(a.dir, d, iid, "accepted", "accepted as it stands at the review limit (%s)" % it["verdict"])
+    d[key] = r
+    save(a.dir, d)
+    print("recorded: the owner chose to %s at the %s review limit" % ("stop the reviews" if a.choice == "stop" else "accept the findings as they stand", a.kind))
+
+
+def is_file_at(repo, rev, path):
+    return subprocess.run(["git", "-C", repo, "cat-file", "-t", "%s:%s" % (rev, path)], capture_output=True, text=True).stdout.strip() == "blob"
 
 
 def changed_files(repo, old, new):
@@ -296,6 +327,9 @@ def cmd_verify(a):
         print("ok: the conformance review is off (%s)" % src)
         return
     c = d.get("conformance") or {}
+    if c.get("owner_choice"):
+        print("ok: at the review limit the owner chose to %s" % c["owner_choice"]["choice"])
+        return
     if not c.get("head"):
         die("the conformance review is on (%s) but none is recorded: dispatch the conformance reviewer (spec-phase skill) for head %s" % (src, a.head or "unknown"))
     stale = set()
@@ -303,7 +337,8 @@ def cmd_verify(a):
         changed = changed_files(a.repo, c["head"], a.head) if a.repo and a.head else None
         if changed is None:
             die("the conformance review read head %s, not %s: re-review the new head" % (c["head"], a.head or "unknown"))
-        stale = {i for i, it in c.get("items", {}).items() if not it.get("files") or set(it["files"]) & changed}
+        stale = {i for i, it in c.get("items", {}).items()
+                 if not it.get("files") or set(it["files"]) & changed or not all(is_file_at(a.repo, c["head"], f) for f in it["files"])}
     problems = ["%s (files changed since the review)" % i for i in sorted(stale)]
     problems += ["%s (%s)" % (i, it["verdict"]) for i, it in sorted(c.get("items", {}).items()) if i not in stale and is_open_high(it)]
     if problems:
@@ -311,19 +346,24 @@ def cmd_verify(a):
     print("ok: conformance review clean at %s" % a.head)
 
 
+def record_difference(dirp, d, item, state, note, issue=None):
+    path = os.path.join(dirp, "as-built.md")
+    line = "- %s: %s - %s%s" % (item, state, " ".join(note.split()), " (%s)" % issue if issue else "")
+    kept = [l for l in read(path).splitlines() if l.startswith("- ") and not l.startswith("- %s: " % item)]
+    with open(path, "w") as out:
+        out.write("# As built\n\nDifferences from the approved spec, and what the owner decided.\n\n" + "\n".join(kept + [line]) + "\n")
+    it = (d.get("conformance") or {}).get("items", {}).get(item)
+    if it is not None:
+        it["resolved"] = state
+    d.setdefault("as_built", {})[item] = {"state": state, "note": note, "issue": issue, "at": now()}
+    return line
+
+
 def cmd_as_built(a):
     d = load(a.dir)
     if a.state == "deferred" and not (a.issue or "").startswith("https://"):
         die("a deferral needs --issue <https url of the issue that tracks it>")
-    path = os.path.join(a.dir, "as-built.md")
-    line = "- %s: %s - %s%s" % (a.item, a.state, a.note, " (%s)" % a.issue if a.issue else "")
-    kept = [l for l in read(path).splitlines() if l.strip() and not l.startswith("- %s: " % a.item) and not l.startswith("#")]
-    with open(path, "w") as out:
-        out.write("# As built\n\nDifferences from the approved spec, and what the owner decided.\n\n" + "\n".join(kept + [line]) + "\n")
-    it = (d.get("conformance") or {}).get("items", {}).get(a.item)
-    if it is not None:
-        it["resolved"] = a.state
-    d.setdefault("as_built", {})[a.item] = {"state": a.state, "note": a.note, "issue": a.issue, "at": now()}
+    line = record_difference(a.dir, d, a.item, a.state, a.note, a.issue)
     save(a.dir, d)
     print("recorded: " + line[2:])
 
@@ -383,8 +423,8 @@ def main():
     def cmd_test_state(a):
         d = load(a.dir)
         r = d.get("test_review") or {}
-        spare = r.get("granted", 0) - r.get("granted_used", 0) > 0
-        print(test_state(a.dir, d), "capped" if r.get("passes", 0) >= CAP_TEST_PASSES and not spare else "open")
+        capped = r.get("owner_choice") or r.get("passes", 0) >= CAP_TEST_PASSES + r.get("granted", 0)
+        print(test_state(a.dir, d), "capped" if capped else "open")
 
     add("test-state", cmd_test_state)
     add("record", cmd_record, "kind", reviewer=dict(required=True), session=dict(), builder_session=dict(), head=dict(), since=dict(), file=dict(), unavailable=dict())
@@ -392,6 +432,7 @@ def main():
     add("close-window", cmd_close_window)
     add("session", cmd_session, "id")
     add("grant", cmd_grant, "kind")
+    add("cap-choice", cmd_cap_choice, "kind", "choice")
     add("verify", cmd_verify, "data", "config", head=dict(default=""), repo=dict(), if_spec=dict(action="store_true"))
     add("as-built", cmd_as_built, "item", "state", note=dict(required=True), issue=dict())
     add("cap-text", cmd_cap_text, "kind")
