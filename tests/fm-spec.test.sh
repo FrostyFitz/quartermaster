@@ -438,7 +438,10 @@ cat >"$STUB2" <<'EOF2'
 #!/usr/bin/env bash
 case "$1" in
   open) [ -e "$HOLD_STATE/$2" ] ;;
-  answers) IFS= read -r line; printf '%s\n' "$line" >>"$ANSWER_LOG"; id=${line%%$'\t'*}; rm -f "$HOLD_STATE/$id"; printf 'closed: %s\n' "$id" ;;
+  answers) IFS= read -r line; printf '%s\n' "$line" >>"$ANSWER_LOG"; id=${line%%$'\t'*}; if [ -e "$HOLD_STATE/refuse" ]; then printf 'skipped: %s (refused)\n' "$id"; exit 1; fi
+    rm -f "$HOLD_STATE/$id"; printf 'closed: %s\n' "$id"
+    # The real recorder writes its summary after this line, so a reader that stops at the match breaks its pipe.
+    sleep 0.2; printf 'answers: closed=1 skipped=0\n' ;;
 esac
 EOF2
 chmod +x "$STUB2"
@@ -536,6 +539,11 @@ msg=$(pspec settle pub-task 2>&1) || fail "settle failed on a closed PR"
 [ ! -s "$ANSWER_LOG" ] || fail "settle approved a PR closed without merging"
 case "$msg" in *"not an approval"*) ;; *) fail "settle does not say a closed PR is not an approval: $msg" ;; esac
 printf 'MERGED\n' >"$GH_DIR/state"
+: >"$HOLD_STATE/refuse"
+msg=$(pspec settle pub-task 2>&1) && fail "settle succeeded though the recorder skipped the approval"
+case "$msg" in *"could not be recorded"*) ;; *) fail "settle does not say the approval could not be recorded: $msg" ;; esac
+rm -f "$HOLD_STATE/refuse"
+: >"$ANSWER_LOG"
 pspec settle pub-task >/dev/null 2>&1 || fail "settle failed on a merged PR"
 [ "$(grep -c '^pub-task-spec-approval' "$ANSWER_LOG")" = 1 ] || fail "settle did not close the hold exactly once: $(cat "$ANSWER_LOG")"
 [ ! -e "$HOLD_STATE/pub-task-spec-approval" ] || fail "the spec-approval hold is still open after the merge"

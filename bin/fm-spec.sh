@@ -481,8 +481,10 @@ settle() {
   "$HOLD" open "$hold" >/dev/null 2>&1 || { echo "the spec PR is merged; no approval of $id is open, so nothing to close"; return 0; }
   next="Start the implementation."
   [ "$(testing_state)" = na ] || next="Write, record and publish only the unit tests; do not implement yet."
-  printf '%s\t%s\t%s\tdone\n' "$hold" "Spec approved: the spec PR was merged. $next" "Approve spec" \
-    | "$HOLD" answers --any-origin --source "the merged spec PR for $id" | grep -q "closed: $hold" \
+  # Read the recorder's whole output before matching: it writes a summary after the `closed:` line.
+  local out
+  { out=$(printf '%s\t%s\t%s\tdone\n' "$hold" "Spec approved: the spec PR was merged. $next" "Approve spec" \
+    | "$HOLD" answers --any-origin --source "the merged spec PR for $id") && grep -q "closed: $hold" <<<"$out"; } \
     || die "the spec PR is merged, but the approval $hold could not be recorded"
   echo "approved: $hold"
 }
