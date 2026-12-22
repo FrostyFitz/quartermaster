@@ -170,6 +170,10 @@ grep -q 'issues/9' "$DIR/as-built.md" || fail "as-built.md lacks the deferral li
 spec verify-conformance rv --head H3 >/dev/null || fail "a deferred High still blocks"
 pass "as-built records accepted and deferred differences and clears the High"
 
+msg=$(spec as-built rv 2>&1) && fail "as-built with no item succeeded"
+case "$msg" in *"usage: fm-spec.sh as-built <task-id> <item>"*) ;; *) fail "as-built with no item prints no usage line: $msg" ;; esac
+pass "as-built with a missing item prints its usage line"
+
 spec conformance rv off >/dev/null
 spec verify-conformance rv --head NOPE >/dev/null || fail "with conformance off the verdict must not matter"
 pass "conformance off changes nothing"
