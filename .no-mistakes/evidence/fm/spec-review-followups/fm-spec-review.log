@@ -1,0 +1,10 @@
+ok - reviews resolve per spec, project, home, then default; malformed values name their source
+ok - request --tests refuses until the test review is recorded, and says so while it runs
+ok - review refuses the builder, an incomplete inventory and a pass over the cap; grant counts separately
+ok - a stale test review is marked out of date and an unavailable one is 'not reviewed', never a pass
+ok - only one builder revision follows a test review
+ok - conformance: verdict bound to the head, open Highs block, 'not verifiable here' is High, cap holds a decision
+ok - as-built records accepted and deferred differences and clears the High
+ok - as-built with a missing item prints its usage line
+ok - conformance off changes nothing
+FM_TEST_COMPLETE

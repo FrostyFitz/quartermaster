@@ -1,0 +1,19 @@
+[base] $ fm-spec.sh as-built sso-login
+bin/fm-spec.sh: line 961: 1: parameter null or not set
+exit=1
+[fixed] $ fm-spec.sh as-built sso-login
+bin/fm-spec.sh: line 961: 1: usage: fm-spec.sh as-built <task-id> <item> accepted|deferred --note <text> [--issue <url>]
+exit=1
+[base] $ fm-spec.sh as-built sso-login AC1
+bin/fm-spec.sh: line 961: 2: usage: fm-spec.sh as-built <task-id> <item> accepted|deferred --note <text> [--issue <url>]
+exit=1
+[fixed] $ fm-spec.sh as-built sso-login AC1
+bin/fm-spec.sh: line 961: 2: usage: fm-spec.sh as-built <task-id> <item> accepted|deferred --note <text> [--issue <url>]
+exit=1
+[base] $ fm-spec.sh as-built sso-login ''
+bin/fm-spec.sh: line 961: 1: parameter null or not set
+exit=1
+[fixed] $ fm-spec.sh as-built sso-login ''
+bin/fm-spec.sh: line 961: 1: usage: fm-spec.sh as-built <task-id> <item> accepted|deferred --note <text> [--issue <url>]
+exit=1
+ls: cannot access '<home>/data/sso-login/spec/as-built.md': No such file or directory

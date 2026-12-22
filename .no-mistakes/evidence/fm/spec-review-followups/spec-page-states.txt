@@ -1,0 +1,46 @@
+--- 1-handwritten [base] API testReview: {"state":"ready","summary":"Summary: HAND WRITTEN, never recorded. Everything is covered.","full":"Summary: HAND WRITTEN, never recorded. Everything is covered.\n\n| ID | verdict |\n|---|---|\n| AC1 | covered |\n"}
+Tests built
+The worker wrote these first. Once you approve them they are locked: the worker may not change one without asking you.
+Independent test review
+
+Summary: HAND WRITTEN, never recorded. Everything is covered.
+
+Criterion-by-criterion review
+Worker report
+--- 1-handwritten [fixed] API testReview: {"state":"none","summary":"","full":""}
+Tests built
+The worker wrote these first. Once you approve them they are locked: the worker may not change one without asking you.
+Worker report
+Tests
+a.test proves the redirect
+Recorded test files
+a.test
+marked: the test-review reviewer is working
+--- 2-handwritten-while-reviewer-working [fixed] API testReview: {"state":"working","summary":"","full":""}
+Tests built
+The worker wrote these first. Once you approve them they are locked: the worker may not change one without asking you.
+Worker report
+Tests
+a.test proves the redirect
+Recorded test files
+a.test
+recorded test review pass 1 (reviewed)
+--- 3-recorded [fixed] API testReview: {"state":"ready","summary":"Summary: AC1 is covered by a.test (recorded review).","full":"Summary: AC1 is covered by a.test (recorded review).\n\n| ID | verdict |\n|---|---|\n| AC1 | covered |\n"}
+Tests built
+The worker wrote these first. Once you approve them they are locked: the worker may not change one without asking you.
+Independent test review
+
+Summary: AC1 is covered by a.test (recorded review).
+
+Criterion-by-criterion review
+Worker report
+recorded 1 test file(s)
+--- 4-stale [fixed] API testReview: {"state":"stale","summary":"","full":""}
+Tests built
+The worker wrote these first. Once you approve them they are locked: the worker may not change one without asking you.
+The tests changed after the review, so its findings are out of date. The reviewer has to look again.
+Worker report
+Tests
+a.test proves the redirect
+Recorded test files
+a.test
