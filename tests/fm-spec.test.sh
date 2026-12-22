@@ -728,3 +728,15 @@ spec adopt tool-task --repo "$PROJ" >/dev/null
 out=$(PATH="$SPECS_STUB:$PATH" spec publish tool-task 2>&1) || fail "publish failed for a tool spec: $out"
 git -C "$BARE" show spec/tool-task:toolproj/tool-task/tool/feat/spec.md >/dev/null 2>&1 || fail "publish did not put the covered file under <project>/<task-id>/tool/"
 pass "fm-spec.sh publish copies the covered files under <project>/<task-id>/tool/"
+printf '# Feature\n\n**Acceptance Scenarios**:\n\n1. It works\n' >"$PROJ/feat/spec.md"
+git -C "$PROJ" commit -qam criteria
+spec adopt tool-task --repo "$PROJ" >/dev/null || fail "adopt refused the spec with criteria"
+printf '| AC1 | met | low | feat/spec.md | ok |\n' >"$TDIR/report.md"
+spec conformance tool-task on >/dev/null
+spec review tool-task conformance --reviewer other --head aaa --file "$TDIR/report.md" >/dev/null || fail "a tool spec's conformance review was not recorded"
+spec verify-conformance tool-task --head aaa >/dev/null || fail "a reviewed tool spec did not pass"
+spec cap-choice tool-task conformance stop >/dev/null
+spec verify-conformance tool-task --head aaa >/dev/null || fail "the cap choice did not hold at its own head"
+spec verify-conformance tool-task --head bbb >/dev/null 2>&1 && fail "the cap choice covered a later head"
+spec conformance tool-task off >/dev/null
+pass "a tool spec is reviewed against its adopted files' criteria, and a cap choice holds only at its head"

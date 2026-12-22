@@ -8,8 +8,8 @@ description: Agent-only procedure for the read-only reviewer dispatched to check
 You are an independent reader.
 You change nothing except the one report file you are told to write, and you are never the worker that wrote the tests.
 
-1. Read `spec.md`, `testing.md`, `test-report.md`, the drawings and the recorded test files (`spec.json` lists them).
-2. Number the acceptance criteria `AC1`, `AC2`, and so on in the order of the bullets under `## Acceptance criteria`; list every mockup too.
+1. Read `spec.md` (with an external spec tool, the covered files under `tool/` instead), `testing.md`, `test-report.md`, the drawings and the recorded test files (`spec.json` lists them).
+2. Number the acceptance criteria `AC1`, `AC2`, and so on in the order of the bullets under `## Acceptance criteria` (in a tool spec, under each Acceptance criteria or Acceptance scenarios heading or bold label, covered files in path order); list every mockup too.
 3. For each criterion and mockup, find a test that would fail if the behavior were missing, and say which.
    A test that cannot fail, asserts source bytes, or only restates the implementation does not count.
    Run each test and confirm it fails now, for the right reason (the behavior is missing, not a typo or setup error).

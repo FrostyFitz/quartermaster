@@ -120,7 +120,7 @@
 # Hard caps are constants in bin/fm-spec-review.py, enforced by `review` and `tests`: test
 # passes 2, builder revisions after a test review 1, conformance reviews 3, fix rounds after one 2; at a
 # cap `request --review-cap <kind>` holds one decision for the owner; `grant` records a round they allow, and
-# `cap-choice` records their other two answers (accept as they stand, stop), either of which lets the work go on.
+# `cap-choice` records their other two answers (accept as they stand, stop), either of which lets the work go on; for conformance that holds only at the reviewed head.
 # A reviewer must not be the builder (same task id, or same session id where one is known). as-built records
 # the differences the owner accepted or deferred in as-built.md and spec.json.
 #
@@ -584,6 +584,7 @@ print("The owner set an external spec tool for this project. Run these steps in 
 for s in d["skills"]:
     print("- `%s`: run `%s`%s%s" % (s["id"], s["run"], " when " + s["when"] if s.get("when") else "", " (leaves %s)" % s["produces"] if s.get("produces") else ""))
 print("\nThe owner's draft is input to the tool: give it `spec.md` beside this file, and `description.md` when there is one.")
+print("\nThe spec reviews number acceptance criteria from the tool's files: give its spec an `Acceptance criteria` section with one bullet each.")
 print("\nThen commit the tool's files and run `fm-spec.sh adopt <task-id>`; `fm-spec.sh check` runs the declared checks before you ask for approval.")
 print("The tool may ask its human partner questions or for sign-off: send each question through `needs-decision`, and treat the tool's own sign-off as replaced by the owner's approval in the deck, never duplicated.")
 print("The unit-testing section (`testing.md`), the issue, the tests-first steps and the owner's approval hold work exactly as without a tool; the tool's task list is an input to `testing.md`.")

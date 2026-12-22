@@ -114,10 +114,18 @@ def test_state(dirp, d):
     return "unreviewed" if r.get("status") == "unreviewed" else "ready"
 
 
+TOOL_AC = re.compile(r"^(?:(#{1,6})\s+Acceptance (?:criteria|scenarios)[^\n]*\n(.*?)(?=^(?!\1#)#{1,6}\s|\Z)"
+                     r"|\*\*Acceptance (?:criteria|scenarios)[^\n]*\n(.*?)(?=^#{1,6}\s|^\*\*|\Z))", re.M | re.S | re.I)
+
+
 def ac_ids(dirp):
-    text = read(os.path.join(dirp, "spec.md"))
-    m = re.search(r"^##\s+Acceptance criteria[^\n]*\n(.*?)(?=^##\s|\Z)", text, re.M | re.S)
-    n = len(re.findall(r"^\s{0,3}(?:[-*]|\d+[.)])\s+\S", m.group(1), re.M)) if m else 0
+    covers = (load(dirp).get("tool") or {}).get("covers")
+    if covers:
+        body = "\n".join(m.group(2) or m.group(3) or "" for f in covers for m in TOOL_AC.finditer(read(os.path.join(dirp, "tool", f))))
+    else:
+        m = re.search(r"^##\s+Acceptance criteria[^\n]*\n(.*?)(?=^##\s|\Z)", read(os.path.join(dirp, "spec.md")), re.M | re.S)
+        body = m.group(1) if m else ""
+    n = len(re.findall(r"^\s{0,3}(?:[-*]|\d+[.)])\s+\S", body, re.M))
     return ["AC%d" % i for i in range(1, n + 1)]
 
 
@@ -170,7 +178,7 @@ def cmd_record(a):
 
 def require_ac(dirp):
     if not ac_ids(dirp):
-        die("no acceptance criteria can be read: spec.md needs bullets under '## Acceptance criteria'")
+        die("no acceptance criteria can be read: spec.md (with a spec tool, its adopted files) needs bullets under '## Acceptance criteria'")
 
 
 def record_test(a, d, task):
@@ -303,7 +311,7 @@ def cmd_cap_choice(a):
     d = load(a.dir)
     key = "test_review" if a.kind == "test" else "conformance"
     r = d.get(key) or {}
-    r["owner_choice"] = {"choice": a.choice, "at": now()}
+    r["owner_choice"] = {"choice": a.choice, "at": now(), "head": r.get("head")}
     if a.kind == "test":
         r["window"] = False
     elif a.choice == "accept":
@@ -350,7 +358,7 @@ def cmd_verify(a):
         print("ok: the conformance review is off (%s)" % src)
         return
     c = d.get("conformance") or {}
-    if c.get("owner_choice"):
+    if c.get("owner_choice") and c["owner_choice"].get("head") == a.head:
         print("ok: at the review limit the owner chose to %s" % c["owner_choice"]["choice"])
         return
     if not c.get("head"):

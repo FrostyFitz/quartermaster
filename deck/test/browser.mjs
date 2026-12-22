@@ -67,7 +67,6 @@ export async function browser() {
     },
     // Emulates a phone-sized (touch) or desktop-sized screen; call before go().
     viewport: (width, height, mobile) => page('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile }),
-    shot: async () => Buffer.from((await page('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true })).data, 'base64'),
     mouse: (type, x, y) => page('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 }),
     close: () => {
       ws.close();

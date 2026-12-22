@@ -110,6 +110,7 @@ Neither is the worker marking its own work, and neither approves anything for th
 
 - **Test review** (on by default when the spec has unit tests).
   Before the owner is asked to approve the tests, a read-only reviewer on a different model checks that every acceptance criterion in `spec.md` (bullets under `## Acceptance criteria`, numbered `AC1`, `AC2`, and so on) and every mockup has a test that would fail without it.
+  With an external spec tool the criteria are read from the adopted covered files instead: bullets under any Acceptance criteria or Acceptance scenarios heading or bold label, in path order.
   It writes `test-review.md`: a short summary first, then one `| ID | ... |` row per criterion and mockup.
   The summary shows at the top of Tests built, with the worker report beneath it; Approve tests covers the review, so a review or a test change after the owner looked changes the revision they approve.
   `fm-spec.sh request --tests` waits for it (exit 4 says what to do), and tests changed after a review make it stale.
@@ -133,7 +134,7 @@ Switching a review on is the owner's advance request for that separate review, s
 
 Hard caps stop loops: two test-review passes, one builder revision after a test review, three conformance reviews, two fix rounds after one.
 At a cap `fm-spec.sh request <id> --review-cap test|conformance` holds one decision (accept as they stand, one more round, stop); `fm-spec.sh grant <id> test|conformance` records a round the owner allowed, counted separately.
-`fm-spec.sh cap-choice <id> test|conformance accept|stop` records the other two answers: accept writes each open conformance finding into `as-built.md` as accepted, stop ends the reviews for the task, and after either `verify-conformance` passes.
+`fm-spec.sh cap-choice <id> test|conformance accept|stop` records the other two answers: accept writes each open conformance finding into `as-built.md` as accepted, stop ends the reviews for the task, and after either `verify-conformance` passes at the head the last review read; a later head reopens the choice, so only verdicts for unchanged files still hold.
 A reviewer must not be the builder: the same task id or the same session id is refused.
 `bin/fm-spec-review.py` owns the rules; the `spec-test-review` and `spec-conformance-review` skills are what the reviewers follow, and the `spec-phase` skill is what Quartermaster follows to dispatch them.
 
