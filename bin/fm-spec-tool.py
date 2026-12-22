@@ -67,17 +67,13 @@ def folder(d, repo):
     out = r.stdout.strip().splitlines()
     if r.returncode or not out:
         die("the declared locate command printed no folder: %s" % (r.stderr.strip() or d["locate"]))
-    return out[-1].strip().strip("/")
+    return out[-1].strip().rstrip("/")
 
 
 def match(repo, fol, patterns):
     found = []
     for p in patterns:
-        hit = []
-        for base in ([fol] if fol else []) + [""]:
-            hit += [os.path.relpath(x, repo) for x in glob.glob(os.path.join(repo, base, p), recursive=True) if os.path.isfile(x)]
-            if hit:
-                break
+        hit = [os.path.relpath(x, repo) for x in glob.glob(os.path.join(repo, fol, p), recursive=True) if os.path.isfile(x)]
         found.append((p, sorted(set(hit))))
     return found
 
@@ -159,12 +155,15 @@ def cmd_adopt(decl, repo, sd):
     print("adopted %d file(s) from the %s tool (%d covered by the approval)" % (len(files), t["name"], len(covers)))
 
 
-def changed(repo, sd):
+def changed(decl, repo, sd):
+    d = load(decl)
     t = read_spec(sd).get("tool") or {}
+    covers = set(t.get("covers", []))
+    now = {rel for _, hit in match(repo, folder(d, repo), d["approval_covers"]) for rel in hit}
     out = []
-    for rel in t.get("covers", []):
+    for rel in sorted(covers | now):
         b = git(repo, "rev-parse", "--verify", "-q", "HEAD:" + rel)
-        if b.returncode or b.stdout.strip() != t["files"].get(rel):
+        if rel not in covers or b.returncode or b.stdout.strip() != t["files"].get(rel):
             out.append(rel)
     return out
 
@@ -173,7 +172,7 @@ def cmd_verify(decl, repo, sd):
     t = read_spec(sd).get("tool") or {}
     if not t.get("files"):
         die("the spec tool's files were never adopted (run: fm-spec.sh adopt <task-id>)")
-    bad = changed(repo, sd)
+    bad = changed(decl, repo, sd)
     if bad:
         die("these covered files differ from the adopted revision, so the owner would approve text they did not see: %s (run: fm-spec.sh adopt <task-id>)" % ", ".join(bad))
 
@@ -197,6 +196,7 @@ def cmd_checks(decl, repo, sd, when):
     if when == "before_approval":
         prior = t.get("check_passes", 0)
         t["check_passes"] = prior + 1 if failed else 0
+        t["capped"] = failed if prior >= CAP else []
         write_spec(sd, s)
         if failed and prior >= CAP:
             die("the %s check still fails after three passes (%s): stop revising, report needs-decision, and the owner decides what remains" % (when, ", ".join(failed)))
@@ -205,7 +205,7 @@ def cmd_checks(decl, repo, sd, when):
 
 
 def cmd_show_changed(decl, repo, sd):
-    for rel in changed(repo, sd):
+    for rel in changed(decl, repo, sd):
         print("changed after approval: %s" % rel)
 
 
@@ -232,4 +232,5 @@ def main(a):
         die("unknown tool command: " + c)
 
 
-main(sys.argv[1:])
+if __name__ == "__main__":
+    main(sys.argv[1:])

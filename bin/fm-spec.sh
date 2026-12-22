@@ -49,7 +49,7 @@
 # built-in format), declared in config/spec-tools/<name>.json and handled by bin/fm-spec-tool.py. init validates the
 # declaration and writes the worker's steps to tool-instructions.md; adopt copies the tool's committed files into
 # <spec>/tool/ and records each blob id; check and check-build run the declared command checks in --repo (default
-# the current directory); request refuses a covered file that differs from the adopted revision; publish copies
+# the worktree recorded for the task); request refuses a covered file that differs from the adopted revision; publish copies
 # tool/ to <project>/<task-id>/tool/. With no tool set none of this runs.
 #
 # draft is the deck's New spec: the captain starts a spec before any worker exists. It writes
@@ -168,8 +168,8 @@ id=$1
 shift
 printf '%s' "$id" | grep -Eq '^[a-z0-9][a-z0-9._-]{0,63}$' || die "invalid task id: $id"
 dir="$DATA/$id/spec"
-# --repo <dir> (the worker's copy, default the current directory) for the commands that read an external tool's files.
-TOOL_REPO=$PWD
+# --repo <dir> (the worker's copy, default the task's recorded worktree) for the commands that read an external tool's files.
+TOOL_REPO=""
 case "$cmd" in adopt|check|check-build|request|comment|publish)
   args=()
   while [ "$#" -gt 0 ]; do
@@ -286,7 +286,13 @@ tool_name() { python3 -c 'import json,sys; print((json.load(open(sys.argv[1])).g
 # tool_decl <name>: the declaration's path.
 tool_decl() { printf '%s/spec-tools/%s.json\n' "$CONFIG" "$1"; }
 # tool_run <py command> [args]: run a bin/fm-spec-tool.py command against this spec's declaration.
-tool_run() { local c=$1; shift; python3 "$SPEC_TOOL_PY" "$c" "$(tool_decl "$(tool_name)")" "$TOOL_REPO" "$dir" "$@"; }
+tool_run() {
+  local c=$1
+  shift
+  [ -n "$TOOL_REPO" ] || TOOL_REPO=$(sed -n 's/^worktree=//p' "${FM_STATE_OVERRIDE:-$FM_HOME/state}/$id.meta" 2>/dev/null | tail -1)
+  [ -n "$TOOL_REPO" ] && [ -d "$TOOL_REPO" ] || die "no recorded worktree for $id, so the tool's files cannot be read (pass --repo <the worker's copy>)"
+  python3 "$SPEC_TOOL_PY" "$c" "$(tool_decl "$(tool_name)")" "$TOOL_REPO" "$dir" "$@"
+}
 
 # check [cmds]: with an external tool the adopted files stand in for spec.md; "cmds" also runs its before_approval checks.
 check() {
@@ -313,7 +319,7 @@ check() {
     ! grep -q 'TODO(spec)' "$f" || die "$d.excalidraw still has its TODO(spec) starter text"
   done
   for f in "$dir"/*.excalidraw; do
-    scene_elements "$f" >/dev/null || die "$(basename "$f") must be an Excalidraw scene: JSON with \"type\": \"excalidraw\" and an \"elements\" array"
+    [ ! -e "$f" ] || scene_elements "$f" >/dev/null || die "$(basename "$f") must be an Excalidraw scene: JSON with \"type\": \"excalidraw\" and an \"elements\" array"
   done
   [ -n "$(meta issue)" ] || die "no issue url recorded (create or find the issue, then: fm-spec.sh issue $id <url>)"
 }
@@ -500,13 +506,15 @@ PY
     [ -z "$tool" ] || python3 "$SPEC_TOOL_PY" validate "$(tool_decl "$tool")"
     mkdir -p "$dir"
     # Starter files only where nothing is written yet, so a draft's text and drawings carry over untouched.
-    if [ -n "$tool" ] && [ ! -s "$dir/spec.md" ]; then
-      printf '# %s\n\nThis spec is written with the %s tool; its files are under tool/ and listed on the Spec page.\n' "$title" "$tool" >"$dir/spec.md"
-    elif [ ! -s "$dir/spec.md" ]; then
+    if [ ! -s "$dir/spec.md" ]; then
       {
         printf '# %s\n\n' "$title"
         [ -z "$description" ] || printf '## What the owner asked for\n%s\n\n' "$description"
-        printf '## What changes\nTODO(spec)\n\n## Why\nTODO(spec)\n\n## Acceptance criteria\n- TODO(spec)\n\n## Out of scope\n- TODO(spec)\n'
+        if [ -n "$tool" ]; then
+          printf 'This spec is written with the %s tool; its files are under tool/ and listed on the Spec page.\n' "$tool"
+        else
+          printf '## What changes\nTODO(spec)\n\n## Why\nTODO(spec)\n\n## Acceptance criteria\n- TODO(spec)\n\n## Out of scope\n- TODO(spec)\n'
+        fi
       } >"$dir/spec.md"
     fi
     # A draft from before the title fix still has the placeholder heading; give it the real one.
@@ -514,8 +522,10 @@ PY
       { printf '# %s\n' "$title"; tail -n +2 "$dir/spec.md"; } >"$dir/spec.md.tmp" && mv "$dir/spec.md.tmp" "$dir/spec.md"
     fi
     [ -s "$dir/testing.md" ] || printf 'TODO(spec) Describe the unit tests this change needs and what each proves. If unit tests do not apply, replace this with a first line "N/A: <reason>".\n' >"$dir/testing.md"
-    [ -s "$dir/architecture.excalidraw" ] || starter architecture "Architecture level: draw the parts of the system this change touches and how they connect."
-    [ -s "$dir/program.excalidraw" ] || starter program "Program level: draw the modules, functions or calls inside the change."
+    if [ -z "$tool" ] || [ "$(python3 "$SPEC_TOOL_PY" field "$(tool_decl "$tool")" drawings)" != optional ]; then
+      [ -s "$dir/architecture.excalidraw" ] || starter architecture "Architecture level: draw the parts of the system this change touches and how they connect."
+      [ -s "$dir/program.excalidraw" ] || starter program "Program level: draw the modules, functions or calls inside the change."
+    fi
     if [ -n "$tool" ]; then
       python3 - "$SPEC_TOOL_PY" "$(tool_decl "$tool")" "$tool" >"$dir/tool-instructions.md" <<'PY'
 import json, sys
@@ -525,6 +535,7 @@ print("# Writing this spec with the %s tool\n" % name)
 print("The owner set an external spec tool for this project. Run these steps in your copy of the project, in order, instead of writing spec.md by hand:\n")
 for s in d["skills"]:
     print("- `%s`: run `%s`%s%s" % (s["id"], s["run"], " when " + s["when"] if s.get("when") else "", " (leaves %s)" % s["produces"] if s.get("produces") else ""))
+print("\nThe owner's draft is input to the tool: give it `spec.md` beside this file, and `description.md` when there is one.")
 print("\nThen commit the tool's files and run `fm-spec.sh adopt <task-id>`; `fm-spec.sh check` runs the declared checks before you ask for approval.")
 print("The tool may ask its human partner questions or for sign-off: send each question through `needs-decision`, and treat the tool's own sign-off as replaced by the owner's approval in the deck, never duplicated.")
 print("The unit-testing section (`testing.md`), the issue, the tests-first steps and the owner's approval hold work exactly as without a tool; the tool's task list is an input to `testing.md`.")
@@ -649,12 +660,16 @@ PY
       echo "awaiting an answer: $hold"
       exit 0
     fi
-    check cmds
+    need_spec
+    capped=$(python3 -c 'import json,sys; print(", ".join((json.load(open(sys.argv[1])).get("tool") or {}).get("capped") or []))' "$dir/spec.json")
+    if [ -n "$capped" ]; then check; else check cmds; fi
     if [ -n "$(tool_name)" ] && [ "$tests" = 0 ]; then
       tool_run verify
       if [ "$(python3 "$SPEC_TOOL_PY" field "$(tool_decl "$(tool_name)")" proof.required)" = true ]; then
-        "$SELF_DIR/fm-step-proof.sh" --task "$id" --declaration "$(tool_decl "$(tool_name)")" --repo "$TOOL_REPO" | grep -Eq '^[^[:space:]]+[[:space:]]+(unproven|hand-written)|cannot prove' \
-          && die "the $(tool_name) tool declares proof as required, and a declared step is unproven or hand-written (fm-step-proof.sh --task $id shows which)"
+        proof=$("$SELF_DIR/fm-step-proof.sh" --task "$id" --declaration "$(tool_decl "$(tool_name)")" --repo "$TOOL_REPO") \
+          || die "the $(tool_name) tool declares proof as required, and the proof could not be read"
+        printf '%s\n' "$proof" | awk -F'\t' 'NF > 1 { n++; if ($2 != "proven" && $2 != "skipped") bad = 1 } END { exit bad || !n }' \
+          || die "the $(tool_name) tool declares proof as required, and a declared step is unproven or hand-written (fm-step-proof.sh --task $id shows which)"
       fi
     fi
     if [ "$tests" = 1 ]; then
@@ -664,6 +679,7 @@ PY
     else
       hold="$id-spec-approval" field=decision label="Approve spec" what="the spec"
       reason="Review the spec and its diagrams on the deck's Spec page, then approve it or ask for changes. The worker waits for this."
+      [ -z "$capped" ] || reason="$reason These checks still fail after three passes: $capped. Approving accepts what remains."
     fi
     dec=$(meta "$field")
     if [ -n "$dec" ]; then

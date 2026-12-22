@@ -349,7 +349,7 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
   // An external spec tool (docs/specs.md): the adopted files, read-only, with the optional summary and proof strip.
   const configDir = env.FM_CONFIG_OVERRIDE ?? process.env.FM_CONFIG_OVERRIDE ?? join(home, 'config');
   const toolCache = new Map();
-  async function toolOf(id, m) {
+  async function toolOf(id, m, commands = true) {
     const t = m.tool;
     if (!t?.files || !Object.keys(t.files).length) return { tool: null, hash: '' };
     const covers = new Set(t.covers ?? []);
@@ -358,6 +358,7 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
       files.push({ path, covered: covers.has(path), text: await readText(join(dir(id), 'tool', path)) });
     }
     const hash = hashOf(files.map((f) => f.path + f.text).join('.'));
+    if (!commands) return { tool: null, hash };
     const decl = join(configDir, 'spec-tools', `${t.name}.json`);
     const key = `${id}.${hash}.${await mtime(decl)}`; // a changed declaration is read again
     const hit = toolCache.get(key);
@@ -366,7 +367,8 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     try {
       await exec(bin('fm-spec-tool.py'), ['validate', decl], { env, timeout: 10_000 });
       const d = JSON.parse(await readFile(decl, 'utf8'));
-      if (d.summary) extra.summary = (await exec('sh', ['-c', d.summary], { env, cwd: join(dir(id), 'tool'), timeout: 20_000 })).slice(0, 20_000);
+      const fail = (e) => { extra.toolError = `${decl}: ${String(e.message).replace(/^.*?fm-spec: /s, '').split('\n')[0]}`; };
+      if (d.summary) await exec('sh', ['-c', d.summary], { env, cwd: join(dir(id), 'tool'), timeout: 20_000 }).then((out) => { extra.summary = out.slice(0, 20_000); }, fail);
       if (d.proof) {
         const out = await exec(bin('fm-step-proof.sh'), ['--task', id, '--declaration', decl], { env, timeout: 20_000 });
         extra.proof = out.split('\n').filter((l) => l.includes('\t')).map((l) => { const [step, status, at] = l.split('\t'); return { step, status, at }; });
@@ -380,11 +382,11 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     return { tool: { name: t.name, files, ...extra }, hash };
   }
 
-  async function get(id, { review = true } = {}) {
+  async function get(id, { review = true, commands = true } = {}) {
     const m = await meta(id);
     const { spec, testing, report, diagrams, legacy, layout, updated } = await readFiles(id);
     const [state, tests] = await Promise.all([stateOf(m), testsOf(m, testing, report)]);
-    const { tool, hash: toolHash } = await toolOf(id, m);
+    const { tool, hash: toolHash } = await toolOf(id, m, commands);
     const toolFiles = (tool?.files ?? []).map((f) => ({ path: `tool/${f.path}`, content: f.text }));
     const rev = hashOf([spec.hash, testing.hash, layout.hash, ...diagrams.map((d) => d.id + d.hash), ...(toolHash ? [toolHash] : [])].join('.'));
     const reviewed = review ? await reviewOf(id, m, { spec, testing, tool: toolFiles }, diagrams.map((d) => d.id)) : null;
@@ -422,7 +424,7 @@ export function createSpecs({ home, env, liveEnv = () => env, exec, bin, sendNot
     const found = await Promise.all(
       names.filter((n) => ID.test(n)).map(async (id) => {
         try {
-          const { files, diagrams, layout, legacy, tests, critique, review, ...rest } = await get(id, { review: false });
+          const { files, diagrams, layout, legacy, tests, critique, review, tool, toolError, ...rest } = await get(id, { review: false, commands: false });
           return { ...rest, tests: { state: tests.state } };
         } catch {
           // A task without a spec, or one unreadable spec, must not hide the others.

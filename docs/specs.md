@@ -223,6 +223,9 @@ With nothing set, every behaviour on this page is unchanged.
   The Critique spec request names the covered files, `publish` copies them to `<project>/<task-id>/tool/` in the specs repository, and the Team reviews page lists each one.
 - **Proof.** Off unless `proof` is declared.
   [`bin/fm-step-proof.sh`](../bin/fm-step-proof.sh) reads the runtime's own session log (a reader for claude, pinned to log format version 2) and reports each declared skill as proven (the call is logged and its `produces` file was written after it), hand-written, or unproven.
+  Only calls made since the task's recorded spawn count (a relaunch restarts that time), and `produces` is matched in the `locate` folder when one is declared.
+  A step with a `when` condition that left no call and no file reads as skipped and needs no proof.
+  Skill checks (`checks.*.skill`) are not proof-checked.
   A runtime with no reader prints "cannot prove", and a missing, unreadable or unknown-format log leaves every step unproven; neither reads as passed.
   It shows a step ran, not that it ran well.
   With `"proof": {"required": true}` an unproven step stops `request`.

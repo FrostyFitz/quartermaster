@@ -116,6 +116,7 @@ export function SpecView({ id }: { id: string }) {
         </Meta>
       )}
       <div className="mt-3 space-y-4">
+        {item.tool && <Card><Markdown text={spec.text} /></Card>}
         {item.tool ? <ToolFiles tool={item.tool} /> : <Pane title="Spec" hint="What changes, why, and how we will know it works. Markdown." file={spec} preview={<Markdown text={spec.text} />} />}
         <Pane title="Unit testing" hint="Which unit tests this change needs and what each one proves, or N/A and the reason. The worker writes the tests first and you approve them before any implementation." file={testing} preview={<Markdown text={testing.text} />} />
         <Diagrams item={item} refresh={refresh} onUnsaved={onUnsaved} />

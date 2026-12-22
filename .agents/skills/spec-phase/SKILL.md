@@ -102,9 +102,9 @@ Otherwise, once approval arrives, write only the unit tests `testing.md` promise
   Create the marker `data/<task-id>/spec/critique.working`, then dispatch a short read-only scout-style worker on a different model from the spec's own worker where available, otherwise Sonnet, never Opus.
   Its brief names the spec folder, asks it to read `spec.md`, `testing.md` and the drawings and write concise findings (gaps, risks, missing acceptance criteria, each with why) to `critique.md`, delete `critique.working` last, and change nothing else.
   The critique never approves, blocks or answers anything; do not relay it to the spec's worker unless the captain asks for changes.
-- With a tool, the same note means the worker edits the tool's files and runs `adopt` again; the Critique's scout reads the covered files its note names, and the proof strip on the Spec page only shows that a step ran.
 - On a note beginning "Spec feedback for task <task-id>", relay its text to the worker as a steer: revise, re-publish, wait again.
   The hold stays open; do not answer it for the captain.
+- With a tool, the same note means the worker edits the tool's files and runs `adopt` again; the Critique's scout reads the covered files its note names, and the proof strip on the Spec page only shows that a step ran.
 - A spec with a review pull request (`review` in `spec.json`, `docs/specs.md` "Spec repository") is registered with the contributions check under its task id.
   On a contributions wake for that URL, a reviewer's comment is spec feedback: relay it to the worker as "Spec feedback for task" does, and never treat the pull request as the ship's own.
   When it was merged, run `fm-spec.sh settle <task-id>`; it closes the spec-approval hold once (the merge is the approval), then continue as for any answered approval.

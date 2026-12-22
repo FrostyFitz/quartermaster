@@ -25,12 +25,12 @@ export class HttpError extends Error {
   }
 }
 
-export function run(cmd, args, { env = {}, input = '', timeout = 30_000 } = {}) {
+export function run(cmd, args, { env = {}, input = '', timeout = 30_000, cwd } = {}) {
   return new Promise((resolve, reject) => {
     const child = execFile(
       cmd,
       args,
-      { env: { ...process.env, ...env }, timeout, maxBuffer: 16 * 1024 * 1024 },
+      { cwd, env: { ...process.env, ...env }, timeout, maxBuffer: 16 * 1024 * 1024 },
       (err, stdout, stderr) => {
         if (err) return reject(Object.assign(new Error((stderr || err.message).trim().slice(0, 2000)), { code: err.code, stdout }));
         resolve(stdout);
