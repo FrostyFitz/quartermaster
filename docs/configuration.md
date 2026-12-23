@@ -81,6 +81,7 @@ Each effective `FM_HOME` contains private operational directories.
 - Explicitly installed content-addressed extension packages under `data/extensions/packages/`.
 - Review items published for the deck's Review page under `data/reviews/<id>/` (`bin/fm-review-publish.sh` writes them; [`reviews.md`](reviews.md) owns the format).
 - A task's spec and its two diagrams under `data/<task-id>/spec/` for the deck's Spec page (`bin/fm-spec.sh` scaffolds them; [`specs.md`](specs.md) owns the format).
+- A task's evidence for its pull request under `data/<task-id>/proof/` for the deck's Waiting on you page ([`proof.md`](proof.md) owns the format).
 
 `state/` holds runtime records:
 
