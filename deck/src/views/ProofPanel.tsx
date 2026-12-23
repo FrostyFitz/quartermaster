@@ -38,13 +38,15 @@ function Checks({ repo, number }: { repo: string; number: number }) {
 }
 
 function ProofFiles({ task }: { task: string }) {
-  const res = useResource<{ files: ProofFile[] }>(`/api/proof/${encodeURIComponent(task)}`, 30_000);
+  const res = useResource<{ files: ProofFile[]; total: number }>(`/api/proof/${encodeURIComponent(task)}`, 30_000);
   if (res.error) return <ErrorNotice message={`Could not read the proof files: ${res.error}`} />;
   if (!res.data) return <ListSkeleton count={1} />;
-  const files = res.data.files;
+  const { files, total } = res.data;
   if (files.length === 0) return <p><Meta>No proof attached yet. A worker saves screenshots, recordings or test output in <code className="font-mono">data/{task}/proof/</code>, and they appear here.</Meta></p>;
   const url = (f: ProofFile) => `/api/proof/${encodeURIComponent(task)}/${encodeURIComponent(f.name)}`;
   return (
+    <>
+    {total > files.length && <p role="status" className="break-words text-[12.5px] text-warn-text">Showing the first {files.length} of {total} files. The rest are in <code className="font-mono">data/{task}/proof/</code>.</p>}
     <ul className="space-y-2">
       {files.map((f) => (
         <li key={f.name} className="min-w-0">
@@ -67,6 +69,7 @@ function ProofFiles({ task }: { task: string }) {
         </li>
       ))}
     </ul>
+    </>
   );
 }
 

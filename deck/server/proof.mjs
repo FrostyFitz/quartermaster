@@ -53,17 +53,19 @@ export function createProof({ home, env = {} }) {
 
   async function list(task) {
     const dir = dirOf(task);
-    if (!(await isFolder(dir))) return { files: [] };
+    if (!(await isFolder(dir))) return { files: [], total: 0 };
     const names = await readdir(dir);
     const files = [];
+    let total = 0;
     for (const name of names.filter((n) => !n.startsWith('.')).sort()) {
-      if (files.length >= MAX_FILES) break;
       const s = await lstat(join(dir, name)).catch(() => null);
       if (!s?.isFile()) continue;
+      total += 1;
+      if (files.length >= MAX_FILES) continue;
       const [kind] = kindOf(name);
       files.push({ name, kind, size: s.size, ...(kind === 'text' ? await excerpt(join(dir, name), s.size) : {}) });
     }
-    return { files };
+    return { files, total };
   }
 
   /** Open one proof file to stream. `range` is the request's Range header, `download` forces an attachment. */
