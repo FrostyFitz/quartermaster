@@ -79,6 +79,13 @@ describe('proof folder', () => {
     }
   });
 
+  test('a proof folder that is itself a link lists and serves nothing', async () => {
+    mkdirSync(join(fixture.home, 'data', 'linked'), { recursive: true });
+    symlinkSync(dir, join(fixture.home, 'data', 'linked', 'proof'));
+    assert.deepEqual(await list('linked'), []);
+    assert.equal((await get('/api/proof/linked/b-shot.png')).status, 404);
+  });
+
   test('a deleted file is gone, and only GET is accepted', async () => {
     writeFileSync(join(dir, 'tmp.png'), 'x');
     unlinkSync(join(dir, 'tmp.png'));

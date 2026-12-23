@@ -29,6 +29,9 @@ export function createProof({ home, env = {} }) {
   };
   const kindOf = (name) => KINDS[extname(name).toLowerCase()] ?? ['other', 'application/octet-stream'];
 
+  // A missing folder, or one that is itself a link, holds no proof.
+  const isFolder = async (dir) => (await lstat(dir).catch(() => null))?.isDirectory() === true;
+
   async function excerpt(path, size) {
     let fh;
     try {
@@ -50,13 +53,8 @@ export function createProof({ home, env = {} }) {
 
   async function list(task) {
     const dir = dirOf(task);
-    let names;
-    try {
-      names = await readdir(dir);
-    } catch (e) {
-      if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return { files: [] };
-      throw e;
-    }
+    if (!(await isFolder(dir))) return { files: [] };
+    const names = await readdir(dir);
     const files = [];
     for (const name of names.filter((n) => !n.startsWith('.')).sort()) {
       if (files.length >= MAX_FILES) break;
@@ -78,8 +76,8 @@ export function createProof({ home, env = {} }) {
     let fh;
     try {
       fh = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-      const [s, real, realDir] = await Promise.all([fh.stat(), realpath(path), realpath(dir)]);
-      if (!s.isFile() || real !== join(realDir, name)) throw missing;
+      const [s, real, realDir, folder] = await Promise.all([fh.stat(), realpath(path), realpath(dir), isFolder(dir)]);
+      if (!folder || !s.isFile() || real !== join(realDir, name)) throw missing;
       var size = s.size;
     } catch {
       await fh?.close();

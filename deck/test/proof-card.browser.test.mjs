@@ -48,4 +48,12 @@ describe('PR card proof in a real browser', { skip }, () => {
     assert.ok(await text(`[...${card}.querySelectorAll('a')].some((a) => a.textContent.includes('Open all') && a.href.includes('/api/proof/dark-mode/tests.log'))`));
     assert.ok(await text(`[...${card}.querySelectorAll('a')].some((a) => a.href.includes('shot.png') && a.target === '_blank')`), 'the thumbnail opens full size');
   });
+
+  test('on a phone-width screen each check name keeps a readable width', async () => {
+    await b.viewport(390, 844);
+    await b.go(`http://127.0.0.1:${deck.port}/waiting`);
+    await until(() => text(`${card}?.querySelectorAll('[data-check]').length >= 2`), 'the checks list');
+    const widths = await text(`[...${card}.querySelectorAll('[data-check] span')].filter((_, i) => i % 2 === 0).map((s) => s.getBoundingClientRect().width)`);
+    assert.ok(widths.every((w) => w >= 150), `check name widths: ${widths}`);
+  });
 });
