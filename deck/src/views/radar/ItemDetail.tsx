@@ -287,8 +287,8 @@ export function ItemDetail({ detail: d, error, loading, onBack, onChanged, allLa
         {isPr && d.checkRuns && d.checkRuns.length > 0 && (
           <Panel title="Checks" count={d.checkRuns.length}>
             <ul className="divide-y divide-border">
-              {d.checkRuns.map((c) => (
-                <li key={c.name} className="flex min-h-10 items-center gap-2 py-1.5 text-[13px]">
+              {d.checkRuns.map((c, i) => (
+                <li key={`${i} ${c.name}`} className="flex min-h-10 items-center gap-2 py-1.5 text-[13px]">
                   {c.result === 'pass' ? <CircleCheck size={15} aria-hidden className="shrink-0 text-ok-text" /> : c.result === 'fail' ? <CircleX size={15} aria-hidden className="shrink-0 text-danger-text" /> : <Loader2 size={15} aria-hidden className="shrink-0 animate-spin text-warn-text" />}
                   <span className="min-w-0 flex-1 truncate">{c.name}</span>
                   <span className={cn('shrink-0 text-[12px]', c.result === 'fail' ? 'text-danger-text' : 'text-muted')}>{c.result === 'pass' ? 'Passed' : c.result === 'fail' ? 'Failed' : 'Running'}{c.detail && c.result !== 'pass' ? ` (${c.detail})` : ''}</span>

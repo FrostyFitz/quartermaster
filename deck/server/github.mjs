@@ -21,7 +21,7 @@ const LIST_QUERY = `query($owner:String!,$name:String!){
 
 const CHECKS = `commits(last:1){nodes{commit{oid statusCheckRollup{state contexts(first:60){nodes{
   __typename
-  ... on CheckRun{name status conclusion detailsUrl}
+  ... on CheckRun{databaseId name status conclusion detailsUrl checkSuite{app{databaseId} workflowRun{event workflow{id}}}}
   ... on StatusContext{context state targetUrl}}}}}}}`;
 
 const ACTORS = 'author{login} createdAt';
@@ -71,8 +71,19 @@ export function checksOf(rollup) {
   return { SUCCESS: 'pass', FAILURE: 'fail', ERROR: 'fail', PENDING: 'pending', EXPECTED: 'pending' }[s] ?? 'pending';
 }
 
+/** The rollup lists superseded reruns too; keep the newest run of each check, as GitHub does. */
+function latest(contexts) {
+  const newest = new Map();
+  for (const c of contexts) {
+    const suite = c.checkSuite;
+    const key = c.__typename === 'CheckRun' ? JSON.stringify([suite?.app?.databaseId, suite?.workflowRun?.workflow?.id, suite?.workflowRun?.event, c.name]) : c;
+    if (!newest.has(key) || newest.get(key).databaseId < c.databaseId) newest.set(key, c);
+  }
+  return [...newest.values()];
+}
+
 function checkRuns(rollup) {
-  return nodes(rollup?.contexts).map((c) => {
+  return latest(nodes(rollup?.contexts)).map((c) => {
     if (c.__typename === 'CheckRun') {
       const done = c.status === 'COMPLETED';
       const result = !done ? 'pending' : ['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(c.conclusion) ? 'pass' : 'fail';

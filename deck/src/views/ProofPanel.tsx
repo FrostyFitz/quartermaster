@@ -19,10 +19,10 @@ function Checks({ repo, number }: { repo: string; number: number }) {
   if (runs.length === 0) return <Meta>The forge lists no individual checks for this pull request.</Meta>;
   return (
     <ul className="divide-y divide-border rounded-md border border-border">
-      {runs.map((c) => {
+      {runs.map((c, i) => {
         const skipped = c.detail === 'skipped';
         return (
-        <li key={c.name} data-check={c.result} className="flex min-h-9 flex-wrap items-center gap-x-2 px-2.5 py-1 text-[13px]">
+        <li key={`${i} ${c.name}`} data-check={c.result} className="flex min-h-9 flex-wrap items-center gap-x-2 px-2.5 py-1 text-[13px]">
           {skipped ? <CircleSlash size={15} aria-hidden className="shrink-0 text-muted" /> : c.result === 'pass' ? <CircleCheck size={15} aria-hidden className="shrink-0 text-ok-text" /> : c.result === 'fail' ? <CircleX size={15} aria-hidden className="shrink-0 text-danger-text" /> : <Loader2 size={15} aria-hidden className="shrink-0 animate-spin text-warn-text" />}
           <span className="min-w-0 grow basis-32 break-words">{c.name}</span>
           <span className={cn('shrink-0 text-[12px]', c.result === 'fail' ? 'text-danger-text' : 'text-muted')}>{skipped ? 'Skipped' : c.result === 'pass' ? 'Passed' : c.result === 'fail' ? 'Failed' : 'Running'}</span>
