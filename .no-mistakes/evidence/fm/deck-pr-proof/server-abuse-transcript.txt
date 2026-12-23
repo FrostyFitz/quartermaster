@@ -1,0 +1,21 @@
+/api/proof/proof-none/big.mp4 full GET 200
+/api/proof/proof-none/big.mp4 560 dropped requests sent
+/api/deliverables/0123456789ab/file full GET 200
+/api/deliverables/0123456789ab/file 560 dropped requests sent
+empty.log  200 0
+empty.log bytes=0- 416 0
+empty.png  200 0
+empty.png bytes=0- 416 0
+empty.mp4  200 0
+empty.mp4 bytes=0- 416 0
+..%2F..%2Fsecret.txt 404 no leak
+%2e%2e%2Fsecret.txt 404 no leak
+link.txt 404 no leak
+.hidden.png 404 no leak
+%00 404 no leak
+%zz 404 no leak
+report.html application/octet-stream attachment; filename="report.html"
+range 206 bytes 0-99/19338
+POST 405
+server still answers 200
+quartermaster deck listening on http://127.0.0.1:4763/
