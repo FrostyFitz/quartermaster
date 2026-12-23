@@ -50,6 +50,31 @@ describe('proof streaming', () => {
       source.file = real;
     }
   });
+
+  test('a request dropped while the file is still opening closes it and the deck stays up', { timeout: 5000 }, async () => {
+    for (const [source, path] of [[records.proof, '/api/proof/t/big.mp4'], [records.deliverables, '/api/deliverables/0123456789ab/file']]) {
+      const real = source.file;
+      const opening = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      const closed = Promise.withResolvers();
+      source.file = async (...args) => {
+        const f = await real(...args);
+        opening.resolve();
+        await release.promise;
+        return { ...f, stream: () => f.stream().once('close', closed.resolve) };
+      };
+      const arrived = once(deck.server, 'request');
+      const req = get(origin + path).on('error', () => {});
+      const [, res] = await arrived;
+      await opening.promise;
+      req.destroy();
+      await once(res, 'close');
+      release.resolve();
+      await closed.promise;
+      source.file = real;
+    }
+    assert.equal((await fetch(`${origin}/api/proof/t/empty.log`)).status, 200);
+  });
 });
 
 test('a checks list cut off by the forge is marked incomplete', async () => {
