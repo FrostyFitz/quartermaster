@@ -18,6 +18,8 @@ function Checks({ repo, number }: { repo: string; number: number }) {
   const runs = res.data.checkRuns ?? [];
   if (runs.length === 0) return <Meta>The forge lists no individual checks for this pull request.</Meta>;
   return (
+    <>
+    {res.data.checksIncomplete && <p role="status" className="text-[12.5px] text-warn-text">Not every check is listed: there are more than 100, so some checks or newer reruns are missing. Open the pull request to see them all.</p>}
     <ul className="divide-y divide-border rounded-md border border-border">
       {runs.map((c, i) => {
         const skipped = c.detail === 'skipped';
@@ -31,6 +33,7 @@ function Checks({ repo, number }: { repo: string; number: number }) {
         );
       })}
     </ul>
+    </>
   );
 }
 

@@ -286,6 +286,7 @@ export function ItemDetail({ detail: d, error, loading, onBack, onChanged, allLa
         )}
         {isPr && d.checkRuns && d.checkRuns.length > 0 && (
           <Panel title="Checks" count={d.checkRuns.length}>
+            {d.checksIncomplete && <p role="status" className="mb-2 text-[12.5px] text-warn-text">Not every check is listed: there are more than 100, so some checks or newer reruns are missing. Open the pull request to see them all.</p>}
             <ul className="divide-y divide-border">
               {d.checkRuns.map((c, i) => (
                 <li key={`${i} ${c.name}`} className="flex min-h-10 items-center gap-2 py-1.5 text-[13px]">

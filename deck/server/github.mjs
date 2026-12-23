@@ -19,7 +19,7 @@ const LIST_QUERY = `query($owner:String!,$name:String!){
   }
 }`;
 
-const CHECKS = `commits(last:1){nodes{commit{oid statusCheckRollup{state contexts(first:60){nodes{
+const CHECKS = `commits(last:1){nodes{commit{oid statusCheckRollup{state contexts(first:100){pageInfo{hasNextPage} nodes{
   __typename
   ... on CheckRun{databaseId name status conclusion detailsUrl checkSuite{app{databaseId} workflowRun{event workflow{id}}}}
   ... on StatusContext{context state targetUrl}}}}}}}`;
@@ -224,6 +224,7 @@ export function createGithub({ exec, env = {}, gh = 'gh' }) {
           files: n.changedFiles,
           checks: checksOf(rollup),
           checkRuns: checkRuns(rollup),
+          checksIncomplete: !!rollup?.contexts?.pageInfo?.hasNextPage,
           threads: nodes(n.reviewThreads).map((t) => ({
             resolved: t.isResolved,
             outdated: t.isOutdated,

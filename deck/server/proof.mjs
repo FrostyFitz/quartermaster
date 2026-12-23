@@ -105,8 +105,12 @@ export function createProof({ home, env = {} }) {
       status = 206;
       headers['content-range'] = `bytes ${start}-${end}/${size}`;
     }
-    headers['content-length'] = size === 0 ? 0 : end - start + 1;
-    return { status, headers, stream: () => fh.createReadStream(size === 0 ? { start: 0, end: -1 } : { start, end }) };
+    headers['content-length'] = end - start + 1;
+    if (size === 0) {
+      await fh.close();
+      return { status, headers, stream: null };
+    }
+    return { status, headers, stream: () => fh.createReadStream({ start, end }) };
   }
 
   return { list, file };

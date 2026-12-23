@@ -4,6 +4,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { timingSafeEqual } from 'node:crypto';
+import { pipeline } from 'node:stream';
 import { extname, join, normalize, sep } from 'node:path';
 import { HttpError } from './records.mjs';
 
@@ -312,7 +313,7 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
           res.setHeader('content-security-policy', "default-src 'none'; frame-ancestors 'self'");
         }
         res.writeHead(200, headers);
-        return f.stream().on('error', () => res.destroy()).pipe(res);
+        return pipeline(f.stream(), res, () => {});
       }
       const proof = /^\/api\/proof\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname);
       if (proof) {
@@ -328,7 +329,7 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
         const f = await records.proof.file(task, name, { range: req.headers.range ?? '', download: url.searchParams.get('download') === '1' });
         res.writeHead(f.status, f.headers);
         if (!f.stream) return res.end();
-        return f.stream().on('error', () => res.destroy()).pipe(res);
+        return pipeline(f.stream(), res, () => {});
       }
       if (url.pathname.startsWith('/api/')) {
         for (const handle of extensions) if (await handle(req, res, url)) return;
