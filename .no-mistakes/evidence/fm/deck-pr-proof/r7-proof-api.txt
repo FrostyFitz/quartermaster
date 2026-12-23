@@ -1,0 +1,52 @@
+GET /api/proof/deck-proof
+{"files":[{"name":"demo.webm","kind":"video","size":10827},{"name":"long.log","kind":"text","size":692,"excerpt":"1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20","truncated":true},{"name":"shot.png","kind":"image","size":2607},{"name":"tests.log","kind":"text","size":229,"excerpt":"✔ a rerun replaces the earlier run of the same check, but not another workflow's check of that name (2.060561ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 82.059207\n","truncated":false},{"name":"trace.bin","kind":"other","size":300}]}  [200]
+GET /api/proof/old-pr
+{"files":[]}  [200]
+GET /api/proof/other-forge
+{"files":[]}  [200]
+GET /api/proof/other-forge/key.txt
+{"error":"no such proof file"}  [404]
+GET /api/proof/deck-proof/link.txt
+{"error":"no such proof file"}  [404]
+GET /api/proof/deck-proof/.env
+{"error":"no such proof file"}  [404]
+GET /api/proof/deck-proof/..%2F..%2Fprojects.md
+{"error":"no such proof file"}  [404]
+GET /api/proof/..%2Fdeck-proof
+{"error":"no such task"}  [404]
+GET /api/proof/deck-proof/sub
+{"error":"no such proof file"}  [404]
+
+Range bytes=0-99 on demo.webm:
+HTTP/1.1 206 Partial Content
+x-content-type-options: nosniff
+referrer-policy: no-referrer
+x-frame-options: DENY
+content-security-policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'
+content-type: video/webm
+content-disposition: inline
+accept-ranges: bytes
+cache-control: no-cache
+content-range: bytes 0-99/10827
+content-length: 100
+Date: Wed, 23 Dec 2026 03:43:52 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+trace.bin:
+HTTP/1.1 200 OK
+x-content-type-options: nosniff
+referrer-policy: no-referrer
+x-frame-options: DENY
+content-security-policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'
+content-type: application/octet-stream
+content-disposition: attachment; filename="trace.bin"
+accept-ranges: bytes
+cache-control: no-cache
+content-length: 300
+Date: Wed, 23 Dec 2026 03:43:52 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+POST:
+{"error":"cross-origin request refused"} [403]

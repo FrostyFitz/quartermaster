@@ -1,0 +1,11 @@
+Lint changed files | Passed | Open run
+PR must be raised via no-mistakes | Passed | Open run
+Test coverage guard | Passed | Open run
+Repo invariants | Failed | Open run
+Lint ${{ matrix.partition }} | Skipped | Open run
+Behavior portable parallel 1 | Skipped | Open run
+Behavior portable parallel 2 | Skipped | Open run
+Behavior portable serial ${{ matrix.shard }} | Skipped | Open run
+Stock macOS Bash snapshot compatibility | Skipped | Open run
+Behavior timing aggregate | Skipped | Open run
+Lint changed files | Failed | Open run

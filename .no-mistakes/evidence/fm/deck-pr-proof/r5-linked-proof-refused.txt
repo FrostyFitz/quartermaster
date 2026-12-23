@@ -1,0 +1,9 @@
+data/old-pr/proof -> outside folder containing key.txt
+GET /api/proof/old-pr
+{"files":[]}  [200]
+GET /api/proof/old-pr/key.txt
+{"error":"no such proof file"}  [404]
+GET /api/proof/old-pr/key.txt?download=1
+{"error":"no such proof file"}  [404]
+GET /api/proof/pr-proof/link.txt
+{"error":"no such proof file"}  [404]

@@ -1,0 +1,8 @@
+GET /api/proof/old-pr
+{"files":[]}  [200]
+GET /api/proof/old-pr/key.txt
+{"error":"no such proof file"}  [404]
+GET /api/proof/deck-proof/link.txt
+{"error":"no such proof file"}  [404]
+GET /api/proof/deck-proof/..%2F..%2Fold-pr
+{"error":"no such proof file"}  [404]

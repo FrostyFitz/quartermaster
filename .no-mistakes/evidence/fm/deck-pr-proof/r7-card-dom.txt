@@ -1,0 +1,109 @@
+LOADING [{"title":"Show proof on the PR card","rows":[],"text":"PROOF\n\nReading the checks from the forge…\n\ndemo.webm\n11 KB\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n…\nlong.log\n692 B\nOpen all\nshot.png\n3 KB\n✔ a rerun replaces the earlier run of the same check, but not another workflow's check of that name (2.060561ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 82.059207\n\ntests.log\n229 B\nOpen\ntrace.bin\n300 B\nD","merge":true},{"title":"PR with superseded reruns","rows":[],"text":"PROOF\n\nReading the checks from the forge…\n\nNo proof attached yet. A worker saves screenshots, recordings or test output in data/old-pr/proof/, and they appear here.","merge":true},{"title":"PR in an unregistered repository","rows":[],"text":"PROOF\n\nPer-check results are not available for this repository here; open the 
+DESKTOP [
+ {
+  "title": "Show proof on the PR card",
+  "rows": [
+   "Lint changed files | Passed | Open run h=36",
+   "PR must be raised via no-mistakes | Passed | Open run h=36",
+   "Test coverage guard | Passed | Open run h=36",
+   "Repo invariants | Passed | Open run h=36",
+   "Lint ${{ matrix.partition }} | Skipped | Open run h=36",
+   "Behavior portable parallel 1 | Skipped | Open run h=36",
+   "Behavior portable parallel 2 | Skipped | Open run h=36",
+   "Behavior portable serial ${{ matrix.shard }} | Skipped | Open run h=36",
+   "Stock macOS Bash snapshot compatibility | Skipped | Open run h=36",
+   "Behavior timing aggregate | Skipped | Open run h=36"
+  ],
+  "text": "PROOF\nLint changed files\nPassed\nOpen run\nPR must be raised via no-mistakes\nPassed\nOpen run\nTest coverage guard\nPassed\nOpen run\nRepo invariants\nPassed\nOpen run\nLint ${{ matrix.partition }}\nSkipped\nOpen run\nBehavior portable parallel 1\nSkipped\nOpen run\nBehavior portable parallel 2\nSkipped\nOpen run\nBehavior portable serial ${{ matrix.shard }}\nSkipped\nOpen run\nStock macOS Bash snapshot compatibility\nS",
+  "merge": true
+ },
+ {
+  "title": "PR with superseded reruns",
+  "rows": [
+   "PR must be raised via no-mistakes | Passed | Open run h=36",
+   "Lint changed files | Passed | Open run h=36",
+   "Test coverage guard | Passed | Open run h=36",
+   "Repo invariants | Passed | Open run h=36",
+   "Lint ${{ matrix.partition }} | Skipped | Open run h=36",
+   "Behavior portable parallel 1 | Skipped | Open run h=36",
+   "Behavior portable parallel 2 | Skipped | Open run h=36",
+   "Behavior portable serial ${{ matrix.shard }} | Skipped | Open run h=36",
+   "Stock macOS Bash snapshot compatibility | Skipped | Open run h=36",
+   "Behavior timing aggregate | Skipped | Open run h=36"
+  ],
+  "text": "PROOF\nPR must be raised via no-mistakes\nPassed\nOpen run\nLint changed files\nPassed\nOpen run\nTest coverage guard\nPassed\nOpen run\nRepo invariants\nPassed\nOpen run\nLint ${{ matrix.partition }}\nSkipped\nOpen run\nBehavior portable parallel 1\nSkipped\nOpen run\nBehavior portable parallel 2\nSkipped\nOpen run\nBehavior portable serial ${{ matrix.shard }}\nSkipped\nOpen run\nStock macOS Bash snapshot compatibility\nS",
+  "merge": true
+ },
+ {
+  "title": "PR in an unregistered repository",
+  "rows": [],
+  "text": "PROOF\n\nPer-check results are not available for this repository here; open the pull request to see them.\n\nNo proof attached yet. A worker saves screenshots, recordings or test output in data/other-forge/proof/, and they appear here.",
+  "merge": false
+ }
+]
+VIDEO { t: 0.801905, w: 320, err: null }
+IMG [ 640, '_blank' ]
+PHONE [
+ {
+  "title": "Show proof on the PR card",
+  "rows": [
+   "Lint changed files | Passed | Open run h=48",
+   "PR must be raised via no-mistakes | Passed | Open run h=68",
+   "Test coverage guard | Passed | Open run h=48",
+   "Repo invariants | Passed | Open run h=48",
+   "Lint ${{ matrix.partition }} | Skipped | Open run h=68",
+   "Behavior portable parallel 1 | Skipped | Open run h=68",
+   "Behavior portable parallel 2 | Skipped | Open run h=68",
+   "Behavior portable serial ${{ matrix.shard }} | Skipped | Open run h=88",
+   "Stock macOS Bash snapshot compatibility | Skipped | Open run h=88",
+   "Behavior timing aggregate | Skipped | Open run h=67"
+  ],
+  "text": "PROOF\nLint changed files\nPassed\nOpen run\nPR must be raised via no-mistakes\nPassed\nOpen run\nTest coverage guard\nPassed\nOpen run\nRepo invariants\nPassed\nOpen run\nLint ${{ matrix.partition }}\nSkipped\nOpen run\nBehavior portable parallel 1\nSkipped\nOpen run\nBehavior portable parallel 2\nSkipped\nOpen run\nBehavior portable serial ${{ matrix.shard }}\nSkipped\nOpen run\nStock macOS Bash snapshot compatibility\nS",
+  "merge": true
+ },
+ {
+  "title": "PR with superseded reruns",
+  "rows": [
+   "PR must be raised via no-mistakes | Passed | Open run h=68",
+   "Lint changed files | Passed | Open run h=48",
+   "Test coverage guard | Passed | Open run h=48",
+   "Repo invariants | Passed | Open run h=48",
+   "Lint ${{ matrix.partition }} | Skipped | Open run h=68",
+   "Behavior portable parallel 1 | Skipped | Open run h=68",
+   "Behavior portable parallel 2 | Skipped | Open run h=68",
+   "Behavior portable serial ${{ matrix.shard }} | Skipped | Open run h=88",
+   "Stock macOS Bash snapshot compatibility | Skipped | Open run h=88",
+   "Behavior timing aggregate | Skipped | Open run h=67"
+  ],
+  "text": "PROOF\nPR must be raised via no-mistakes\nPassed\nOpen run\nLint changed files\nPassed\nOpen run\nTest coverage guard\nPassed\nOpen run\nRepo invariants\nPassed\nOpen run\nLint ${{ matrix.partition }}\nSkipped\nOpen run\nBehavior portable parallel 1\nSkipped\nOpen run\nBehavior portable parallel 2\nSkipped\nOpen run\nBehavior portable serial ${{ matrix.shard }}\nSkipped\nOpen run\nStock macOS Bash snapshot compatibility\nS",
+  "merge": true
+ },
+ {
+  "title": "PR in an unregistered repository",
+  "rows": [],
+  "text": "PROOF\n\nPer-check results are not available for this repository here; open the pull request to see them.\n\nNo proof attached yet. A worker saves screenshots, recordings or test output in data/other-forge/proof/, and they appear here.",
+  "merge": false
+ }
+]
+overflow 390 icons beside names true
+RADAR 1 /radar?sel=FrostyFitz%2Fquartermaster%2384
+FAIL [
+ {
+  "title": "Show proof on the PR card",
+  "rows": [],
+  "text": "PROOF\nCould not read this pull request's checks: record read failed: HTTP 502: forge unreachable\ndemo.webm\n11 KB\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n…\nlong.log\n692 B\nOpen all\nshot.png\n3 KB\n✔ a rerun replaces the earlier run of the same check, but not another workflow's check of that name (2.060561ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duratio",
+  "merge": true
+ },
+ {
+  "title": "PR with superseded reruns",
+  "rows": [],
+  "text": "PROOF\nCould not read this pull request's checks: record read failed: HTTP 502: forge unreachable\n\nNo proof attached yet. A worker saves screenshots, recordings or test output in data/old-pr/proof/, and they appear here.",
+  "merge": true
+ },
+ {
+  "title": "PR in an unregistered repository",
+  "rows": [],
+  "text": "PROOF\n\nPer-check results are not available for this repository here; open the pull request to see them.\n\nNo proof attached yet. A worker saves screenshots, recordings or test output in data/other-forge/proof/, and they appear here.",
+  "merge": false
+ }
+]

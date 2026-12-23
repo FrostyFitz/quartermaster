@@ -1,0 +1,24 @@
+#111
+checks pass rows 10 
+Lint changed files pass success
+PR must be raised via no-mistakes pass success
+Test coverage guard pass success
+Repo invariants pass success
+Lint ${{ matrix.partition }} pass skipped
+Behavior portable parallel 1 pass skipped
+Behavior portable parallel 2 pass skipped
+Behavior portable serial ${{ matrix.shard }} pass skipped
+Stock macOS Bash snapshot compatibility pass skipped
+Behavior timing aggregate pass skipped
+#84
+checks fail rows 10 
+PR must be raised via no-mistakes pass success
+Lint changed files pass success
+Test coverage guard pass success
+Repo invariants pass success
+Lint ${{ matrix.partition }} pass skipped
+Behavior portable parallel 1 pass skipped
+Behavior portable parallel 2 pass skipped
+Behavior portable serial ${{ matrix.shard }} pass skipped
+Stock macOS Bash snapshot compatibility pass skipped
+Behavior timing aggregate pass skipped
