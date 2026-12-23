@@ -283,6 +283,11 @@ export interface ReviewThread {
   outdated?: boolean;
   comments: ReviewComment[];
 }
+export interface TeamReviewer {
+  who: string;
+  verdict: 'approved' | 'requested changes';
+  at: string;
+}
 export interface SpecReview {
   state: 'none' | 'open' | 'merged' | 'closed' | 'unavailable'; // none: a repository is set but no pull request is open yet
   repo: string;
@@ -290,6 +295,7 @@ export interface SpecReview {
   error?: string;
   sync: { state: 'pending' | 'synced' | 'failed'; error: string | null }; // the owner's edits reaching the pull request
   threads: ReviewThread[];
+  reviewers: TeamReviewer[]; // each other reviewer's latest standing review
 }
 export interface SpecDiagram {
   id: string; // the file name <id>.excalidraw; architecture and program are required, canvas is the older Sketch
@@ -305,10 +311,33 @@ export interface SpecCritique {
   written: string | null;
   stale: boolean; // the spec changed since the critique was asked about
 }
+// The independent test review and conformance review (docs/specs.md "Reviews"); source says where the switch was set.
+export interface ReviewSwitch {
+  effective: 'on' | 'off';
+  source: 'default' | 'config/test-review' | 'config/conformance-review' | string; // "project <name>" or "spec" too
+}
+export interface SpecTestReview extends ReviewSwitch {
+  state: 'none' | 'working' | 'ready' | 'stale' | 'unreviewed' | 'off';
+  reason: string | null;
+  summary: string; // the reviewer's summary: everything above its criterion-to-test table
+  full: string; // the whole report
+}
+export interface SpecConformance extends ReviewSwitch {
+  state: 'none' | 'working' | 'reviewed' | 'unreviewed';
+  reason: string | null;
+  head: string | null;
+  openHigh: string[]; // items that still block the worker's done
+  items: number;
+  report: string; // conformance-review.md
+}
 export interface SpecItem extends SpecSummary {
   review: SpecReview | null; // null: this spec stays local
+  testReview: SpecTestReview | null; // null: the review state could not be read
+  reviewError: string | null; // why it could not be read
+  conformance: SpecConformance | null;
   critique: SpecCritique;
   files: { spec: { content: string; hash: string }; testing: { content: string; hash: string } };
+  tool: SpecTool | null; // an external spec tool's adopted files, read-only; null for the built-in format
   tests: {
     state: TestsState;
     decision: string | null;
@@ -322,5 +351,51 @@ export interface SpecItem extends SpecSummary {
   legacy: { name: string; content: string }[]; // older Mermaid diagrams, read-only
 }
 
+/** The files an external spec tool wrote, as adopted for the owner's approval (docs/specs.md "External spec tools"). */
+export interface SpecTool {
+  name: string;
+  files: { path: string; covered: boolean; text: string }[];
+  summary: string; // markdown from the tool's declared summary command, or ''
+  proof: { step: string; status: string; at: string }[] | null; // null: the tool declares no proof
+  proofRequired?: boolean;
+  toolError: string | null; // the declaration or its summary could not be read; names the file
+}
+
 /** What the deck's merge action returns: `notified` is false, with a warning, when Quartermaster could not be told. */
 export type MergeOutcome = { ok: true; notified: boolean; warning?: string };
+
+// The Team reviews page: teammates' open spec pull requests, and one pull request's read view.
+export interface TeamItem {
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  author: string | null;
+  project: string | null;
+  updatedAt: string;
+  reviewers: TeamReviewer[];
+}
+export interface TeamList {
+  enabled: boolean;
+  repos: string[];
+  viewer: string | null;
+  items: TeamItem[];
+  message?: string; // why the page is empty: no spec repository
+  error?: string; // gh signed out
+  errors?: string[]; // a repository GitHub could not be asked about
+}
+export interface TeamView {
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  author: string | null;
+  state: 'open' | 'merged' | 'closed';
+  project: string | null;
+  viewer: string;
+  files: { spec: { content: string }; testing: { content: string }; report: { content: string } | null; tool: { path: string; content: string }[] };
+  drawings: { id: string; title: string; svg: string }[];
+  reviewers: TeamReviewer[];
+  myReview: TeamReviewer['verdict'] | null;
+  review: { state: 'open' | 'merged' | 'closed'; threads: ReviewThread[] };
+}

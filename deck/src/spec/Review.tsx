@@ -9,12 +9,13 @@ import type { ReviewThread, SpecItem } from '../lib/types';
 
 const MAX = 1500;
 const FIELD = 'w-full rounded-md border border-border bg-bg p-2.5 text-[13px] text-text';
-const STATE: Record<string, [Tone, string]> = { open: ['accent', 'Open on GitHub'], merged: ['ok', 'Merged: approved'], closed: ['warn', 'Closed, not approved'], none: ['neutral', 'Not opened yet'], unavailable: ['danger', 'Cannot reach GitHub'] };
+export const commentsUrl = (specId: string) => `/api/specs/${encodeURIComponent(specId)}/review/comments`;
+export const STATE: Record<string, [Tone, string]> = { open: ['accent', 'Open on GitHub'], merged: ['ok', 'Merged: approved'], closed: ['warn', 'Closed, not approved'], none: ['neutral', 'Not opened yet'], unavailable: ['danger', 'Cannot reach GitHub'] };
 
 type On = { kind: 'line'; file: string; line: number } | { kind: 'diagram'; diagram: string } | { kind: 'general' } | { kind: 'reply'; thread: string };
 
 // Posts one comment through the deck; shows the server's own reason when GitHub or the push refuses it.
-function useComment(specId: string, refresh: () => void) {
+function useComment(endpoint: string, refresh: () => void) {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -23,7 +24,7 @@ function useComment(specId: string, refresh: () => void) {
     setError(null);
     setDone(false);
     try {
-      await postJson(`/api/specs/${encodeURIComponent(specId)}/review/comments`, { body, on });
+      await postJson(endpoint, { body, on });
       setDone(true);
       refresh();
       return true;
@@ -37,10 +38,10 @@ function useComment(specId: string, refresh: () => void) {
   return { send, error, done, busy };
 }
 
-function CommentBox({ specId, label, on, refresh, rows = 3, extra }: { specId: string; label: string; on: On; refresh: () => void; rows?: number; extra?: () => On | string }) {
+export function CommentBox({ endpoint, label, on, refresh, rows = 3, extra }: { endpoint: string; label: string; on: On; refresh: () => void; rows?: number; extra?: () => On | string }) {
   const id = useId();
   const [text, setText] = useState('');
-  const c = useComment(specId, refresh);
+  const c = useComment(endpoint, refresh);
   const submit = async () => {
     const target = extra ? extra() : on;
     if (typeof target === 'string') return; // the extra fields explained why they are not ready
@@ -63,7 +64,7 @@ function CommentBox({ specId, label, on, refresh, rows = 3, extra }: { specId: s
   );
 }
 
-function Comments({ thread }: { thread: ReviewThread }) {
+export function Comments({ thread }: { thread: ReviewThread }) {
   return (
     <ul className="space-y-2">
       {thread.comments.map((c, i) => (
@@ -86,12 +87,12 @@ export function DiagramComments({ item, diagram, refresh }: { item: SpecItem; di
       <h3 className="text-[13px] font-semibold text-text-strong">Review comments on this drawing</h3>
       {threads.length === 0 && <Meta>No comments on this drawing yet.</Meta>}
       {threads.map((t) => <Comments key={t.id} thread={t} />)}
-      {r.state === 'open' && <CommentBox specId={item.id} label="Comment on this drawing" on={{ kind: 'diagram', diagram }} refresh={refresh} rows={2} />}
+      {r.state === 'open' && <CommentBox endpoint={commentsUrl(item.id)} label="Comment on this drawing" on={{ kind: 'diagram', diagram }} refresh={refresh} rows={2} />}
     </div>
   );
 }
 
-function LineThread({ item, thread, refresh }: { item: SpecItem; thread: ReviewThread; refresh: () => void }) {
+export function LineThread({ endpoint, open, thread, refresh }: { endpoint: string; open: boolean; thread: ReviewThread; refresh: () => void }) {
   return (
     <div className="space-y-2 rounded-md border border-border p-2.5">
       <div className="flex flex-wrap items-center gap-2">
@@ -101,13 +102,13 @@ function LineThread({ item, thread, refresh }: { item: SpecItem; thread: ReviewT
       </div>
       {thread.quote && <blockquote className="border-l-2 border-border-strong pl-2 font-mono text-[12.5px] text-muted">{thread.quote}</blockquote>}
       <Comments thread={thread} />
-      {item.review?.state === 'open' && <CommentBox specId={item.id} label="Reply" on={{ kind: 'reply', thread: thread.id }} refresh={refresh} rows={2} />}
+      {open && <CommentBox endpoint={endpoint} label="Reply" on={{ kind: 'reply', thread: thread.id }} refresh={refresh} rows={2} />}
     </div>
   );
 }
 
-function LineForm({ item, refresh }: { item: SpecItem; refresh: () => void }) {
-  const [file, setFile] = useState<'spec.md' | 'testing.md'>('spec.md');
+export function LineForm({ endpoint, refresh, note, files = ['spec.md', 'testing.md'] }: { endpoint: string; refresh: () => void; note?: string; files?: string[] }) {
+  const [file, setFile] = useState('spec.md');
   const [line, setLine] = useState('');
   const fileId = useId();
   const lineId = useId();
@@ -117,9 +118,8 @@ function LineForm({ item, refresh }: { item: SpecItem; refresh: () => void }) {
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">
           <label htmlFor={fileId} className="text-[13px] font-medium text-text-strong">File</label>
-          <select id={fileId} value={file} onChange={(e) => setFile(e.target.value as 'spec.md' | 'testing.md')} className={FIELD}>
-            <option value="spec.md">spec.md</option>
-            <option value="testing.md">testing.md</option>
+          <select id={fileId} value={file} onChange={(e) => setFile(e.target.value)} className={FIELD}>
+            {files.map((f) => <option key={f} value={f}>{f}</option>)}
           </select>
         </div>
         <div className="space-y-1">
@@ -128,13 +128,13 @@ function LineForm({ item, refresh }: { item: SpecItem; refresh: () => void }) {
         </div>
       </div>
       <CommentBox
-        specId={item.id}
+        endpoint={endpoint}
         label="Comment on that line"
         on={{ kind: 'general' }}
         refresh={refresh}
         extra={() => (Number.isInteger(n) && n >= 1 ? { kind: 'line', file, line: n } : 'line')}
       />
-      {!(n >= 1) && <Meta>Enter the line number first; your pending edits are pushed to the pull request before the comment is posted.</Meta>}
+      {!(n >= 1) && <Meta>{note ?? 'Enter the line number first; your pending edits are pushed to the pull request before the comment is posted.'}</Meta>}
     </div>
   );
 }
@@ -181,6 +181,13 @@ export function ReviewCard({ item, refresh }: { item: SpecItem; refresh: () => v
           )}
         </div>
       </div>
+      {(r.reviewers?.length ?? 0) > 0 && (
+        <p className="flex flex-wrap items-center gap-1.5 text-[13px] text-text">
+          <span className="font-medium text-text-strong">Teammate reviews:</span>
+          {r.reviewers.map((v) => <Badge key={v.who} tone={v.verdict === 'approved' ? 'ok' : 'warn'}>{v.who} {v.verdict}</Badge>)}
+          <Meta>A teammate's approval is advice: merging the pull request is still the spec approval, and it is yours.</Meta>
+        </p>
+      )}
       {r.state === 'unavailable' && <p role="alert" className="rounded-md bg-danger-subtle px-2.5 py-1.5 text-[12.5px] text-danger-text">{r.error}</p>}
       {r.state === 'none' && (
         <div className="space-y-2">
@@ -214,7 +221,7 @@ export function ReviewCard({ item, refresh }: { item: SpecItem; refresh: () => v
       {lines.length > 0 && (
         <div className="space-y-2">
           <h3 className="text-[13px] font-semibold text-text-strong">Comments on lines</h3>
-          {lines.map((t) => <LineThread key={t.id} item={item} thread={t} refresh={refresh} />)}
+          {lines.map((t) => <LineThread key={t.id} endpoint={commentsUrl(item.id)} open={r.state === 'open'} thread={t} refresh={refresh} />)}
         </div>
       )}
       {general.length > 0 && (
@@ -226,8 +233,8 @@ export function ReviewCard({ item, refresh }: { item: SpecItem; refresh: () => v
       {r.threads.length === 0 && r.state === 'open' && <Meta>No comments yet. Comments on drawings show under each drawing above.</Meta>}
       {r.state === 'open' && (
         <div className="space-y-4 border-t border-border pt-3">
-          <CommentBox specId={item.id} label="Comment on the whole spec" on={{ kind: 'general' }} refresh={refresh} />
-          <LineForm item={item} refresh={refresh} />
+          <CommentBox endpoint={commentsUrl(item.id)} label="Comment on the whole spec" on={{ kind: 'general' }} refresh={refresh} />
+          <LineForm endpoint={commentsUrl(item.id)} refresh={refresh} files={['spec.md', 'testing.md', ...(item.tool?.files ?? []).map((f) => `tool/${f.path}`)]} />
         </div>
       )}
     </Card>

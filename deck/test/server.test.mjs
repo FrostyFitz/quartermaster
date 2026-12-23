@@ -215,11 +215,25 @@ describe('sign-in form and persistent cookie', () => {
   });
 
   test('next cannot leave the site', async () => {
-    for (const next of ['//evil.com', 'https://evil.com', '/\\evil.com']) {
+    for (const next of ['//evil.com', 'https://evil.com', '/\\evil.com', '/\t/evil.example', '/\n/evil.example', '/\r/evil.example', '/\u0000/evil.example']) {
       const res = await fetch(ctx.origin + '/login', form({ token: 'sekret-token', next }));
       assert.equal(res.status, 303);
-      assert.equal(res.headers.get('location'), '/', next);
+      assert.equal(res.headers.get('location'), '/', JSON.stringify(next));
     }
+    const ok = await fetch(ctx.origin + '/login', form({ token: 'sekret-token', next: '/specs?x=1' }));
+    assert.equal(ok.headers.get('location'), '/specs?x=1');
+  });
+
+  test('a form post carrying the page real origin signs in (#103)', async () => {
+    const page = await ctx.get('/specs');
+    assert.equal(page.headers.get('referrer-policy'), 'same-origin');
+    const good = await fetch(ctx.origin + '/login', form({ token: 'sekret-token', next: '/' }, { origin: ctx.origin }));
+    assert.equal(good.status, 303);
+    assert.match(good.headers.get('set-cookie'), /^qm_deck_token=/);
+    const bad = await fetch(ctx.origin + '/login', form({ token: 'wrong', next: '/' }, { origin: ctx.origin }));
+    assert.equal(bad.status, 401);
+    const nul = await fetch(ctx.origin + '/login', form({ token: 'sekret-token' }, { origin: 'null' }));
+    assert.equal(nul.status, 403);
   });
 
   test('a cross-origin login is refused', async () => {

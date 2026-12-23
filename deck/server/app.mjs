@@ -75,7 +75,9 @@ function authCookie(req, token) {
 
 // Only a same-site path may be redirected to after sign-in.
 function safeNext(next) {
-  return /^\/(?![/\\])/.test(next) ? next : '/';
+  if (!/^\/(?![/\\])/.test(next) || /[\u0000-\u001f\u007f]/.test(next)) return '/';
+  // Browsers strip tabs and newlines, so also check where the URL really resolves.
+  return new URL(next, 'http://deck.invalid').origin === 'http://deck.invalid' ? next : '/';
 }
 
 const esc = (t) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -164,7 +166,7 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
 
   return async function handler(req, res) {
     res.setHeader('x-content-type-options', 'nosniff');
-    res.setHeader('referrer-policy', 'no-referrer');
+    res.setHeader('referrer-policy', 'same-origin');
     res.setHeader('x-frame-options', 'DENY');
     res.setHeader('content-security-policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'");
     try {
@@ -267,7 +269,17 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
         if (action === 'finish' && req.method === 'POST') return json(res, 200, await records.reviews.finishQuestions(id));
         throw new HttpError(405, 'method not allowed');
       }
-      const spec = /^\/api\/specs(?:\/([^/]+)(?:\/(approve|approve-tests|changes|critique|layout|diagrams|review\/comments|review\/publish)|\/files\/([^/]+)|\/diagrams\/([^/]+)\/remove)?)?$/.exec(url.pathname);
+      const team = /^\/api\/team(?:\/([^/]+)\/([^/]+)\/(\d+)(?:\/(review|comments))?)?$/.exec(url.pathname);
+      if (team) {
+        const [, owner, name, number, action] = team;
+        if (!owner && req.method === 'GET') return json(res, 200, await records.team.list());
+        const repo = `${owner}/${name}`;
+        if (owner && !action && req.method === 'GET') return json(res, 200, await records.team.get(repo, Number(number)));
+        if (action === 'review' && req.method === 'POST') return json(res, 200, await records.team.submitReview(repo, Number(number), await readBody(req)));
+        if (action === 'comments' && req.method === 'POST') return json(res, 201, await records.team.postComment(repo, Number(number), await readBody(req)));
+        throw new HttpError(405, 'method not allowed');
+      }
+      const spec = /^\/api\/specs(?:\/([^/]+)(?:\/(approve|approve-tests|changes|critique|test-review|conformance|layout|diagrams|review\/comments|review\/publish)|\/files\/([^/]+)|\/diagrams\/([^/]+)\/remove)?)?$/.exec(url.pathname);
       if (spec) {
         const [, id, action, file, diagram] = spec;
         if (!id && req.method === 'GET') return json(res, 200, await records.specs.list());
@@ -285,6 +297,7 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
         if (action === 'review/comments' && req.method === 'POST') return json(res, 201, await records.specs.postComment(id, await readBody(req)));
         if (action === 'review/publish' && req.method === 'POST') return json(res, 200, await records.specs.publishReview(id));
         if (action === 'changes' && req.method === 'POST') return json(res, 201, await records.specs.requestChanges(id, await readBody(req)));
+        if ((action === 'test-review' || action === 'conformance') && req.method === 'POST') return json(res, 200, await records.specs.setReview(id, action, await readBody(req)));
         if (action === 'critique' && req.method === 'POST') return json(res, 201, await records.specs.requestCritique(id, await readBody(req)));
         throw new HttpError(405, 'method not allowed');
       }

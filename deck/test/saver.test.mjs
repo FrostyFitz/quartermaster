@@ -1,7 +1,7 @@
 // The save queue behind every editable spec file (src/spec/saver.ts), driven with a fake server.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { createSaver } from '../src/spec/saver.ts';
+import { createSaver, leaveWarning } from '../src/spec/saver.ts';
 
 // A server that holds one file; each PUT resolves when the test lets it.
 function fake(content = 'v0') {
@@ -82,5 +82,32 @@ describe('spec file save queue', () => {
     await f.release();
     assert.equal(f.s.content, 'mine');
     assert.equal(sv.conflict, false);
+  });
+});
+
+describe('leaving the spec editor with an unsaved draft (#122)', () => {
+  test('leaveWarning names the file for a dirty draft and stays silent otherwise', () => {
+    assert.match(leaveWarning('spec.md', true), /spec\.md/);
+    assert.equal(leaveWarning('spec.md', false), null);
+  });
+
+  test('a draft whose first save is still in flight is not saved, so leaving warns', async () => {
+    const f = fake();
+    const sv = createSaver(f.put, () => {}, 5);
+    sv.edit('a', { content: 'v0', hash: 'h0' });
+    await pause(); // first PUT sent, unanswered
+    assert.ok(sv.busy && !sv.conflict && sv.error === null);
+    assert.match(leaveWarning('spec.md', 'a' !== f.s.content), /not saved/);
+  });
+
+  test('after the first save conflicts the draft is held and leaving still warns', async () => {
+    const f = fake();
+    const sv = createSaver(f.put, () => {}, 5);
+    sv.edit('a', { content: 'v0', hash: 'h0' });
+    await pause();
+    f.s.hash = 'h-worker'; // the worker edited the file meanwhile
+    await f.release();
+    assert.ok(sv.conflict);
+    assert.match(leaveWarning('spec.md', 'a' !== f.s.content), /not saved/);
   });
 });

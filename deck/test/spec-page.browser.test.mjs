@@ -99,6 +99,7 @@ describe('spec page in a real browser', { skip }, () => {
     writeFileSync(join(specDir(), 'test-report.md'), '- a.test proves a login with no session goes to the provider\n');
     const inRepo = (...a) => execFileSync(join(ROOT, 'bin', 'fm-spec.sh'), a, { cwd: repo, env: fixture.env, stdio: 'pipe' }).toString();
     inRepo('tests', 'sso-login', 'a.test');
+    inRepo('test-review', 'sso-login', 'off');
     inRepo('request', 'sso-login', '--tests');
     await until(() => button('Approve tests'), 'Approve tests');
     assert.equal(await b.eval(`document.body.innerText.includes('goes to the provider')`), true);

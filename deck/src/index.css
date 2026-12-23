@@ -18,14 +18,16 @@
   input::placeholder, textarea::placeholder { color: var(--muted); }
   button:not(:disabled), [role="button"]:not(:disabled) { cursor: pointer; }
   html { overscroll-behavior-y: none; }
-  html, body, #root { height: 100%; }
+  /* From md up the deck is a fixed-height shell whose #main pane scrolls. Below md the document
+     scrolls, so an iPhone status-bar tap (which only reaches the window) returns to the top. */
+  @media (min-width: 48rem) { html, body, #root { height: 100%; } }
   body {
     font: 400 0.875rem/1.55 var(--font-body);
     background: var(--bg);
     color: var(--text);
     -webkit-font-smoothing: antialiased;
-    overflow: hidden;
   }
+  @media (min-width: 48rem) { body { overflow: hidden; } }
   /* Keyboard focus only; a pointer click never paints the ring. */
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   ::selection { background: var(--accent-subtle); color: var(--text-strong); }
@@ -56,6 +58,10 @@ body::before {
     radial-gradient(ellipse at 50% 80%, color-mix(in srgb, var(--accent) 3%, transparent) 0%, transparent 50%);
 }
 
+/* A pane holds its own absolutely placed children (the sr-only labels), so they cannot stretch the
+   document past the screen. */
+.scroll-pane { position: relative; }
+
 /* A thin scrollbar thumb, drawn only while a pane is scrolled or hovered. */
 @media (hover: hover) {
   .scroll-pane { scrollbar-width: thin; scrollbar-color: transparent transparent; }
@@ -63,6 +69,7 @@ body::before {
 }
 
 /* Rendered markdown (components/Markdown.tsx) */
+.qm-md { overflow-wrap: break-word; }
 .qm-md > :first-child { margin-top: 0; }
 .qm-md > :last-child { margin-bottom: 0; }
 .qm-md p, .qm-md ul, .qm-md ol, .qm-md pre, .qm-md blockquote, .qm-md table { margin: 0.6em 0; }

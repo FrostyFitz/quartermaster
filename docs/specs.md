@@ -34,14 +34,16 @@ A spec written before this section existed has no `testing.md` and fails `check`
 The worker's report is `test-report.md`: the tests, the file each is in and what each proves.
 `fm-spec.sh tests <task-id> <test-file>...` records each committed, unmodified file in `spec.json` under `tests.files` as its git blob id, and refuses anything else.
 The Spec page shows the report and the recorded files under Tests built, and `fm-spec.sh comment` posts the same on the issue.
-The tests' approval is its own hold, `<task-id>-tests-approval`, whose revision covers the unit-testing section, the report and the recorded files, so the captain approves what they read.
+The tests' approval is its own hold, `<task-id>-tests-approval`, whose revision covers the unit-testing section, the report, the recorded files and any [test review](#reviews), so the captain approves what they read.
 
 ### Approved tests are locked
 
 An approved test is the owner's statement of intent.
 The worker never weakens, deletes, skips or rewrites one to make it pass; a failing approved test means the code is wrong until the owner says otherwise.
 When one must change, the worker reports `needs-decision` keyed `test-change`, Quartermaster runs `fm-spec.sh request <task-id> --test-change --reason "<plain words>"`, which holds `<task-id>-test-change` with `Allow` and `Show me first` buttons (the reason is Quartermaster's, never the worker's raw text), and only after the captain agrees does the worker change the test and record it again with `fm-spec.sh tests <task-id> --amend "<why>" <test-file>...`.
-The amendment is logged in `tests.amendments` and shown on the Spec page, and Quartermaster says so when it reports the PR ready.
+An amend merges: the named files get their new blobs (or are added) and every other approved test stays recorded, so naming only the changed file is safe.
+To retire an approved test, add `--drop <test-file>` (repeatable, only with `--amend`); it must name a recorded test and the record may not end up empty.
+The amendment is logged in `tests.amendments` and its reason is shown on the Spec page; any dropped files are listed in `spec.json` and in the `verify-tests` output (not on the Spec page), and Quartermaster says so when it reports the PR ready.
 
 `fm-spec.sh verify-tests <task-id>` compares each recorded file's committed content at `HEAD` with what the owner approved, naming each one that changed or vanished.
 It also fails when tests are required but were never recorded, never put to the owner, still waiting for approval, or closed without `Approve tests`.
@@ -67,7 +69,7 @@ Anything still marked `TODO(spec)` is the worker's to complete, and `check` refu
 
 ```text
 data/<task-id>/spec/
-  spec.json                 schema qm-spec.v1: task, title, project, issue, decision, tests_decision, tests (files, amendments), draft (only while a deck-started spec waits for a worker)
+  spec.json                 schema qm-spec.v1: task, title, project, issue, decision, tests_decision, tests (files, amendments), draft (only while a deck-started spec waits for a worker), and the review switches and records
   spec.md                   the spec, markdown
   testing.md                the unit-testing section (required), or N/A: <reason>
   description.md            only for a deck-started spec: the captain's New spec description, in full
@@ -79,6 +81,11 @@ data/<task-id>/spec/
   critique-request.json     written by the deck's Critique spec button: {requested_at, rev}
   critique.working          empty marker Quartermaster creates when it dispatches the critic; the critic deletes it
   critique.md               the critic's findings, markdown
+  tool-instructions.md      only with an external spec tool: the worker's steps, written by init
+  tool/                     only with an external spec tool: the files fm-spec.sh adopt copied
+  test-review.md            the test reviewer's summary and criterion table; test-review.working marks it running
+  conformance-review.md     the conformance reviewer's table, bound to a pull request head; conformance.working marks it running
+  as-built.md               the differences the owner accepted or deferred
   post/                     written by fm-spec.sh comment: the SVGs and comment.md it posts
 ```
 
@@ -95,6 +102,41 @@ The `spec-phase` skill has Quartermaster dispatch a short read-only critic, whic
 The page shows Critique requested (request only), Critique in progress (`critique.working` present) or Critique ready (`critique.md` written at or after the request), with the findings and when they were written, and says so when the spec changed after the request.
 A new request replaces the previous critique, and is refused while one is requested or in progress.
 Approve spec and Ask for changes are unaffected: a critique never approves or blocks anything.
+
+## Reviews
+
+Two optional, independent readers can check the work.
+Neither is the worker marking its own work, and neither approves anything for the owner.
+
+- **Test review** (on by default when the spec has unit tests).
+  Before the owner is asked to approve the tests, a read-only reviewer on a different model checks that every acceptance criterion in `spec.md` (bullets under `## Acceptance criteria`, numbered `AC1`, `AC2`, and so on) and every mockup has a test that would fail without it.
+  With an external spec tool the criteria are read from the adopted covered files instead: bullets under any Acceptance criteria or Acceptance scenarios heading or bold label, in path order.
+  It writes `test-review.md`: a short summary first, then one `| ID | ... |` row per criterion and mockup.
+  The summary shows at the top of Tests built, with the worker report beneath it; Approve tests covers the review, so a review or a test change after the owner looked changes the revision they approve.
+  `fm-spec.sh request --tests` waits for it (exit 4 says what to do), and tests changed after a review make it stale.
+  When no reviewer can run, `fm-spec.sh review <id> test --unavailable "<why>"` records that, and the page says Not reviewed.
+- **Conformance review** (off by default).
+  After the worker reports a pull request, a reviewer compares the diff with the approved spec, tests and drawings and writes `conformance-review.md` with one row per item: `| ID | verdict | severity | files | evidence |`.
+  Items are the acceptance criteria, the open-question answers, the mockups and the decisions; verdicts are met, partly, not met, not verifiable here, and approved difference; severities are High, Medium and Low.
+  Only the acceptance criteria (`AC`) and mockups (`M`) are completeness-checked; the answers and decisions rest on the reviewer's procedure.
+  A not verifiable here criterion counts as High.
+  The verdict is bound to the pull request head; a new head invalidates only the items whose files changed.
+  An incremental re-review (`--since <last reviewed head> --repo <dir>`) needs a fresh row for each of those items.
+  While a High item is open the worker's `done:` is refused (`fm-spec.sh verify-conformance`) and, best effort, the `quartermaster/conformance` commit status (`bin/fm-conformance-status.sh`) blocks the merge.
+  The `done:` check reads the pull request head from the forge when it can, else the worker copy's HEAD.
+  Limit: a push after `done:` carries no status and nothing checks it at merge.
+  Each High is settled by the owner as fix it, accept it or defer it; `fm-spec.sh as-built <id> <item> accepted|deferred --note ...` records the difference in `as-built.md` (a deferral needs `--issue`), and that file goes into the pull request description.
+  An acceptance or deferral covers only the verdict the owner saw; a later review with a different verdict reopens the item.
+
+Each is switched by the first of: the spec (`fm-spec.sh test-review|conformance <id> on|off`, or the buttons on the Spec page), the project's registry entry (`test-review=on|off`, `conformance=on|off`), the home's `config/test-review` or `config/conformance-review` file holding `on` or `off`, and the default.
+`fm-spec.sh reviews [<project>]` prints what applies and where it was set; a malformed value is refused with the file or entry named.
+Switching a review on is the owner's advance request for that separate review, so no further ask is needed before dispatching it.
+
+Hard caps stop loops: two test-review passes, one builder revision after a test review, three conformance reviews, two fix rounds after one.
+At a cap `fm-spec.sh request <id> --review-cap test|conformance` holds one decision (accept as they stand, one more round, stop); `fm-spec.sh grant <id> test|conformance` records a round the owner allowed, counted separately.
+`fm-spec.sh cap-choice <id> test|conformance accept|stop` records the other two answers: accept writes each open conformance finding into `as-built.md` as accepted, stop ends the reviews for the task; after either, that review no longer blocks the work. A cap choice is final for the task, whatever is pushed later.
+A reviewer must not be the builder: the same task id or the same session id is refused.
+`bin/fm-spec-review.py` owns the rules; the `spec-test-review` and `spec-conformance-review` skills are what the reviewers follow, and the `spec-phase` skill is what Quartermaster follows to dispatch them.
 
 ## Diagrams
 
@@ -155,7 +197,10 @@ GitHub does not render Excalidraw, and a collapsed block of scene JSON is not a 
 It adds no link to the deck, which listens only on this machine and so helps no reader of the issue.
 It prints the markdown and, on stderr, the command to post it, which on GitHub is `gh-axi issue comment <n> -R <owner/repo> --body-file comment.md --attach ./<id>.svg ...` run from `post/`.
 `--attach` uploads each file and rewrites its reference to the uploaded image, so the issue shows every drawing inline with nothing hosted by Quartermaster.
+After posting, the same command runs `fm-spec.sh outdate`, which minimizes every earlier spec comment on the GitHub issue as outdated (GraphQL `minimizeComment`, classifier OUTDATED), so only the newest shows expanded.
+It touches only comments that start with the `<!-- qm-spec:<task-id> -->` marker and share the newest one's author, and a failure is reported but never fails the post.
 For a project with no issue tracker, or a forge without attachments such as Azure DevOps, the same markdown is posted and the SVG files left in `post/` are attached by hand.
+Azure DevOps and other trackers are unchanged: their earlier spec comments stay as posted.
 
 The renderer is [`bin/fm-spec-render.py`](../bin/fm-spec-render.py), using only the Python standard library, so a worker on any machine can post without a browser.
 It draws a clean, readable version of the scene (shapes, bound and free arrows, labels, lines, freehand strokes and text) rather than Excalidraw's hand-drawn look, and skips what it does not know.
@@ -171,7 +216,7 @@ GitHub is the only forge supported.
   A project's registry entry overrides it with a `specs=owner/repo` token, or `specs=none` to keep that project's specs local; `bin/fm-spec.sh repo [project]` prints the repository that applies, and nothing when the spec stays local.
   Nothing is built in: an unset setting is today's local-only behaviour, and a malformed value is refused with a message naming where it was set.
 - **Publish.** `fm-spec.sh publish <task-id>` pushes the spec folder to `<project>/<task-id>/` on the branch `spec/<task-id>` of that repository and opens a pull request with `gh`, or updates the one already open with one commit per change.
-  It publishes `spec.md`, `testing.md`, `test-report.md`, `diagrams.json`, each drawing's `.excalidraw` and a rendered `.svg` so GitHub shows the picture, and never `spec.json`.
+  It publishes `spec.md`, `testing.md`, `test-report.md`, `test-review.md` (only while it matches the recorded tests), `diagrams.json`, an external spec tool's `tool/` files, each drawing's `.excalidraw` and a rendered `.svg` so GitHub shows the picture, and never `spec.json`.
   The review (repository, branch, number, URL) is recorded in `spec.json`, and the pull request is registered with `fm-contributions.sh track` so its comments and its merge reach Quartermaster like other pull request activity.
   The local copy stays authoritative: edits made on GitHub are not read back into the local files.
   A spec can opt out: `fm-spec.sh draft --local` or `fm-spec.sh local <task-id> on` keeps it local, and the deck's New spec page offers Keep this spec local whenever the project has a repository.
@@ -185,8 +230,93 @@ GitHub is the only forge supported.
   When someone else merges, `fm-spec.sh settle <task-id>` closes the hold from the merge; the deck runs it on seeing the merge and Quartermaster runs it on the contributions wake.
   A pull request closed without merging is shown as not an approval and the hold stays open; publishing again opens a new pull request on the same branch.
 
+### Team reviews
+
+A spec published to the spec repository is shared: repository access is who can see it, and merged spec pull requests are the archive.
+The deck's Team reviews page lists the open pull requests on a `spec/` branch in every spec repository the home names (`config/spec-repo` and each project's `specs=` token, each repository once) that someone other than the viewer opened.
+The viewer is whoever `gh` is signed in as, compared case-insensitively; the deck adds no server, token or login, and the page's own pull requests never appear there.
+Opening one shows the same review view as the Spec page, read only: the spec and unit-testing text, the test report, each drawing (the rendered `.svg` that `publish` pushes), line comments, comments pinned to a drawing and comments on the whole spec, with boxes that post the viewer's comments and replies under their own account.
+Nothing is pushed from the viewer's home, and nobody's spec is edited from this page.
+
+- **Approve on GitHub** submits a pull request review with event APPROVE, and **Request changes** submits REQUEST_CHANGES with a written reason.
+  Neither merges, closes or edits the pull request, and neither touches the owner's held approval.
+- **The owner sees it.** The Review on GitHub card on the owner's Spec page lists each other reviewer's latest standing review ("Joe approved", "Li requested changes"); a dismissed review drops off, and the owner's own reviews and plain comments are not counted.
+- **Approval is unchanged.** The merge is still the spec approval and stays with the owner, so a teammate's approval is advice and cannot start the owner's build.
+- **No spec repository.** The page says plainly that team reviews need one and how to set it.
+
+## External spec tools
+
+A project can name an external spec tool (speckit, Superpowers, an in-house set of skills) so its files are the spec instead of a hand-written `spec.md`.
+With nothing set, every behaviour on this page is unchanged.
+
+- **Setting.** A `spec-tool=<name>` token in the project's registry entry, else the first line of `config/spec-tool` that is not blank or a `#` comment; `spec-tool=none` keeps the built-in format for one project.
+  `bin/fm-spec.sh tool [project]` prints the tool that applies.
+- **Declaration.** `config/spec-tools/<name>.json`, private to the home and checked against [`docs/schemas/spec-tool.v1.schema.json`](schemas/spec-tool.v1.schema.json).
+  A missing or malformed file is refused with a message naming it; there is no fallback to the built-in format.
+  [`docs/configuration.md`](configuration.md#external-spec-tool-configspec-tool-and-configspec-toolsnamejson) owns the fields.
+- **Worker.** `fm-spec.sh init` writes `tool-instructions.md` from the declared steps.
+  The worker runs them in its copy, commits the files, and `fm-spec.sh adopt <task-id>` copies them one way into `data/<task-id>/spec/tool/` and records each file's committed blob id in `spec.json`.
+  `fm-spec.sh check` refuses adopted covered files with no acceptance criteria it can read (bullets under an `Acceptance criteria` or `Acceptance scenarios` heading or bold label), then runs the declared `before_approval` command checks (a nonzero exit refuses and shows its output; after three failing passes the remainder goes to the owner as one held decision), and `request` refuses a covered file that differs from the adopted blob, so the owner approves exactly the files they saw.
+  After the build, `fm-spec.sh check-build <task-id>` runs the `after_build` checks and lists a covered file changed after approval; that is reported, never blocking.
+- **This task's files only.** For every tool, `adopt`, `request` and the proof's `produces` consider only files added or changed on the task branch since its merge base with the default branch (`origin/HEAD`, else `main` or `master`), so a glob such as the Superpowers example's does not pick up earlier features' files.
+  A copy sitting on the default branch itself with no `origin/HEAD` has no base, and every match counts.
+- **Unchanged.** The unit-testing section and the tests-first, tests-approval and test-change steps, the drawings (unless the declaration sets `"drawings": "optional"`), the issue and the owner's approval hold.
+  The tool's task list is an input to `testing.md`, and the tool's own human sign-off is replaced by the deck's approval, not duplicated.
+- **Spec page.** The covered files show read-only in place of the spec pane, under the tool's `summary` output and a proof strip when declared.
+  The owner's changes are comments (Ask for changes, line comments on any covered file); the worker edits the files and adopts them again.
+  The Critique spec request names the covered files, `publish` copies them to `<project>/<task-id>/tool/` in the specs repository, and the Team reviews page lists each one.
+- **Proof.** Off unless `proof` is declared.
+  [`bin/fm-step-proof.sh`](../bin/fm-step-proof.sh) reads the runtime's own session log (a reader for claude, pinned to log format version 2) and reports each declared skill as proven (the call is logged and its `produces` file was written after it), hand-written, or unproven.
+  Only calls made since the task's recorded spawn count (a relaunch restarts that time), and `produces` is matched in the `locate` folder when one is declared.
+  A step with a `when` condition that left no call and no file reads as skipped and needs no proof.
+  Skill checks (`checks.*.skill`) are not proof-checked.
+  A runtime with no reader prints "cannot prove", and a missing, unreadable or unknown-format log leaves every step unproven; neither reads as passed.
+  It shows a step ran, not that it ran well.
+  With `"proof": {"required": true}` an unproven or hand-written step stops the spec's approval `request`.
+
+### Example declarations
+
+Neither tool is built in; these are files a team would write.
+
+Speckit (`github/spec-kit`) writes `specs/<NNN-name>/` and records it in `.specify/feature.json`:
+
+```json
+{
+  "name": "speckit",
+  "skills": [
+    { "id": "specify", "run": "speckit-specify", "produces": "spec.md" },
+    { "id": "clarify", "run": "speckit-clarify", "when": "open questions exist" },
+    { "id": "plan", "run": "speckit-plan", "produces": "plan.md" },
+    { "id": "tasks", "run": "speckit-tasks", "produces": "tasks.md" }
+  ],
+  "locate": "jq -r .feature_directory .specify/feature.json",
+  "spec_files": ["spec.md", "plan.md", "tasks.md", "research.md", "data-model.md", "contracts/**", "checklists/**"],
+  "approval_covers": ["spec.md", "plan.md", "tasks.md"],
+  "checks": {
+    "before_approval": [{ "name": "analyze", "skill": "speckit-analyze" }],
+    "after_build": [{ "name": "converge", "skill": "speckit-converge" }]
+  },
+  "proof": { "required": false }
+}
+```
+
+Superpowers (`obra/superpowers`) writes a design document and a plan under `docs/superpowers/`, with no folder per feature, so `locate` is not needed:
+
+```json
+{
+  "name": "superpowers",
+  "skills": [
+    { "id": "design", "run": "brainstorming", "produces": "docs/superpowers/specs/*-design.md" },
+    { "id": "plan", "run": "writing-plans", "produces": "docs/superpowers/plans/*.md" }
+  ],
+  "spec_files": ["docs/superpowers/specs/*-design.md", "docs/superpowers/plans/*.md"],
+  "approval_covers": ["docs/superpowers/specs/*-design.md", "docs/superpowers/plans/*.md"],
+  "checks": { "after_build": [{ "name": "code-review", "skill": "requesting-code-review" }] }
+}
+```
+
 ## Approval
 
 A spec is a draft until a request exists, awaiting approval while its held task is open, and approved once that task closes.
 The deck derives the state from the hold and stores none.
-The Approve button names the revision the captain was looking at and is refused when the spec text, the unit-testing section, the order and names in `diagrams.json`, or any drawing changed since, or a drawing was added or removed, so the approval always covers what they read.
+The Approve button names the revision the captain was looking at and is refused when the spec text, an external spec tool's adopted files, the unit-testing section, the order and names in `diagrams.json`, or any drawing changed since, or a drawing was added or removed, so the approval always covers what they read.

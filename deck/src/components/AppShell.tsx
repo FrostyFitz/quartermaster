@@ -45,7 +45,7 @@ function StatusBar({ onMenu }: { onMenu: () => void }) {
   }, []);
   const stale = fleet.error || fleet.data?.stale;
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 px-3 max-md:h-12 max-md:border-b max-md:border-border max-md:bg-chrome md:px-6">
+    <header className="flex h-14 shrink-0 max-md:sticky max-md:top-0 max-md:z-20 items-center gap-2 px-3 max-md:h-12 max-md:border-b max-md:border-border max-md:bg-chrome md:px-6">
       <button type="button" onClick={onMenu} aria-label="Open navigation" className="-ml-1 flex h-10 w-10 items-center justify-center rounded-md text-muted hover:bg-bg-hover hover:text-text md:hidden">
         <Menu size={20} aria-hidden />
       </button>
@@ -80,7 +80,7 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
     });
   };
   return (
-    <div className="relative z-10 flex h-full md:gap-1 md:p-2 md:pr-0">
+    <div className="relative z-10 flex min-h-full md:h-full md:gap-1 md:p-2 md:pr-0">
       <a href="#main" className="sr-only z-50 rounded-md bg-accent px-3 py-2 text-accent-fg focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Skip to content</a>
 
       <aside className="hidden shrink-0 flex-col rounded-xl border border-border bg-card pt-3 transition-[width] duration-150 md:flex" style={{ width: collapsed ? RAIL_COLLAPSED : RAIL_EXPANDED }}>
@@ -110,7 +110,7 @@ export function AppShell({ path, children }: { path: string; children: ReactNode
 
       <div className="flex min-w-0 flex-1 flex-col">
         <StatusBar onMenu={() => setDrawer(true)} />
-        <main id="main" tabIndex={0} aria-label="Deck" className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden scroll-pane focus-visible:outline-offset-[-2px]">{children}</main>
+        <main id="main" tabIndex={0} aria-label="Deck" className="flex-1 max-md:overflow-x-clip md:min-h-0 md:overflow-y-auto md:overflow-x-hidden scroll-pane focus-visible:outline-offset-[-2px]">{children}</main>
       </div>
     </div>
   );

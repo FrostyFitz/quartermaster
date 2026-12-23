@@ -44,6 +44,7 @@ describe('spec review on GitHub', () => {
   };
   const ghLog = () => (existsSync(ctx.fixture.ghLog) ? readFileSync(ctx.fixture.ghLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
   const ghWrites = () => ghLog().filter((c) => c.args[0] !== 'api' || c.args[1] !== 'graphql');
+  const approvalNotes = async (id) => (await (await ctx.get('/api/inbox')).json()).pending.filter((n) => JSON.stringify(n).includes(`backlog item ${id}-spec-approval`));
   const review = async () => (await (await ctx.get('/api/specs/sso-login')).json()).review;
   const post = (body, on) => ctx.send('POST', '/api/specs/sso-login/review/comments', { body, on });
 
@@ -220,6 +221,7 @@ describe('spec review on GitHub', () => {
     assert.equal(ok.status, 200);
     assert.deepEqual(calls.slice(-1), ['approve sso-login']);
     assert.equal((await (await ctx.get('/api/specs/sso-login')).json()).state, 'approved');
+    assert.equal((await approvalNotes('sso-login')).length, 1, 'Quartermaster gets exactly one note for the approval');
   });
 
   test('a PR merged by someone else is settled once and the spec shows as approved', async () => {
@@ -231,5 +233,6 @@ describe('spec review on GitHub', () => {
     await wait(300);
     assert.deepEqual(calls, ['settle api-keys']);
     assert.equal((await (await ctx.get('/api/specs/api-keys')).json()).state, 'approved');
+    assert.equal((await approvalNotes('api-keys')).length, 1, 'Quartermaster gets exactly one note for the merge');
   });
 });

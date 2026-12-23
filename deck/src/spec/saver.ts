@@ -91,3 +91,6 @@ export function createSaver(put: (content: string, baseHash: string) => Promise<
     acked: s.acked,
   };
 }
+
+/** The confirm text for leaving while the draft is not on the server yet (waiting, saving, or held); null when nothing is at risk. */
+export const leaveWarning = (name: string, dirty: boolean) => (dirty ? `Your edit to ${name} is not saved. Leave and discard it?` : null);

@@ -16,6 +16,7 @@ const IMAGE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image
 const SEVERITY_RANK = { high: 0, medium: 1, low: 2 };
 const MAX_QUOTE = 1500;
 const MAX_QUESTION = 1500;
+const MAX_NOTE_ANSWERS = 3000;
 
 const readJson = async (file) => JSON.parse(await readFile(file, 'utf8'));
 
@@ -46,10 +47,11 @@ export function createReviews({ home, env, sendNote, receipts, holds, notifyDeci
   async function readResponses(id) {
     try {
       const r = await readJson(join(root, id, 'responses.json'));
-      const obj = (v) => (v && typeof v === 'object' ? v : {});
+      // Prototype-free, so a question id like "constructor" is never an inherited property that looks answered.
+      const obj = (v) => Object.assign(Object.create(null), v && typeof v === 'object' ? v : {});
       return { threads: Array.isArray(r.threads) ? r.threads : [], answers: obj(r.answers), questionAnswers: obj(r.questionAnswers) };
     } catch {
-      return { threads: [], answers: {}, questionAnswers: {} };
+      return { threads: [], answers: Object.create(null), questionAnswers: Object.create(null) };
     }
   }
   function updateResponses(id, change) {
@@ -256,7 +258,18 @@ export function createReviews({ home, env, sendNote, receipts, holds, notifyDeci
     if (left.length) line += `; unanswered: ${left.join(', ')}`;
     line = line.slice(0, 480);
     await holds.record({ task: item.hold, answer: line, label: 'Answered the review questions', source: `the Quartermaster deck, review ${id}` });
-    const full = [line, ...done.map((q) => `${q.id}: ${q.question} -> ${questionAnswers[q.id].answer}`)].join('\n');
+    // The note must fit sendNote's 4,000 characters with its header, so list answers up to a budget and point to the rest.
+    const lines = done.map((q) => `${q.id}: ${q.question} -> ${questionAnswers[q.id].answer}`);
+    const kept = [];
+    let size = line.length;
+    for (const l of lines) {
+      if (size + l.length + 1 > MAX_NOTE_ANSWERS) break;
+      kept.push(l);
+      size += l.length + 1;
+    }
+    const cut = lines.length - kept.length;
+    const tail = cut ? [`${cut} more ${cut === 1 ? 'answer' : 'answers'} not shown here; the full answers are in data/reviews/${id}/responses.json.`] : [];
+    const full = [line, ...kept, ...tail].join('\n');
     return { closed: true, ...(await notifyDecision({ task: item.hold, label: 'Answered the review questions', answer: full, from: `the deck's review ${id}` })) };
   }
 

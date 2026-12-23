@@ -57,13 +57,16 @@ export async function browser() {
     go: async (url) => {
       await page('Page.enable');
       await page('Page.navigate', { url });
+      // Return once the new document has a body (an SVG document never has one): a read right after navigating can land between documents.
+      await until(async () => (await page('Runtime.evaluate', { expression: '!!(document.body || document.documentElement?.localName === "svg")', returnByValue: true })).result?.value === true, 'the page body');
     },
     eval: async (expression) => {
       const r = await page('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? 'evaluate failed');
       return r.result.value;
     },
-    viewport: (width, height) => page('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true }),
+    // Emulates a phone-sized (touch) or desktop-sized screen; call before go().
+    viewport: (width, height, mobile = true) => page('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile }),
     mouse: (type, x, y) => page('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 }),
     close: () => {
       ws.close();

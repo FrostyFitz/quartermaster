@@ -216,6 +216,7 @@ When the configured tasks-axi backlog gate applies, the spawn itself moves the w
 After spawning, confirm the worker is processing the brief and handle any trust dialog through `harness-adapters`.
 A persistent secondmate is recorded in the secondmate registry and runtime state, never as a backlog work item.
 Every ship task opens with a spec phase: the worker writes a spec and two diagrams, the captain approves them in the deck's Spec page, and only then does implementation start; load `spec-phase` on a `needs-decision` keyed `spec-approval`, on a note beginning "Spec feedback for task" or "Critique requested for spec", on a contributions wake for a spec's review pull request, and when a spec approval is answered.
+Switching a spec review on at any level (spec, project, home) is the captain's advance request for that separate review.
 
 Steer a worker with ordinary text through fail-closed `fm-send`: the message becomes a durable record in the task's steering inbox (multi-line text is legal) and the worker's terminal receives only a constant doorbell line, with the watcher re-ringing an unacknowledged local message and escalating a stuck one (`bin/fm-task-inbox-lib.sh`; `bin/fm-send.sh` owns the typed-plane carve-outs).
 When a steer answers an open keyed decision or blocker, pass `fm-send`'s `--resolve-key` so the answer itself closes that decision record at answer time, identically for local and remote workers (contract: `bin/fm-send.sh` header).

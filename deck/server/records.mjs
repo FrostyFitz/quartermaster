@@ -9,6 +9,7 @@ import { createDeliverables } from './deliverables.mjs';
 import { createProof } from './proof.mjs';
 import { createReviews } from './reviews.mjs';
 import { createSpecs } from './specs.mjs';
+import { createTeam } from './team.mjs';
 import { careOf } from './care.mjs';
 import { prReady, workerSummary } from './summaries.mjs';
 import { workerUsage } from './usage.mjs';
@@ -25,12 +26,12 @@ export class HttpError extends Error {
   }
 }
 
-export function run(cmd, args, { env = {}, input = '', timeout = 30_000 } = {}) {
+export function run(cmd, args, { env = {}, input = '', timeout = 30_000, cwd } = {}) {
   return new Promise((resolve, reject) => {
     const child = execFile(
       cmd,
       args,
-      { env: { ...process.env, ...env }, timeout, maxBuffer: 16 * 1024 * 1024 },
+      { cwd, env: { ...process.env, ...env }, timeout, maxBuffer: 16 * 1024 * 1024 },
       (err, stdout, stderr) => {
         if (err) return reject(Object.assign(new Error((stderr || err.message).trim().slice(0, 2000)), { code: err.code, stdout }));
         resolve(stdout);
@@ -232,6 +233,8 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {}, clau
   const reviews = createReviews({ home, env, sendNote, receipts, holds, notifyDecision });
   const specs = createSpecs({ home, env, liveEnv: () => ({ ...extraEnv, FM_HOME: home }), exec, bin, sendNote, holds, notifyDecision });
 
+  const team = createTeam({ env, liveEnv: () => ({ ...extraEnv, FM_HOME: home }), exec, repos: specs.repos });
+
   // Reply to a decision held for the owner, or drop it: either way the words close the held task.
   async function answerDecision(task, text, drop, option) {
     if (typeof task !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(task)) throw new HttpError(400, 'unknown decision');
@@ -255,5 +258,5 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {}, clau
   }
   const deliverables = createDeliverables({ home, env });
   const proof = createProof({ home, env });
-  return { fleet, receipts, sendNote, refresh, reviews, specs, deliverables, proof, answerDecision };
+  return { fleet, receipts, sendNote, refresh, reviews, specs, team, deliverables, proof, answerDecision };
 }

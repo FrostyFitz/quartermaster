@@ -239,6 +239,51 @@ test_wrapper_single_home() {
   pass "fm-tasks-axi.sh keeps the single-home layout addressing its own code-root backlog"
 }
 
+# A fake tasks-axi that counts every call, so the compatibility verdict cache is observable.
+make_counting_tasks_axi() {  # <dir>; the fake logs one line per call to <dir>/calls
+  mkdir -p "$1/bin"
+  cat > "$1/bin/tasks-axi" <<EOS
+#!/usr/bin/env bash
+echo "\$*" >> "$1/calls"
+case "\$1" in
+  --version) echo "tasks-axi 9.9.9" ;;
+  update) echo "--archive-body" ;;
+  mv) echo "[<id>...]" ;;
+esac
+EOS
+  chmod +x "$1/bin/tasks-axi"
+}
+
+compat_probe() {  # <dir> [min]; runs one fresh process, prints its verdict
+  (PATH="$1/bin:$PATH" FM_TASKS_AXI_COMPAT_CACHE="$1/compat-cache" \
+    bash -c ". '$ROOT/bin/fm-tasks-axi-lib.sh'; [ -z '${2:-}' ] || FM_TASKS_AXI_MIN='${2:-}'; fm_tasks_axi_compatible && echo yes || echo no")
+}
+
+test_compat_verdict_is_cached_per_binary() {
+  local dir calls
+  dir="$TMP_ROOT/compat-cache"
+  make_counting_tasks_axi "$dir"
+  assert_equals "yes" "$(compat_probe "$dir")" "first probe verdict"
+  calls=$(wc -l < "$dir/calls")
+  [ "$calls" -ge 1 ] || fail "the first process did not probe tasks-axi"
+  assert_equals "yes" "$(compat_probe "$dir")" "cached verdict"
+  assert_equals "$calls" "$(wc -l < "$dir/calls")" "a second process with the same binary probed tasks-axi again"
+
+  assert_equals "no" "$(compat_probe "$dir" 99.0.0)" "a higher floor must not reuse the old verdict"
+
+  touch -d '2001-01-01' "$dir/bin/tasks-axi"
+  calls=$(wc -l < "$dir/calls")
+  assert_equals "yes" "$(compat_probe "$dir")" "verdict after the binary changed"
+  [ "$(wc -l < "$dir/calls")" -gt "$calls" ] || fail "a changed binary did not re-probe"
+
+  printf 'garbage\n' > "$dir/compat-cache"
+  calls=$(wc -l < "$dir/calls")
+  assert_equals "yes" "$(compat_probe "$dir")" "verdict with an unreadable cache"
+  [ "$(wc -l < "$dir/calls")" -gt "$calls" ] || fail "an unreadable cache did not fall back to probing"
+  pass "the tasks-axi compatibility verdict is cached per binary and floor, and a bad cache re-probes"
+}
+
+test_compat_verdict_is_cached_per_binary
 test_guard_reports_regular_code_root_backlog
 test_guard_reports_foreign_link_and_archive
 test_guard_silent_for_single_home

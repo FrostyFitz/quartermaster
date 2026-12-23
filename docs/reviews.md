@@ -86,7 +86,8 @@ The deck shows each question with its own buttons and a Recommended badge.
 A click records that question's answer in `responses.json` and changes nothing else, so answers can be given in several sittings and changed until the task closes.
 The held task closes through the keyed-answer path when the last question is answered, or when the captain presses Done for now (at least one answered).
 Its recorded answer is the short line `Answered N of M review questions`, naming the unanswered ids, because a recorded answer is capped at 512 characters.
-Quartermaster receives one note with every answered question and its words, and the full answers stay in `responses.json`.
+Quartermaster receives one note with the answered questions and their words, kept under the inbox note limit: when the answers are too long, the note says how many it left out and points to `responses.json`, which always holds every answer.
+If the note cannot be sent, the hold is still closed and the page says Quartermaster was not notified.
 The Waiting on you page shows the same per-question buttons on the card of that held task, in place of its whole-task quick answers.
 A whole-task button request for such a task is refused, so no single click can close the task with questions left.
 Reply and Drop it stay on the card, since they are the captain closing the task in their own words.

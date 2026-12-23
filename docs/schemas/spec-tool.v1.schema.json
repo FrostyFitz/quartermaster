@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "spec-tool.v1.schema.json",
+  "title": "Quartermaster external spec tool declaration",
+  "type": "object",
+  "required": [
+    "skills",
+    "spec_files"
+  ],
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "skills": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "run"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "run": {
+            "type": "string"
+          },
+          "when": {
+            "type": "string"
+          },
+          "produces": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "locate": {
+      "type": "string"
+    },
+    "spec_files": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      }
+    },
+    "approval_covers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      },
+      "description": "A subset of spec_files; defaults to all of them."
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "before_approval": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "command": {
+                "type": "string"
+              },
+              "skill": {
+                "type": "string"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "command"
+                ]
+              },
+              {
+                "required": [
+                  "skill"
+                ]
+              }
+            ]
+          }
+        },
+        "after_build": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "command": {
+                "type": "string"
+              },
+              "skill": {
+                "type": "string"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "command"
+                ]
+              },
+              {
+                "required": [
+                  "skill"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    "summary": {
+      "type": "string"
+    },
+    "proof": {
+      "type": "object",
+      "properties": {
+        "required": {
+          "type": "boolean"
+        }
+      }
+    },
+    "drawings": {
+      "enum": [
+        "required",
+        "optional"
+      ]
+    }
+  }
+}

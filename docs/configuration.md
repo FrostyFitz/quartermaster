@@ -13,6 +13,8 @@ Start with the directory layout, then use the setting reference for the behavior
 | Backlog, preferences, and memory | [Backlog backend](#backlog-backend-taskstoml--configbacklog-backend), [captain preferences](#captain-preferences-memory-vault--datacaptainmd--datacaptain-sharedmd), [startup memory budget](#startup-memory-budget-configstartup-memory-budget), and [stow guard](#stow-guard-configstow-guard) |
 | Supervision | [supervision host](#supervision-host-configsupervision-host) and the [attended-posture backstop](#attended-posture-backstop-configattended-backstop) |
 | Reviewing specs as pull requests in a separate repository | [Spec repository](#spec-repository-configspec-repo-and-specs) |
+| Writing specs with an external tool (speckit, Superpowers, your own) | [External spec tool](#external-spec-tool-configspec-tool-and-configspec-toolsnamejson) |
+| Independent test and conformance reviews of a spec | [Spec reviews](#spec-reviews-configtest-review-configconformance-review-test-review-and-conformance) |
 | Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) |
 | Fleet and worker metrics sent to an OpenTelemetry collector | [OpenTelemetry metrics](#opentelemetry-metrics-otel_exporter_otlp_endpoint) |
 | Disk reclaimed from a finished task's pool slot | [Pool slot reclaim](#pool-slot-reclaim-configreclaim-pool-slots) |
@@ -374,6 +376,22 @@ When launching a Secondmate, the primary copies the presence flag into its home 
 The presence flag is session-scoped enablement, so it transfers at launch and is left unchanged by live convergence into a running home.
 See [`trace-context.md`](trace-context.md) for carrier semantics, supported routes, the manual fleet-restart requirement, the session boundary, and safety limits; `bin/fm-trace-context-lib.sh`'s header owns the exact mechanics, and [`verification/trace-context.md`](verification/trace-context.md) records repeatable evidence.
 
+## External spec tool (config/spec-tool and config/spec-tools/NAME.json)
+
+`config/spec-tool` names the tool for the whole home (first line that is not blank or a `#` comment, or `none`), and a project's registry entry overrides it with `spec-tool=<name>` or `spec-tool=none`; `bin/fm-spec.sh tool [project]` prints what applies.
+The tool is declared in `config/spec-tools/<name>.json`, private to the home; its schema is [`docs/schemas/spec-tool.v1.schema.json`](schemas/spec-tool.v1.schema.json) and [`docs/specs.md`](specs.md#external-spec-tools) owns the behaviour and two example declarations.
+
+| Field | Meaning |
+|---|---|
+| `skills` (required) | Ordered steps the worker runs: `id`, `run` (the skill or instruction), optional `when`, optional `produces` (a glob of the file the step leaves). |
+| `spec_files` (required) | Globs, relative to the located folder or the repository, naming the files that are the spec. |
+| `approval_covers` | The subset of `spec_files` the owner's approval covers (default: all of them). |
+| `locate` | A command run in the worker's copy that prints the folder the tool wrote into. |
+| `checks.before_approval`, `checks.after_build` | Named checks, each a `command` (nonzero refuses) or a `skill` (a step the worker runs). |
+| `summary` | A command that prints markdown for the top of the Spec page. |
+| `proof` | `{ "required": bool }`: show, or require, proof that declared skills ran. |
+| `drawings` | `"required"` (default) or `"optional"`. |
+
 ## Spec repository (config/spec-repo and specs=)
 
 By default a spec stays in `data/<task>/spec/`.
@@ -381,6 +399,13 @@ By default a spec stays in `data/<task>/spec/`.
 A project's `data/projects.md` entry overrides it with `specs=owner/repo`, or `specs=none` to keep that project's specs local.
 Both are read only by `bin/fm-spec.sh repo`, which `publish`, `approve` and the deck use; no repository name is built in, so a team points it at its own.
 [`specs.md`](specs.md) "Spec repository" owns the behaviour.
+
+## Spec reviews (config/test-review, config/conformance-review, test-review= and conformance=)
+
+`config/test-review` and `config/conformance-review` each hold `on` or `off` and set that review for every spec in the home; a project's `data/projects.md` entry overrides them with `test-review=on|off` or `conformance=on|off`, and a spec's own switch overrides both.
+Absent, the test review is on and the conformance review is off.
+A value that is not `on` or `off` is refused by `bin/fm-spec.sh reviews`, naming the file or entry.
+[`specs.md`](specs.md) "Reviews" owns the behaviour.
 
 ## Fleet activity ledger (config/fleet-ledger)
 
@@ -1855,6 +1880,7 @@ FM_BOOTSTRAP_DETECT_ONLY=0   # internal/read-only session-start mode: skip boots
 FM_BOOTSTRAP_NETWORK=all   # internal session-start phase split: all, skip (local steps only), or only (network steps only); see bin/fm-bootstrap.sh
 FM_STARTUP_NETWORK_TIMEOUT=120   # seconds bounding the deferred inactive-outcome scan plus network checks, including the lock waits the worker makes before them; hitting it prints an actionable NETWORK_CHECKS line, and a lock a live process still holds at the deadline ends the worker with a failed-rerun record (publication and delivery are bounded by FM_SESSION_START_TIMEOUT the same way)
 FM_TASKS_AXI_COMPATIBLE=   # internal one-hop handoff of an already-computed tasks-axi compatibility verdict (0 or 1); consumed when bin/fm-tasks-axi-lib.sh is sourced
+FM_TASKS_AXI_COMPAT_CACHE=   # file keeping a positive tasks-axi compatibility verdict across processes; default and key rules in bin/fm-tasks-axi-lib.sh
 FM_GUARD_READ_ONLY=0    # internal/read-only guard mode: keep alarms but suppress drain, supervision repair, and checkout repair commands
 FM_GUARD_CONTINUE_LINE='This is a supervision warning only; the guarded operation WILL still run.'   # banner continuation line; fm-send.sh overrides it to name the requested message specifically
 FM_POLL=15              # seconds between watcher poll cycles
