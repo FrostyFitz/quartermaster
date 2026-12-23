@@ -1,4 +1,4 @@
-import { CircleCheck, CircleX, ExternalLink, FileText, Loader2 } from 'lucide-react';
+import { CircleCheck, CircleSlash, CircleX, ExternalLink, FileText, Loader2 } from 'lucide-react';
 import { ListSkeleton, ErrorNotice, Meta } from '../components/ui';
 import { useResource } from '../lib/api';
 import { cn } from '../lib/cn';
@@ -9,22 +9,27 @@ interface ProofFile { name: string; kind: 'image' | 'video' | 'text' | 'other'; 
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 const link = 'text-accent underline-offset-2 hover:underline';
 
+const Reading = () => <p role="status" className="flex items-center gap-1.5 text-[12.5px] text-muted"><Loader2 size={14} aria-hidden className="animate-spin" /> Reading the checks from the forge…</p>;
+
 function Checks({ repo, number }: { repo: string; number: number }) {
   const res = useResource<RadarDetail>(`/api/radar/item?repo=${encodeURIComponent(repo)}&kind=pr&number=${number}`, 60_000);
   if (res.error) return <ErrorNotice message={`Could not read this pull request's checks: ${res.error}`} />;
-  if (!res.data) return <p role="status" className="flex items-center gap-1.5 text-[12.5px] text-muted"><Loader2 size={14} aria-hidden className="animate-spin" /> Reading the checks from the forge…</p>;
+  if (!res.data) return <Reading />;
   const runs = res.data.checkRuns ?? [];
   if (runs.length === 0) return <Meta>The forge lists no individual checks for this pull request.</Meta>;
   return (
     <ul className="divide-y divide-border rounded-md border border-border">
-      {runs.map((c) => (
+      {runs.map((c) => {
+        const skipped = c.detail === 'skipped';
+        return (
         <li key={c.name} data-check={c.result} className="flex min-h-9 flex-wrap items-center gap-x-2 px-2.5 py-1 text-[13px]">
-          {c.result === 'pass' ? <CircleCheck size={15} aria-hidden className="shrink-0 text-ok-text" /> : c.result === 'fail' ? <CircleX size={15} aria-hidden className="shrink-0 text-danger-text" /> : <Loader2 size={15} aria-hidden className="shrink-0 animate-spin text-warn-text" />}
-          <span className="min-w-0 grow basis-40 break-words">{c.name}</span>
-          <span className={cn('shrink-0 text-[12px]', c.result === 'fail' ? 'text-danger-text' : 'text-muted')}>{c.result === 'pass' ? 'Passed' : c.result === 'fail' ? 'Failed' : 'Running'}</span>
+          {skipped ? <CircleSlash size={15} aria-hidden className="shrink-0 text-muted" /> : c.result === 'pass' ? <CircleCheck size={15} aria-hidden className="shrink-0 text-ok-text" /> : c.result === 'fail' ? <CircleX size={15} aria-hidden className="shrink-0 text-danger-text" /> : <Loader2 size={15} aria-hidden className="shrink-0 animate-spin text-warn-text" />}
+          <span className="min-w-0 grow basis-32 break-words">{c.name}</span>
+          <span className={cn('shrink-0 text-[12px]', c.result === 'fail' ? 'text-danger-text' : 'text-muted')}>{skipped ? 'Skipped' : c.result === 'pass' ? 'Passed' : c.result === 'fail' ? 'Failed' : 'Running'}</span>
           {c.url && <a href={c.url} target="_blank" rel="noreferrer" className={cn('flex shrink-0 items-center gap-1 text-[12px]', link)}>Open run <ExternalLink size={12} aria-hidden /></a>}
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }
@@ -63,11 +68,15 @@ function ProofFiles({ task }: { task: string }) {
 }
 
 /** The evidence for one ready pull request: its checks and the files in data/<task>/proof/. */
-export function ProofPanel({ task, repo, number }: { task: string; repo: string | null; number: number | null }) {
+// `list` is set while the repository list is not in yet, so it is too early to say checks are unavailable.
+export function ProofPanel({ task, repo, number, list }: { task: string; repo: string | null; number: number | null; list: { error: string | null } | null }) {
   return (
     <section data-proof aria-label="Proof" className="mt-2 space-y-2 border-t border-border pt-2">
       <h3 className="text-[12px] font-medium uppercase tracking-wide text-muted">Proof</h3>
-      {repo && number !== null ? <Checks repo={repo} number={number} /> : <p><Meta>Per-check results are not available for this repository here; open the pull request to see them.</Meta></p>}
+      {repo && number !== null ? <Checks repo={repo} number={number} />
+        : list?.error ? <ErrorNotice message={`Could not read this pull request's checks: ${list.error}`} />
+        : list ? <Reading />
+        : <p><Meta>Per-check results are not available for this repository here; open the pull request to see them.</Meta></p>}
       <ProofFiles task={task} />
     </section>
   );

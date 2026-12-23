@@ -235,7 +235,7 @@ export function WaitingView() {
                         })()}
                         {pr.repo && <Meta>{pr.repo}</Meta>}
                         <CareLabel care={pr.care} />
-                        <ProofPanel task={pr.id} repo={canMerge && target ? repos.find((r) => r.toLowerCase() === target.repo.toLowerCase()) ?? target.repo : null} number={canMerge && target ? target.number : null} />
+                        <ProofPanel task={pr.id} repo={canMerge && target ? repos.find((r) => r.toLowerCase() === target.repo.toLowerCase()) ?? target.repo : null} number={canMerge && target ? target.number : null} list={target && !radar.data ? radar : null} />
                         {merged.has(pr.url) ? (
                           merged.get(pr.url)?.notified === false
                             ? <p role="status" className="text-[13px] text-warn-text">{merged.get(pr.url)?.warning ?? 'Merged, but Quartermaster could not be notified; tell it in chat.'}</p>

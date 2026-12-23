@@ -11,14 +11,24 @@ import { browser, DIST, skip, until } from './browser.mjs';
 import { makeHome, ROOT } from './fixture-home.mjs';
 
 describe('PR card proof in a real browser', { skip }, () => {
-  let deck, fixture, b;
+  let deck, fixture, b, radar;
+  let gate;
   const text = (expr) => b.eval(`(${expr})`);
   const card = `document.querySelector('[data-proof]')`;
 
   before(async () => {
     fixture = makeHome();
     const records = createRecords({ root: ROOT, home: fixture.home, env: fixture.env });
-    const radar = createRadar({ root: ROOT, home: fixture.home, records, env: fixture.env, selfDir: fixture.selfDir });
+    const real = createRadar({ root: ROOT, home: fixture.home, records, env: fixture.env, selfDir: fixture.selfDir });
+    // Lets one test hold the repository list back, and marks one check run skipped.
+    radar = {
+      ...real,
+      list: async (opts) => { await gate; return real.list(opts); },
+      detail: async (...args) => {
+        const d = await real.detail(...args);
+        return { ...d, checkRuns: [...d.checkRuns, { name: 'optional-job', result: 'pass', detail: 'skipped', url: null }] };
+      },
+    };
     deck = await startServer({ records, radar, distDir: DIST, host: '127.0.0.1', port: 0 });
     b = await browser();
   });
@@ -27,12 +37,26 @@ describe('PR card proof in a real browser', { skip }, () => {
     await deck?.close();
   });
 
+  test('while the repository list loads, the card says it is reading the checks, not that there are none', async () => {
+    let release;
+    gate = new Promise((r) => { release = r; });
+    try {
+      await b.go(`http://127.0.0.1:${deck.port}/waiting`);
+      await until(() => text(`!!${card}`), 'the Proof panel');
+      assert.ok(await text(`${card}.innerText.includes('Reading the checks')`));
+      assert.ok(await text(`!${card}.innerText.includes('not available')`));
+    } finally {
+      release();
+    }
+  });
+
   test('a card with no proof says so and names the folder; its checks are listed with links', async () => {
     await b.go(`http://127.0.0.1:${deck.port}/waiting`);
     await until(() => text(`!!${card}`), 'the Proof panel');
     await until(() => text(`${card}.innerText.includes('No proof attached yet')`), 'the empty message');
     assert.ok(await text(`${card}.innerText.includes('data/dark-mode/proof')`));
     await until(() => text(`${card}.querySelectorAll('[data-check]').length >= 2`), 'the checks list');
+    assert.equal(await text(`[...${card}.querySelectorAll('[data-check]')].find((li) => li.innerText.includes('optional-job')).innerText.includes('Skipped')`), true);
   });
 
   test('proof files show as a thumbnail, a playable video and a text excerpt with Open all', async () => {
@@ -54,6 +78,8 @@ describe('PR card proof in a real browser', { skip }, () => {
     await b.go(`http://127.0.0.1:${deck.port}/waiting`);
     await until(() => text(`${card}?.querySelectorAll('[data-check]').length >= 2`), 'the checks list');
     const widths = await text(`[...${card}.querySelectorAll('[data-check] span')].filter((_, i) => i % 2 === 0).map((s) => s.getBoundingClientRect().width)`);
-    assert.ok(widths.every((w) => w >= 150), `check name widths: ${widths}`);
+    assert.ok(widths.every((w) => w >= 120), `check name widths: ${widths}`);
+    const sameLine = await text(`[...${card}.querySelectorAll('[data-check]')].every((li) => li.querySelector('svg').getBoundingClientRect().top < li.querySelector('span').getBoundingClientRect().bottom && li.querySelector('span').getBoundingClientRect().top < li.querySelector('svg').getBoundingClientRect().bottom)`);
+    assert.ok(sameLine, 'each status icon sits beside its check name');
   });
 });
