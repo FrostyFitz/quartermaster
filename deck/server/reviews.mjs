@@ -240,11 +240,11 @@ export function createReviews({ home, env, sendNote, receipts, holds, notifyDeci
     const decision = item.decisions?.find((d) => d.task === task);
     const chosen = Number.isInteger(option) ? decision?.options[option] : undefined;
     if (!chosen) throw new HttpError(400, 'unknown decision or option');
-    await holds.record({ task, answer: chosen.answer, label: chosen.label, mode: chosen.mode, source: `the Quartermaster deck, review ${id}` });
+    const hold = await holds.record({ task, answer: chosen.answer, label: chosen.label, mode: chosen.mode, source: `the Quartermaster deck, review ${id}` });
     await updateResponses(id, (r) => {
       r.answers[task] = { label: chosen.label, at: new Date().toISOString() };
     });
-    return { ok: true, ...(await notifyDecision({ task, label: chosen.label, answer: chosen.answer, from: `the deck's review ${id}` })) };
+    return { ok: true, ...(await notifyDecision({ task, hold, label: chosen.label, answer: chosen.answer, from: `the deck's review ${id}` })) };
   }
 
   // One held task covers all of an item's questions. It closes when the last question is answered or the
@@ -257,7 +257,7 @@ export function createReviews({ home, env, sendNote, receipts, holds, notifyDeci
     let line = `Answered ${done.length} of ${total} review questions`;
     if (left.length) line += `; unanswered: ${left.join(', ')}`;
     line = line.slice(0, 480);
-    await holds.record({ task: item.hold, answer: line, label: 'Answered the review questions', source: `the Quartermaster deck, review ${id}` });
+    const hold = await holds.record({ task: item.hold, answer: line, label: 'Answered the review questions', source: `the Quartermaster deck, review ${id}` });
     // The note must fit sendNote's 4,000 characters with its header, so list answers up to a budget and point to the rest.
     const lines = done.map((q) => `${q.id}: ${q.question} -> ${questionAnswers[q.id].answer}`);
     const kept = [];
@@ -270,7 +270,7 @@ export function createReviews({ home, env, sendNote, receipts, holds, notifyDeci
     const cut = lines.length - kept.length;
     const tail = cut ? [`${cut} more ${cut === 1 ? 'answer' : 'answers'} not shown here; the full answers are in data/reviews/${id}/responses.json.`] : [];
     const full = [line, ...kept, ...tail].join('\n');
-    return { closed: true, ...(await notifyDecision({ task: item.hold, label: 'Answered the review questions', answer: full, from: `the deck's review ${id}` })) };
+    return { closed: true, ...(await notifyDecision({ task: item.hold, hold, label: 'Answered the review questions', answer: full, from: `the deck's review ${id}` })) };
   }
 
   async function answerQuestion(id, { question, option } = {}) {
