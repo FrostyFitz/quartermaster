@@ -1,0 +1,24 @@
+## home: renamed-home
+origin	https://github.com/fm-lab-fork/quartermaster.git (fetch)
+origin	https://github.com/fm-lab-fork/quartermaster.git (push)
+upstream	git@github.com:FrostyFitz/quartermaster.git (fetch)
+upstream	git@github.com:FrostyFitz/quartermaster.git (push)
+$ gh issue create --repo fm-lab-fork/quartermaster -t x -> exit 2 {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"},"systemMessage":"Refused: fm-lab-fork/quartermaster is quartermaster's own upstream. To file there on purpose, put FM_UPSTREAM_ISSUE=1 in front of the command."}
+$ gh issue create --repo frostyfitz/quartermaster -t x -> exit 2 {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"},"systemMessage":"Refused: frostyfitz/quartermaster is quartermaster's own upstream. To file there on purpose, put FM_UPSTREAM_ISSUE=1 in front of the command."}
+$ gh-axi issue create -R FrostyFitz/quartermaster -t x -> exit 2 {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"},"systemMessage":"Refused: FrostyFitz/quartermaster is quartermaster's own upstream. To file there on purpose, put FM_UPSTREAM_ISSUE=1 in front of the command."}
+$ FM_UPSTREAM_ISSUE=1 gh issue create --repo fm-lab-fork/quartermaster -t x -> exit 0 
+$ gh issue create --repo other/project -t x -> exit 0 
+$ gh api -X POST repos/{owner}/{repo}/issues -f title=x -> exit 2 {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"},"systemMessage":"Refused: this issue filing does not name its repository. Add --repo OWNER/REPO (for gh api, write repos/OWNER/REPO/issues)."}
+$ gh api repos/FrostyFitz/quartermaster/issues -f title=x -> exit 2 {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"},"systemMessage":"Refused: FrostyFitz/quartermaster is quartermaster's own upstream. To file there on purpose, put FM_UPSTREAM_ISSUE=1 in front of the command."}
+$ gh api repos/FrostyFitz/quartermaster/issues -> exit 0 
+## home: second-home
+origin	$LAB/renamed-home (fetch)
+origin	$LAB/renamed-home (push)
+$ gh issue create --repo fm-lab-fork/quartermaster -t x -> exit 2 {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"},"systemMessage":"Refused: fm-lab-fork/quartermaster is quartermaster's own upstream. To file there on purpose, put FM_UPSTREAM_ISSUE=1 in front of the command."}
+$ gh issue create --repo frostyfitz/quartermaster -t x -> exit 2 {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"},"systemMessage":"Refused: frostyfitz/quartermaster is quartermaster's own upstream. To file there on purpose, put FM_UPSTREAM_ISSUE=1 in front of the command."}
+$ gh-axi issue create -R FrostyFitz/quartermaster -t x -> exit 2 {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"},"systemMessage":"Refused: FrostyFitz/quartermaster is quartermaster's own upstream. To file there on purpose, put FM_UPSTREAM_ISSUE=1 in front of the command."}
+$ FM_UPSTREAM_ISSUE=1 gh issue create --repo fm-lab-fork/quartermaster -t x -> exit 0 
+$ gh issue create --repo other/project -t x -> exit 0 
+$ gh api -X POST repos/{owner}/{repo}/issues -f title=x -> exit 2 {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"},"systemMessage":"Refused: this issue filing does not name its repository. Add --repo OWNER/REPO (for gh api, write repos/OWNER/REPO/issues)."}
+$ gh api repos/FrostyFitz/quartermaster/issues -f title=x -> exit 2 {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"},"systemMessage":"Refused: FrostyFitz/quartermaster is quartermaster's own upstream. To file there on purpose, put FM_UPSTREAM_ISSUE=1 in front of the command."}
+$ gh api repos/FrostyFitz/quartermaster/issues -> exit 0 

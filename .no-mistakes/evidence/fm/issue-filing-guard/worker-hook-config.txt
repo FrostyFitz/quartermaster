@@ -1,0 +1,13 @@
+# fm-spawn generated .claude/settings.local.json (PreToolUse)
+[
+  {
+    "matcher": "Bash",
+    "hooks": [
+      {
+        "type": "command",
+        "command": "'/home/fitz/.no-mistakes/worktrees/02fe63280a6b/01MAM6Z77KX37C7KGD3VXK4FPD/bin/fm-issue-pretool-check.sh' --claude"
+      }
+    ]
+  }
+]
+# git status --porcelain in the project worktree (empty = nothing tracked or untracked added)
