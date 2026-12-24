@@ -1068,6 +1068,38 @@ EOF
   pass "release frees held work with the captain's words recorded and the body preserved"
 }
 
+# release-started is the close mode for a channel that must never mark running
+# work done: it releases an In flight item and closes anything else.
+test_release_started_releases_only_started_work() {
+  local home show out rows
+  home=$(make_home release-started)
+  tasks_in "$home" add sample-running "Ship the running widget" --kind ship --repo sample >/dev/null \
+    || fail "could not create the running work item"
+  tasks_in "$home" start sample-running >/dev/null || fail "could not start the work item"
+  run_captain "$home" hold sample-running --reason "accept the approach" >/dev/null \
+    || fail "could not hold the running work item"
+  run_captain "$home" hold sample-question --title "A plain question" --reason "which one" --repo sample >/dev/null \
+    || fail "could not hold a queued question"
+  rows=$(printf 'sample-running\tcarry on\t\trelease-started\nsample-question\tthe first\t\trelease-started\n')
+  out=$(printf '%s\n' "$rows" | run_captain "$home" answers --source "release-started fixture") \
+    || fail "release-started answers were not accepted: $out"
+  assert_contains "$out" "closed: sample-running" "the running item's answer was not accepted"
+  assert_contains "$out" "closed: sample-question" "the queued question's answer was not accepted"
+  show=$(tasks_in "$home" show sample-running --full)
+  assert_contains "$show" "state: in_flight" "release-started completed running work"
+  assert_contains "$show" "held: no" "release-started did not lift the hold"
+  assert_contains "$show" "Resolution mode: released" "the running item recorded the wrong close mode"
+  assert_contains "$show" "carry on" "the running item lost the captain's words"
+  assert_contains "$(tasks_in "$home" show sample-question --full)" "state: done" \
+    "release-started did not close a queued question"
+  out=$(printf '%s\n' "$rows" | run_captain "$home" answers --source "release-started fixture") \
+    || fail "a replayed release-started delivery was refused: $out"
+  assert_contains "$out" "answers: closed=2 skipped=0" "a replayed delivery was not a no-op"
+  show=$(tasks_in "$home" show sample-running --full)
+  assert_contains "$show" "state: in_flight" "a replayed delivery changed the running item"
+  pass "release-started releases started work and closes a queued question"
+}
+
 # The hold-set stamp must be durable before the captain hold becomes visible.
 # A wrapper observes the real tasks-axi hold boundary, and a forced stamp-write
 # failure proves the command never publishes the hold without its timestamp.
@@ -4147,6 +4179,7 @@ test_retained_body_keeps_its_utf8_bytes
 test_completion_gate_attests_and_transfers
 test_answer_records_and_closes
 test_release_frees_held_work
+test_release_started_releases_only_started_work
 test_hold_stamp_precedes_hold_visibility
 test_interrupted_answer_preserves_hold_age
 test_deferral_leaves_captains_call_until_due

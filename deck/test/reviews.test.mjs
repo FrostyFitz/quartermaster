@@ -34,10 +34,16 @@ async function boot() {
   }));
   const publish = (id, ...extra) => execFileSync(join(ROOT, 'bin', 'fm-review-publish.sh'), [id, '--title', `Review ${id}`, '--document', doc, '--screen', `${shot}=Login screen`, '--findings', spec, ...extra], { env: fixture.env, stdio: 'pipe' });
   publish('plan-a');
+  // A second review whose one decision sits on another task.
+  const publishDecisionOn = (id, task) => {
+    const file = join(work, `findings-${task}.json`);
+    writeFileSync(file, JSON.stringify({ summary: 'One call is open.', working: [], findings: [], decisions: [{ task, question: 'Accept it?', options: [{ label: 'Accept', answer: 'Accept the retry and carry on.' }, { label: 'Change', answer: 'Change the retry first.' }] }] }));
+    execFileSync(join(ROOT, 'bin', 'fm-review-publish.sh'), [id, '--title', `Review ${id}`, '--document', doc, '--findings', file], { env: fixture.env, stdio: 'pipe' });
+  };
   const deck = await startServer({ records: createRecords({ root: ROOT, home: fixture.home, env: fixture.env }), distDir: dist, host: '127.0.0.1', port: 0 });
   const origin = `http://127.0.0.1:${deck.port}`;
   return {
-    deck, fixture, publish, origin,
+    deck, fixture, publish, publishDecisionOn, origin,
     get: (p) => fetch(origin + p),
     post: (p, body, headers = { origin }) => fetch(origin + p, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }),
     bin: (name, args, input) => execFileSync(join(ROOT, 'bin', name), args, { env: fixture.env, input }).toString(),
@@ -134,6 +140,19 @@ describe('review items', () => {
     assert.match(notes[0].body, /Postgres/);
     assert.match(notes[0].body, /Use Postgres/);
     assert.match(notes[0].body, /review plan-a/);
+  });
+
+  test('a decision button on an In flight item lifts the hold and leaves it In flight', async () => {
+    ctx.bin('fm-captain-hold.sh', ['hold', 'flaky-ci', '--reason', 'Accept the retry approach?']);
+    ctx.publishDecisionOn('plan-run', 'flaky-ci');
+    const res = await ctx.post('/api/reviews/plan-run/answer', { task: 'flaky-ci', option: 0 });
+    assert.equal(res.status, 200);
+    const show = ctx.bin('fm-tasks-axi.sh', ['show', 'flaky-ci', '--full']);
+    assert.match(show, /state: in_flight/, 'the work item stays In flight');
+    assert.match(show, /held: no/, 'the hold is lifted');
+    assert.match(show, /Accept the retry and carry on\./, 'the answer is recorded on the item');
+    const notes = (await (await ctx.get('/api/inbox')).json()).pending.filter((n) => n.body.includes('flaky-ci'));
+    assert.equal(notes.length, 1, 'one note tells Quartermaster');
   });
 });
 

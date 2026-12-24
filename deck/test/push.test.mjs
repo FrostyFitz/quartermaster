@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createDecipheriv, createECDH, hkdfSync, randomBytes } from 'node:crypto';
 import { mkdtempSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -120,6 +121,21 @@ describe('phone push', () => {
     waiting.decisions.push({ id: 'new-ask', title: 'Which region should we deploy to?' });
     assert.equal(await stub.scan(), 1, 'a thing that clears and comes back is announced again');
     await stub.unsubscribe(device.sub.endpoint);
+  });
+
+  test('a new hold on an In flight item pushes once', async () => {
+    const home = makeHome();
+    const run = (name, args) => execFileSync(join(ROOT, 'bin', name), args, { env: home.env, stdio: 'pipe' });
+    const records = createRecords({ root: ROOT, home: home.home, env: home.env });
+    const got = [];
+    const own = createPush({ home: home.home, records, now: () => clock, fetchImpl: async (url, init) => { got.push({ url, init }); return { ok: true, status: 201 }; } });
+    await own.subscribe(device.sub);
+    run('fm-captain-hold.sh', ['hold', 'flaky-ci', '--reason', 'Accept the retry approach?']);
+    await records.refresh();
+    assert.equal(await own.scan(), 1);
+    const m = device.open(got[0].init.body);
+    assert.deepEqual([m.title, m.body, m.path], ['Decision waiting for you', 'Stabilize the flaky checkout test', '/waiting']);
+    assert.equal(await own.scan(), 0, 'the same question is not pushed again');
   });
 
   test('the hook debounces a repeat of the same key for ten minutes', async () => {
