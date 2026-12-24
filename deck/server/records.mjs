@@ -6,6 +6,7 @@ import { basename, join } from 'node:path';
 import { ADO_REF, canonicalAdoUrl } from './forge-urls.mjs';
 import { createHolds } from './holds.mjs';
 import { createDeliverables } from './deliverables.mjs';
+import { createProof } from './proof.mjs';
 import { createReviews } from './reviews.mjs';
 import { createSpecs } from './specs.mjs';
 import { createTeam } from './team.mjs';
@@ -256,5 +257,6 @@ export function createRecords({ root, home, exec = run, env: extraEnv = {}, clau
     return { ok: true, answer, ...note };
   }
   const deliverables = createDeliverables({ home, env });
-  return { fleet, receipts, sendNote, refresh, reviews, specs, team, deliverables, answerDecision };
+  const proof = createProof({ home, env });
+  return { fleet, receipts, sendNote, refresh, reviews, specs, team, deliverables, proof, answerDecision };
 }

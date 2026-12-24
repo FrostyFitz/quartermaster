@@ -4,8 +4,12 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { timingSafeEqual } from 'node:crypto';
+import { pipeline } from 'node:stream';
 import { extname, join, normalize, sep } from 'node:path';
 import { HttpError } from './records.mjs';
+
+// pipeline() throws on a response the client has already closed; the stream still has to be closed.
+const send = (res, stream) => (res.destroyed ? stream.destroy() : pipeline(stream, res, () => {}));
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -312,7 +316,23 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
           res.setHeader('content-security-policy', "default-src 'none'; frame-ancestors 'self'");
         }
         res.writeHead(200, headers);
-        return f.stream().on('error', () => res.destroy()).pipe(res);
+        return send(res, f.stream());
+      }
+      const proof = /^\/api\/proof\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname);
+      if (proof) {
+        if (req.method !== 'GET') throw new HttpError(405, 'method not allowed');
+        let task, name;
+        try {
+          task = decodeURIComponent(proof[1]);
+          name = proof[2] === undefined ? undefined : decodeURIComponent(proof[2]);
+        } catch {
+          throw new HttpError(404, 'no such proof file');
+        }
+        if (name === undefined) return json(res, 200, await records.proof.list(task));
+        const f = await records.proof.file(task, name, { range: req.headers.range ?? '', download: url.searchParams.get('download') === '1' });
+        res.writeHead(f.status, f.headers);
+        if (!f.stream) return res.end();
+        return send(res, f.stream());
       }
       if (url.pathname.startsWith('/api/')) {
         for (const handle of extensions) if (await handle(req, res, url)) return;
@@ -321,6 +341,7 @@ export function createHandler({ records, radar, quota, extensions = [], builds, 
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'method not allowed');
       return await serveStatic(req, res, url.pathname);
     } catch (e) {
+      if (res.headersSent) return res.destroy();
       const status = e instanceof HttpError ? e.status : 502;
       json(res, status, { error: e instanceof HttpError ? e.message : `record read failed: ${e.message}` });
     }
