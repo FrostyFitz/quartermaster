@@ -1,0 +1,9 @@
+The owner answered the decision held on backlog item pick-db from the deck's Waiting on you page, and the answer is recorded; act on it (start the work it unblocks; if the item is In flight, relay the answer to the worker waiting on it).
+Option or reply: Chose “Postgres”
+Recorded answer: Use Postgres.
+The owner answered the decision held on backlog item dark-mode from the deck's Waiting on you page, and the answer is recorded; act on it (start the work it unblocks; if the item is In flight, relay the answer to the worker waiting on it).
+Option or reply: Dropped
+Recorded answer: Drop this; no longer needed.
+The owner answered the decision held on backlog item export-api from the deck's Waiting on you page, and the answer is recorded; act on it (start the work it unblocks; if the item is In flight, relay the answer to the worker waiting on it).
+Option or reply: Chose “Accept”
+Recorded answer: Accept the REST shape.

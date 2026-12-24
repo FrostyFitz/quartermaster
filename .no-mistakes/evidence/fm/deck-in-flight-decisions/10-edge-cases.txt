@@ -1,0 +1,8 @@
+initial {"decisions":["late-item","export-api"],"deferred":1,"questions":["worker-a:worker-a-shape","worker-b:worker-b-shape"]}
+late-item after stale-page click:   state: in_flight |   held: no |   body: "Resolution recorded by fm-captain-hold.\nDecision digest: 6b7cf6852dcf4c8ef60a8429e9df19b7cedc941eba7a3c80d5f2532fbd45c180\nResolution mode: released\n\nCaptain decision:\nCaptain answered this call through the Quartermaster deck, Waiting on you.\nTask: lat
+held worker-a {"decisions":["worker-a","export-api"],"deferred":1,"questions":["worker-b:worker-b-shape"]}
+answered worker-a {"decisions":["export-api"],"deferred":1,"questions":["worker-a:worker-a-shape","worker-b:worker-b-shape"]}
+POST worker-b 409 {"error":"this decision is no longer open"}
+POST nope 409 {"error":"this decision is no longer open"}
+POST export-api 200 {"ok":true,"answer":"ok"}
+replay POST export-api 409 {"error":"this decision is no longer open"}

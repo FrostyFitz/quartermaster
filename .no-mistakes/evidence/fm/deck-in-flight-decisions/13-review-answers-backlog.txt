@@ -1,0 +1,8 @@
+== rev-btn
+  state: in_flight
+  held: no
+  body: "Resolution recorded by fm-captain-hold.\nDecision digest: 3fa37987de52a3f831340856aa6b304abc2c0b4ea27992d543a3a65a76eb82a8\nResolution mode: released\n\nCaptain decision:\nCaptain answered this call through the Quartermaster deck, review r1.
+== rev-qs
+  state: in_flight
+  held: no
+  body: "Resolution recorded by fm-captain-hold.\nDecision digest: a20c3f6b62164cf646c18a1dd71a9d53b899361390f7d39128800dba9be94856\nResolution mode: released\n\nCaptain decision:\nCaptain answered this call through the Quartermaster deck, review r2.

@@ -1,0 +1,12 @@
+== export-api
+  state: in_flight
+  held: no
+  body: "Resolution recorded by fm-captain-hold.\nDecision digest: 129435e65bf04b8cb05eee87b8228e37f01bfd9e6f6f5f16ce934e76778eb0ca\nResolution mode: released\n\nCaptain decision:\nCaptain answered this call through the Quartermaster deck, Waiting on you.\nTask: export-api\nAnswer: Accept the REST shape.\nAnswer as shown to the captain: Chose “Accept”"
+== dark-mode
+  state: in_flight
+  held: no
+  body: "Resolution recorded by fm-captain-hold.\nDecision digest: 51c0c4566161c652aa0d4687042e1edd83a9771f9873961221571e2034d7ca0d\nResolution mode: released\n\nCaptain decision:\nCaptain answered this call through the Quartermaster deck, Waiting on you.\nTask: dark-mode\nAnswer: Drop this; no longer needed.\nAnswer as shown to the captain: Dropped"
+== pick-db
+  state: done
+  held: no
+  body: "Resolution recorded by fm-captain-hold.\nDecision digest: e067fe463950be89ff89effae56c08effa7fa4edb92858deda145e514aa96611\nResolution mode: answered\n\nCaptain decision:\nCaptain answered this call through the Quartermaster deck, Waiting on you.\nTask: pick-db\nAnswer: Use Postgres.\nAnswer as shown to the captain: Chose “Postgres”"
