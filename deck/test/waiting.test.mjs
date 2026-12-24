@@ -97,14 +97,23 @@ describe('a question held on an In flight item', () => {
   let origin;
   let fixture;
   let records;
-  const post = (p, body) => fetch(origin + p, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(body) });
+  // The bin tools block the event loop. A short pause before a request lets the client
+  // drop a keep-alive connection the server closed meanwhile.
+  const tick = () => new Promise((r) => setTimeout(r, 100));
+  const post = async (p, body) => {
+    await tick();
+    return fetch(origin + p, { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(body) });
+  };
   const bin = (name, args) => execFileSync(join(ROOT, 'bin', name), args, { env: fixture.env, stdio: 'pipe' }).toString();
   const waiting = async () => {
     await records.refresh();
     return (await (await fetch(origin + '/api/fleet')).json()).waiting;
   };
   const show = (id) => bin('fm-tasks-axi.sh', ['show', id, '--full']);
-  const notes = async (id) => (await (await fetch(origin + '/api/inbox')).json()).pending.filter((n) => n.body.includes(id));
+  const notes = async (id) => {
+    await tick();
+    return (await (await fetch(origin + '/api/inbox')).json()).pending.filter((n) => n.body.includes(id));
+  };
   const start = (id) => {
     bin('fm-tasks-axi.sh', ['add', id, `Work on ${id}`, '--kind', 'ship', '--repo', 'webapp']);
     bin('fm-tasks-axi.sh', ['start', id]);

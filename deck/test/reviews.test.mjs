@@ -145,12 +145,16 @@ describe('review items', () => {
   test('a decision button on an In flight item lifts the hold and leaves it In flight', async () => {
     ctx.bin('fm-captain-hold.sh', ['hold', 'flaky-ci', '--reason', 'Accept the retry approach?']);
     ctx.publishDecisionOn('plan-run', 'flaky-ci');
+    // The bin tools block the event loop; pause so the client drops a connection the server closed.
+    const tick = () => new Promise((r) => setTimeout(r, 100));
+    await tick();
     const res = await ctx.post('/api/reviews/plan-run/answer', { task: 'flaky-ci', option: 0 });
     assert.equal(res.status, 200);
     const show = ctx.bin('fm-tasks-axi.sh', ['show', 'flaky-ci', '--full']);
     assert.match(show, /state: in_flight/, 'the work item stays In flight');
     assert.match(show, /held: no/, 'the hold is lifted');
     assert.match(show, /Accept the retry and carry on\./, 'the answer is recorded on the item');
+    await tick();
     const notes = (await (await ctx.get('/api/inbox')).json()).pending.filter((n) => n.body.includes('flaky-ci'));
     assert.equal(notes.length, 1, 'one note tells Quartermaster');
   });
