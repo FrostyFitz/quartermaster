@@ -68,7 +68,7 @@ It imports the tokenizer and command-position analysis from `bin/fm-arm-command-
 
 Not judged:
 
-- A filing the tokenizer cannot read, for example one inside a `case` statement.
+- Any command the tokenizer cannot read, such as one containing a `case` statement anywhere, which is allowed in full.
 - A filing handed to `eval`, `xargs`, or another runner as arguments.
 - A heredoc body, including a script fed to a shell that way and a substitution inside an unquoted one.
 
