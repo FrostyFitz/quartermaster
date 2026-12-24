@@ -65,14 +65,21 @@ export function createHolds({ bin, env, exec = run, ttlMs = OPEN_TTL_MS }) {
     return hit && hit.value !== 'unknown' ? Promise.resolve(hit.value) : fresh; // stale but known: answer now, the refresh lands in the cache
   }
 
-  /** Close `task` with `answer` (one line); `mode` is 'done' or 'release'. Throws 409/502 when it is not recorded. */
-  async function record({ task, answer, label, mode = 'done', source }) {
+  /**
+   * Answer the hold on `task` with `answer` (one line). `mode` 'release' lifts the hold; otherwise the task is closed,
+   * unless it is In flight, when only the hold is lifted so running work is never marked done.
+   * Returns the answered hold's identity. Throws 409/502 when it is not recorded.
+   */
+  async function record({ task, answer, label, mode, source }) {
     cache.delete(task);
-    if ((await state(task)) !== 'open') {
-      cache.delete(task);
+    // Succeeds only for an open captain hold, printing what tells it from earlier holds on the same task.
+    let hold;
+    try {
+      hold = (await exec(bin('fm-captain-hold.sh'), ['open', task, '--identity'], { env, timeout: 20_000 })).trim();
+    } catch {
       throw new HttpError(409, 'this decision is no longer open');
     }
-    const line = [task, answer, label, mode === 'release' ? 'release' : 'done'].join('\t');
+    const line = [task, answer, label, mode === 'release' ? 'release' : 'release-started'].join('\t');
     let out;
     try {
       out = await exec(bin('fm-captain-hold.sh'), ['answers', '--any-origin', '--source', source], { env, input: line + '\n', timeout: 60_000 });
@@ -81,6 +88,7 @@ export function createHolds({ bin, env, exec = run, ttlMs = OPEN_TTL_MS }) {
     }
     cache.delete(task);
     if (!out.includes(`closed: ${task}`)) throw new HttpError(409, `answer not recorded: ${out.trim().slice(0, 300)}`);
+    return hold;
   }
 
   /** A hold was closed outside this process (bin/fm-spec.sh approve|settle): drop what was cached about it. */

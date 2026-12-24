@@ -190,6 +190,7 @@ The optional mode column carries a card-declared close:
 | --- | --- |
 | `done` (default) | Completes the task. |
 | `release` | Lifts the hold so held work resumes. |
+| `release-started` | Releases a task that is In flight and completes any other. |
 | Any other value | Skipped. |
 
 Each key is reported as follows:

@@ -89,7 +89,9 @@
 # identically no matter which channel the answer arrived on. The key IS the
 # task id - no identity arithmetic. The optional fourth field selects the close:
 # empty or `done` completes the task, `release` lifts the hold so held work
-# resumes; anything else is skipped. A key that names no task, a task that is
+# resumes, and `release-started` releases a task that is In flight and completes
+# any other, so a channel using it never marks running work done; anything else
+# is skipped. A key that names no task, a task that is
 # not held for the captain, or a task already closed is reported as `skipped:`
 # and feeds nothing. A replayed delivery whose answer digest and requested
 # close mode both match the newest record is reported `closed:` and is a no-op;
@@ -1328,7 +1330,7 @@ command_answers() {
     fi
     release_flag=''
     case "${mode:-}" in
-      ''|done) : ;;
+      ''|done|release-started) : ;;
       release) release_flag=--release ;;
       *)
         printf 'skipped: %s (unknown close mode %s)\n' "$key" "$(sanitize_field "$mode")"
@@ -1376,6 +1378,8 @@ command_answers() {
     state=$(show_field "$show" state)
     hold_kind=$(show_field_value "$show" hold_kind)
     body=$(show_field "$show" body)
+    # Decided here, from the backlog as it is now, never from what a channel last saw.
+    [ "$mode" != release-started ] || [ "$state" != in_flight ] || release_flag=--release
     recorded_digest=$(recorded_decision_digest "$body" || true)
     recorded_mode=$(recorded_resolution_mode "$body" || true)
     if body_has_resolution_record "$body" \

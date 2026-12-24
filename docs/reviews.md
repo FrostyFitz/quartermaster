@@ -73,7 +73,7 @@ To retire an item, delete its directory.
 - A `lines` location counts the lines of the document as published, from 1, and a trailing newline does not add a line.
 - A `spot` location names a screen by its position in `--screen` order (from 0) and a point as a fraction of its width and height from the top-left corner.
 - A decision's `task` must already be a backlog task held for the captain (`bin/fm-captain-hold.sh hold`).
-  Each option's `answer` is the captain's words that get recorded, `label` is the button text, and `mode` is `done` (the default, closes a question) or `release` (lifts the hold so held work resumes).
+  Each option's `answer` is the captain's words that get recorded, `label` is the button text, and `mode` is `done` (the default, closes a question; on an In flight task it only lifts the hold, so running work is never marked done) or `release` (lifts the hold so held work resumes).
 
 ### Many questions, one held task
 
@@ -84,7 +84,7 @@ The 6-option cap is per question, there are at most 60 questions, and the held t
 
 The deck shows each question with its own buttons and a Recommended badge.
 A click records that question's answer in `responses.json` and changes nothing else, so answers can be given in several sittings and changed until the task closes.
-The held task closes through the keyed-answer path when the last question is answered, or when the captain presses Done for now (at least one answered).
+The held task closes through the keyed-answer path when the last question is answered, or when the captain presses Done for now (at least one answered); an In flight task is released instead.
 Its recorded answer is the short line `Answered N of M review questions`, naming the unanswered ids, because a recorded answer is capped at 512 characters.
 Quartermaster receives one note with the answered questions and their words, kept under the inbox note limit: when the answers are too long, the note says how many it left out and points to `responses.json`, which always holds every answer.
 If the note cannot be sent, the hold is still closed and the page says Quartermaster was not notified.
