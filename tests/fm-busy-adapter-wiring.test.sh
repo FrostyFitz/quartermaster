@@ -288,6 +288,43 @@ test_claude_hooks_stale_incarnation_harmless() {
   pass "claude hook events from a superseded incarnation are rejected without breaking the hook"
 }
 
+# Run every per-task Bash PreToolUse hook on a made-up command, the way Claude
+# would; RC is 2 when any of them refuses, and OUT holds their output.
+run_claude_bash_hooks() {  # <settings.json> <id> <command>
+  local commands cmd payload out rc
+  commands=$(jq -r '.hooks.PreToolUse[]? | select(.matcher == "Bash") | .hooks[].command' "$1")
+  [ -n "$commands" ] || fail "claude hook settings lack a PreToolUse Bash hook"
+  payload=$(jq -cn --arg command "$3" '{tool_name:"Bash",tool_input:{command:$command}}')
+  RC=0
+  OUT=
+  while IFS= read -r cmd <&3; do
+    rc=0
+    out=$(printf '%s' "$payload" | FM_TASK_ID="$2" sh -c "$cmd" 2>&1) || rc=$?
+    OUT="$OUT$out"
+    [ "$rc" -eq 0 ] || RC=$rc
+  done 3<<<"$commands"
+}
+
+test_claude_worker_issue_filing_guard() {
+  local rec id=busy-cl-3 out settings
+  rec=$(make_spawn_case claude-issue-guard claude "$id")
+  read_case_record "$rec"
+  out=$(run_spawn "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$id" "$PROJ_DIR")
+  expect_code 0 $? "claude spawn should succeed: $out"
+  settings="$WT_DIR/.claude/settings.local.json"
+
+  run_claude_bash_hooks "$settings" "$id" 'gh issue create --title x'
+  expect_code 2 "$RC" "a claude worker's unnamed filing must be refused"
+  assert_contains "$OUT" 'does not name its repository' "worker refusal message"
+  run_claude_bash_hooks "$settings" "$id" 'gh issue create -R widgets/app --title x'
+  expect_code 0 "$RC" "a claude worker's named filing must pass: $OUT"
+  [ -z "$OUT" ] || fail "an allowed command must print nothing: $OUT"
+
+  out=$(git -C "$WT_DIR" status --porcelain)
+  [ -z "$out" ] || fail "the worker guard dirtied the project worktree: $out"
+  pass "claude worker hooks refuse an unnamed issue filing without touching the project's tracked files"
+}
+
 test_codex_unverified_until_a_semantic_source_exists() {
   local rec id=busy-cx-1 out state
   rec=$(make_spawn_case codex-unverified codex "$id")
@@ -429,6 +466,7 @@ test_kimi_and_grok_install_no_unverified_wiring
 test_opencode_plugin_semantic_lifecycle
 test_claude_hooks_semantic_lifecycle
 test_claude_hooks_stale_incarnation_harmless
+test_claude_worker_issue_filing_guard
 test_gemini_hooks_semantic_lifecycle
 test_gemini_hooks_stale_incarnation_harmless
 test_raw_gemini_launch_has_no_semantic_wiring
