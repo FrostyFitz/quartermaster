@@ -476,12 +476,13 @@ function runGuard(stopHookActive: boolean): Promise<{ code: number; stderr: stri
 }
 
 // PreToolUse seatbelts (bin/fm-arm-pretool-check.sh, docs/arm-pretool-check.md;
-// bin/fm-cd-pretool-check.sh, docs/cd-guard.md). Both piggyback on this same
+// bin/fm-cd-pretool-check.sh, docs/cd-guard.md; bin/fm-issue-pretool-check.sh,
+// docs/issue-guard.md). All piggyback on this same
 // extension file so no extra -e flag is needed: omp auto-discovers this file
 // for the turn-end guard, and pi.on("tool_call", ...) can block (verified on
 // omp 18.1.2: returning {block: true, reason} refused the bash command and
 // surfaced the reason verbatim to the model). Each owner script owns its own
-// decision and is inert outside the real primary checkout.
+// decision and scope.
 function runChecker(script: string, command: string): Promise<{ code: number; stderr: string }> {
   return new Promise((resolveResult) => {
     const child = spawn(`${root}/bin/${script}`, ["--command", command], {
@@ -502,6 +503,10 @@ function runPretoolCheck(command: string): Promise<{ code: number; stderr: strin
 
 function runCdCheck(command: string): Promise<{ code: number; stderr: string }> {
   return runChecker("fm-cd-pretool-check.sh", command);
+}
+
+function runIssueCheck(command: string): Promise<{ code: number; stderr: string }> {
+  return runChecker("fm-issue-pretool-check.sh", command);
 }
 
 export default function (pi: ExtensionAPI) {
@@ -587,6 +592,10 @@ export default function (pi: ExtensionAPI) {
     const cdResult = await runCdCheck(command);
     if (cdResult.code === 2) {
       return { block: true, reason: cdResult.stderr.trim() || "denied by the cd-guard PreToolUse seatbelt" };
+    }
+    const issueResult = await runIssueCheck(command);
+    if (issueResult.code === 2) {
+      return { block: true, reason: issueResult.stderr.trim() || "denied by the issue-filing PreToolUse seatbelt" };
     }
     const result = await runPretoolCheck(command);
     if (result.code !== 2) return {};
