@@ -212,7 +212,8 @@ An unbound source feeds nothing, so the path is opt-in per source.
 
 ### Channels that feed the intake
 
-Two channels feed that one intake today, and both are ordinary callers rather than special cases.
+Every channel that feeds the intake is an ordinary caller rather than a special case.
+The deck is one; [`deck/README.md`](../deck/README.md) owns what its answers close.
 
 `bin/fm-send.sh --resolve-key` is the chat channel:
 
