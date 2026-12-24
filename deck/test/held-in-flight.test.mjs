@@ -79,13 +79,13 @@ describe('answering held questions, In flight and queued', () => {
   });
 
   test('a Review decision button used twice on one In flight item sends two notes that say to relay', async () => {
-    start('rb');
+    start('run-button');
     for (const n of [1, 2]) {
-      hold('rb');
-      publish(`rb-${n}`, decision('rb'));
-      assert.equal((await post(`/api/reviews/rb-${n}/answer`, { task: 'rb', option: 0 })).status, 200);
+      hold('run-button');
+      publish(`rb-${n}`, decision('run-button'));
+      assert.equal((await post(`/api/reviews/rb-${n}/answer`, { task: 'run-button', option: 0 })).status, 200);
     }
-    const sent = await notes('rb');
+    const sent = await notes('run-button');
     assert.equal(sent.length, 2);
     assert.ok(sent.every((x) => /relay/i.test(x.body)));
   });
@@ -145,6 +145,17 @@ describe('answering held questions, In flight and queued', () => {
     const w = await waiting();
     assert.equal(w.deferred, counted + 1);
     assert.ok(!w.decisions.some((d) => d.id === 'stuck'));
+  });
+
+  test('an aged In flight hold is counted as set aside and not listed', async () => {
+    // Age limit 0 makes every undated hold aged.
+    const aged = createRecords({ root: ROOT, home: fixture.home, env: { ...fixture.env, FM_SNAPSHOT_UNDATED_HOLD_AGE_DAYS: '0' } });
+    const counted = (await aged.refresh()).waiting.deferred;
+    start('old-question');
+    hold('old-question');
+    const w = (await aged.refresh()).waiting;
+    assert.equal(w.deferred, counted + 1);
+    assert.ok(!w.decisions.some((d) => d.id === 'old-question'));
   });
 
   test('hidden questions come back after the answer, and other workers keep theirs', async () => {
