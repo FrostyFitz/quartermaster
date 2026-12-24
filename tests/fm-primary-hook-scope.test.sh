@@ -39,7 +39,7 @@ install_command_hook_fixture() { # <root>
   cp "$ROOT/.claude/settings.json" "$root/.claude/settings.json"
   for script in fm-sessionstart-run.sh fm-arm-pretool-check.sh fm-cd-pretool-check.sh \
     fm-subagent-pretool-check.sh fm-turnend-guard.sh fm-claude-stop-autoarm.sh \
-    fm-host-mirror.sh fm-stow-guard.sh; do
+    fm-host-mirror.sh fm-stow-guard.sh fm-issue-pretool-check.sh; do
     cat > "$root/bin/$script" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$(basename "$0")" >> "${FM_HOOK_CALLS:?}"
@@ -75,9 +75,12 @@ test_claude_hooks_respect_task_scope() {
     || fail "primary registration invoked $actual of $expected hook commands"
 
   rm -f "$calls"
+  # The issue-filing guard alone covers task workers too (docs/issue-guard.md).
   run_registered_commands "$root" "$calls" task-probe
-  [ ! -e "$calls" ] || fail "registration invoked a primary hook under FM_TASK_ID"
-  pass "Claude command hooks are active in primary sessions and inert in task workers"
+  actual=$(cat "$calls" 2>/dev/null)
+  [ "$actual" = fm-issue-pretool-check.sh ] \
+    || fail "under FM_TASK_ID only the issue-filing guard may run, got: $actual"
+  pass "Claude command hooks are active in primary sessions and, bar the issue-filing guard, inert in task workers"
 }
 
 test_arm_pretool_allows_task_workers() {

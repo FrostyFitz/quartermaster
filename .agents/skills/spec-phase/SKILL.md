@@ -31,6 +31,7 @@ Run `fm-spec.sh` from the firstmate root as `FM_HOME=<home that holds your steer
    When another picture helps, add any number of further `<id>.excalidraw` files in the same folder, naming and ordering them in `diagrams.json`.
    The captain may edit any file in the deck while you work, so re-read a file before you rewrite it.
 3. Find the task's issue (a GitHub issue, or an Azure DevOps work item for an Azure DevOps project), or create one first when the task has none, using `gh-axi` or `az boards` (read current help for flags).
+   A GitHub filing names its repository with `--repo`, with `FM_UPSTREAM_ISSUE=1` in front when that is quartermaster itself (`docs/issue-guard.md`).
    Record it with `fm-spec.sh issue <task-id> <url>`, or `none` when the project has no issue tracker.
 4. Run `fm-spec.sh check <task-id>`, then, when `fm-spec.sh repo <project>` prints a repository, run `fm-spec.sh publish <task-id>` to open or update the spec's review pull request (it prints the URL; a spec marked local, or a project with no repository, prints that and does nothing).
    Then run `fm-spec.sh comment <task-id>` and run the posting command it prints on stderr, which attaches every drawing to the issue comment as an image.
@@ -80,6 +81,7 @@ Otherwise, once approval arrives, write only the unit tests `testing.md` promise
 
 - On a note beginning "The owner started a new spec", the captain began a spec in the deck's Spec page and wants a worker on it; the draft already sits in `data/<task-id>/spec/`.
   File the backlog item with exactly that task id as the ship item for the named project (`fm-tasks-axi.sh add <task-id> "<title>" --kind ship --repo <project>`), and create the issue from the draft with `gh-axi` or `az boards`, using the description and spec text.
+  A GitHub filing names its repository with `--repo`, with `FM_UPSTREAM_ISSUE=1` in front when that is quartermaster itself (`docs/issue-guard.md`).
   Then dispatch as for any ship task, with the draft's description and any spec text in the brief's `## Captain's intent` and a note that the spec phase adopts the draft.
   The worker records the issue itself, so do not run `fm-spec.sh issue`; the captain may keep editing the draft meanwhile.
 
