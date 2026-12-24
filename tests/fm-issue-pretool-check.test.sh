@@ -12,6 +12,7 @@ set -u
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 unset FM_UPSTREAM_ISSUE GH_REPO GROK_AGENT GROK_HOOK_EVENT
+unset FM_ROOT_OVERRIDE FM_STATE_OVERRIDE CLAUDE_PROJECT_DIR FM_TASK_ID
 
 fm_git_identity fmtest fmtest@example.invalid
 TMP_ROOT=$(fm_test_tmproot fm-issue-pretool-check)
@@ -95,7 +96,8 @@ test_filing_without_a_repository_is_refused() {
     'gh api --method=POST "repos/{owner}/{repo}/issues" --input body.json' \
     'gh api repos/:owner/:repo/issues -f title=x' \
     'gh-axi api POST /repos/{owner}/{repo}/issues --field title=x' \
-    'gh-axi api -X POST /repos/{owner}/{repo}/issues'
+    'gh-axi api -X POST /repos/{owner}/{repo}/issues' \
+    'gh issue create -R widgets/app -t a && gh issue create -t b'
   deny_all '--repo OWNER/REPO' 'gh issue create -t x'
   deny_all 'repos/OWNER/REPO/issues' 'gh api repos/{owner}/{repo}/issues -f title=x'
   pass "issue guard: a filing that names no repository is refused"
@@ -177,6 +179,8 @@ test_text_that_only_mentions_a_filing_is_allowed() {
     'echo gh issue create' \
     "echo 'gh issue create'" \
     'ls # gh issue create' \
+    $'git commit -m "title\n\ngh issue create needs a repo"' \
+    'git commit -m "note; gh issue create needs a repo"' \
     "printf '%s\\n' 'gh-axi issue create'" \
     "bash -c 'echo \"gh issue create\"'" \
     $'cat > notes.md <<\'EOF\'\ngh issue create\nEOF' \
@@ -202,7 +206,9 @@ test_nested_commands_are_checked() {
     $'gh issue create \\\n  --title x' \
     'gh issue create --body "--repo widgets/app"' \
     $'gh issue create --title x --body "$(cat <<\'EOF\'\nIt\'s broken (see the log\nEOF\n)"' \
-    $'gh issue create --title x --body-file - <<\'EOF\'\nuse --repo widgets/app\nEOF'
+    $'gh issue create --title x --body-file - <<\'EOF\'\nuse --repo widgets/app\nEOF' \
+    $'gh issue create --title x --body "$(cat <<EOF\nIt\'s broken (see the log\nEOF\n)"' \
+    $'git commit -m "document <<EOF usage"\ngh issue create -t x'
   allow_all \
     $'gh issue create -R widgets/app --title x --body "$(cat <<\'EOF\'\nIt\'s broken (see the log\nEOF\n)"'
   pass "issue guard: filings inside substitutions, groups, loops, shells and heredoc bodies are checked"
@@ -267,6 +273,8 @@ test_cannot_decide_means_allow() {
 
   broken=$(make_checkout "$TMP_ROOT/no-policy")
   expect_deny "$broken" "$UNNAMED" "$cmd"
+  printf 'throw new Error("broken policy");\n' > "$broken/bin/fm-issue-command-policy.mjs"
+  expect_allow "$broken" "$cmd"
   rm "$broken/bin/fm-issue-command-policy.mjs"
   expect_allow "$broken" "$cmd"
   pass "issue guard: allows when it cannot parse, read the payload, or run its tools"
@@ -344,10 +352,16 @@ run_registered() {  # <payload> <commands>
   done 3<<<"$commands"
 }
 
-registered() {  # <jq-filter> <file>...
-  local filter=$1
-  shift
-  jq -r "$filter | select(contains(\"fm-issue-pretool-check.sh\"))" "$@"
+# Guard commands under an entry whose matcher covers the harness's shell tool,
+# so a registration that could never fire does not count.
+registered() {  # <tool> <entries-filter> <file>...
+  local tool=$1 filter=$2
+  shift 2
+  jq -r --arg tool "$tool" "$filter
+    | select((.matcher // \"\") as \$m
+        | \$m == \"\" or \$m == \"*\" or (\$tool | test(\"^(\" + \$m + \")\$\")))
+    | (.hooks[]? // .).command
+    | select(contains(\"fm-issue-pretool-check.sh\"))" "$@"
 }
 
 test_tracked_registrations() {
@@ -356,22 +370,22 @@ test_tracked_registrations() {
 
   payload=$(payload_for 'gh issue create -t x')
   CLAUDE_PROJECT_DIR="$wired" FM_TASK_ID=task-probe run_registered "$payload" \
-    "$(registered '.hooks.PreToolUse[].hooks[].command' "$wired/.claude/settings.json")"
+    "$(registered Bash '.hooks.PreToolUse[]' "$wired/.claude/settings.json")"
   expect_code 2 "$RC" "tracked Claude registration must refuse"
 
   cd "$wired" || fail "cannot enter the wired checkout"
-  run_registered "$payload" "$(registered '.hooks.PreToolUse[].hooks[].command' "$wired/.codex/hooks.json")"
+  run_registered "$payload" "$(registered Bash '.hooks.PreToolUse[]' "$wired/.codex/hooks.json")"
   cd "$ROOT" || fail "cannot return to the repository"
   expect_code 2 "$RC" "tracked Codex registration must refuse"
 
   payload=$(jq -cn '{cursor_version:"1",tool_name:"Shell",tool_input:{command:"gh issue create -t x"}}')
   CURSOR_PROJECT_DIR="$wired" run_registered "$payload" \
-    "$(registered '.hooks.preToolUse[].command' "$wired/.cursor/hooks.json")"
+    "$(registered Shell '.hooks.preToolUse[]' "$wired/.cursor/hooks.json")"
   jq -e '.permission == "deny"' "$OUT" >/dev/null || fail "tracked Cursor registration must refuse: $(cat "$OUT")"
 
   payload=$(jq -cn '{toolName:"run_terminal_command",toolInput:{command:"gh issue create -t x"}}')
   GROK_WORKSPACE_ROOT="$wired" run_registered "$payload" \
-    "$(registered '.hooks.PreToolUse[]?.hooks[].command' "$wired"/.grok/hooks/*.json)"
+    "$(registered Bash '.hooks.PreToolUse[]?' "$wired"/.grok/hooks/*.json)"
   expect_code 2 "$RC" "tracked Grok registration must refuse"
   pass "issue guard: the Claude, Codex, Cursor and Grok registrations refuse an unnamed filing"
 }

@@ -290,39 +290,63 @@ test_claude_hooks_stale_incarnation_harmless() {
 
 # Run every per-task Bash PreToolUse hook on a made-up command, the way Claude
 # would; RC is 2 when any of them refuses, and OUT holds their output.
-run_claude_bash_hooks() {  # <settings.json> <id> <command>
+run_claude_bash_hooks() {  # <worktree> <id> <command>
   local commands cmd payload out rc
-  commands=$(jq -r '.hooks.PreToolUse[]? | select(.matcher == "Bash") | .hooks[].command' "$1")
+  commands=$(jq -r '.hooks.PreToolUse[]? | select(.matcher == "Bash") | .hooks[].command' "$1/.claude/settings.local.json")
   [ -n "$commands" ] || fail "claude hook settings lack a PreToolUse Bash hook"
   payload=$(jq -cn --arg command "$3" '{tool_name:"Bash",tool_input:{command:$command}}')
   RC=0
   OUT=
   while IFS= read -r cmd <&3; do
     rc=0
-    out=$(printf '%s' "$payload" | FM_TASK_ID="$2" sh -c "$cmd" 2>&1) || rc=$?
+    out=$(cd "$1" && printf '%s' "$payload" | CLAUDE_PROJECT_DIR="$1" FM_TASK_ID="$2" sh -c "$cmd" 2>&1) || rc=$?
     OUT="$OUT$out"
     [ "$rc" -eq 0 ] || RC=$rc
   done 3<<<"$commands"
 }
 
 test_claude_worker_issue_filing_guard() {
-  local rec id=busy-cl-3 out settings
+  local rec id=busy-cl-3 out
   rec=$(make_spawn_case claude-issue-guard claude "$id")
   read_case_record "$rec"
   out=$(run_spawn "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$id" "$PROJ_DIR")
   expect_code 0 $? "claude spawn should succeed: $out"
-  settings="$WT_DIR/.claude/settings.local.json"
+  # The project's own remote now names widgets/app, so the allow below also
+  # proves the upstream is not read from the project the worker sits in.
+  git -C "$WT_DIR" remote set-url origin https://github.com/widgets/app.git
 
-  run_claude_bash_hooks "$settings" "$id" 'gh issue create --title x'
+  run_claude_bash_hooks "$WT_DIR" "$id" 'gh issue create --title x'
   expect_code 2 "$RC" "a claude worker's unnamed filing must be refused"
   assert_contains "$OUT" 'does not name its repository' "worker refusal message"
-  run_claude_bash_hooks "$settings" "$id" 'gh issue create -R widgets/app --title x'
+  run_claude_bash_hooks "$WT_DIR" "$id" 'gh issue create -R widgets/app --title x'
   expect_code 0 "$RC" "a claude worker's named filing must pass: $OUT"
   [ -z "$OUT" ] || fail "an allowed command must print nothing: $OUT"
 
   out=$(git -C "$WT_DIR" status --porcelain)
   [ -z "$out" ] || fail "the worker guard dirtied the project worktree: $out"
   pass "claude worker hooks refuse an unnamed issue filing without touching the project's tracked files"
+}
+
+# Only Claude workers get the guard: the files a Pi, omp or OpenCode spawn
+# writes must not name it.
+test_uncovered_workers_gain_no_issue_filing_hook() {
+  local harness rec id out artifact hooked
+  for harness in pi omp opencode; do
+    id="busy-nf-$harness"
+    rec=$(make_spawn_case "no-filing-hook-$harness" "$harness" "$id")
+    read_case_record "$rec"
+    fm_fake_exit0 "$FAKEBIN_DIR" omp
+    out=$(run_spawn "$HOME_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$id" "$PROJ_DIR")
+    expect_code 0 $? "$harness spawn should succeed: $out"
+    case "$harness" in
+      opencode) artifact="$WT_DIR/.opencode/plugins/fm-busy-state.js" ;;
+      *) artifact="$HOME_DIR/state/$id.$harness-ext.ts" ;;
+    esac
+    assert_present "$artifact" "$harness spawn did not write its worker file"
+    hooked=$(grep -rlE 'fm-issue-(pretool-check|command-policy)' "$HOME_DIR/state" "$WT_DIR")
+    [ -z "$hooked" ] || fail "a $harness worker must gain no filing hook: $hooked"
+  done
+  pass "pi, omp and opencode worker files gain no issue-filing hook"
 }
 
 test_codex_unverified_until_a_semantic_source_exists() {
@@ -466,6 +490,7 @@ test_kimi_and_grok_install_no_unverified_wiring
 test_opencode_plugin_semantic_lifecycle
 test_claude_hooks_semantic_lifecycle
 test_claude_hooks_stale_incarnation_harmless
+test_uncovered_workers_gain_no_issue_filing_hook
 test_claude_worker_issue_filing_guard
 test_gemini_hooks_semantic_lifecycle
 test_gemini_hooks_stale_incarnation_harmless
